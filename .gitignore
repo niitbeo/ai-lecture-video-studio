@@ -9,6 +9,8 @@ data/
 *.webm
 *.mp3
 *.wav
+!public/sfx/**
+!public/bgm/**
 *.log
 .DS_Store
 tsconfig.tsbuildinfo
