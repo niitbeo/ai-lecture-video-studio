@@ -311,3 +311,18 @@ H5_VISUAL_REGRESSION=1 pnpm vitest run \
 # 3. Kiểm tra biên dịch & đóng gói production
 pnpm build
 ```
+
+### 5.5. Khôi phục Kho 82 Bài giảng & Giáo trình Đã Tạo Từ Bản Sao Lưu GitHub
+Bản sao lưu sạch (không chứa API key hay `studio_settings`) được lưu sẵn trong thư mục `backups/`:
+- `backups/lectures-db.sql.gz` (**2.4 MB**): trọn bộ **82 bài giảng & mô phỏng**, **613 cảnh H5/kịch bản**, **28 học liệu** và **7 chuỗi giáo trình theo chương** (Ngoại ngữ & CNTT).
+- `backups/lectures-assets.tar.gz` (**11 MB**): toàn bộ hình ảnh đính kèm (`data/assets/`).
+- **GitHub Release `v2026.12.16-data`** (`lectures-tts-cache-2026-12-16.tar.gz`, **102 MB**): trọn bộ **591 tệp giọng đọc MP3** đang gắn với 82 bài giảng *(lưu trên GitHub Release để giữ git repo nhẹ, không phình lịch sử)*.
+
+```bash
+# Khôi phục DB (82 bài giảng + 7 giáo trình) & ảnh học liệu:
+bash scripts/restore-lectures-db.sh
+
+# (Tùy chọn) Tải thêm đủ 591 file giọng đọc MP3 từ GitHub Release rồi giải nén:
+gh release download v2026.12.16-data -D backups
+bash scripts/restore-lectures-db.sh
+```
