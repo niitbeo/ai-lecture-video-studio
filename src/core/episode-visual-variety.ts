@@ -666,8 +666,8 @@ export function detectBeatDomainSimCandidates(
   const isExplicitOscilloscope = /oscilloscope|máy hiện sóng|màn hình hiện sóng|graticule/i.test(t);
   if (isExplicitOscilloscope) push('PhysicsViz.oscilloscope');
   if (/cầu\s*h(?![\p{L}\p{N}])|h-?bridge|đảo chiều.*động cơ/iu.test(t)) push('PhysicsViz.hBridge');
-  if (/buck\s*converter|nguồn xung hạ áp|mạch hạ áp|giảm áp\s*dc/i.test(t)) push('PhysicsViz.buckConverter');
-  if (!/buck\s*converter|nguồn xung hạ áp|mạch hạ áp|cầu\s*h(?![\p{L}\p{N}])|h-?bridge/iu.test(t) && /mosfet|transistor khóa|cực cổng|r_?gate/i.test(t)) {
+  if (/buck\s*converter|mạch\s*buck|nguồn xung hạ áp|mạch hạ áp|giảm áp\s*dc/i.test(t)) push('PhysicsViz.buckConverter');
+  if (!/buck\s*converter|mạch\s*buck|\bbuck\b|nguồn xung hạ áp|mạch hạ áp|cầu\s*h(?![\p{L}\p{N}])|h-?bridge/iu.test(t) && /mosfet|transistor khóa|cực cổng|r_?gate/i.test(t)) {
     push('PhysicsViz.mosfetSwitch');
   }
   if (/op-?amp|khuếch đại thuật toán|khuếch đại\s*(?:đảo|không đảo|vi sai)|mạch đệm lặp điện áp|voltage follower/i.test(t)) {
@@ -2541,6 +2541,27 @@ export function planEpisodeVisualVariety(
     'InteriorViz.glazingOptics': 1,
     'InteriorViz.materialBoard': 2,
     'InteriorViz.floorPlan': 2,
+    'PhysicsViz.circuit': 2,
+    'PhysicsViz.oscilloscope': 2,
+    'PhysicsViz.hBridge': 2,
+    'PhysicsViz.buckConverter': 2,
+    'PhysicsViz.mosfetSwitch': 2,
+    'PhysicsViz.opAmp': 2,
+    'PhysicsViz.pidStepResponse': 1,
+    'PhysicsViz.bodePlot': 1,
+    'PhysicsViz.powerGrid': 2,
+    'PhysicsViz.beamStress': 2,
+    'CivilViz.rebarSection': 2,
+    'CivilViz.roadSection': 2,
+    'CivilViz.intersectionSim': 1,
+    'CivilViz.hydraulicNet': 2,
+    'ProjectViz.cpmGantt': 2,
+    'ProjectViz.evmCurve': 2,
+    'ProjectViz.boqTable': 2,
+    'GeoViz.mount': 2,
+    'HospitalityViz.tourCosting': 2,
+    'HospitalityViz.revparKpi': 2,
+    'HospitalityViz.tableSetting': 2,
   };
   const episodeIsForeignLang = /tiếng anh|tiếng nhật|tiếng trung|ngoại ngữ|business english|writing basics|sentence writing|commonly confused|capitalization|irregular verbs|subject-verb|[\u3040-\u30ff]/i.test(
     beats.map((b) => `${b.title || ''} ${b.narration || ''}`).join(' ').toLowerCase(),
@@ -2601,13 +2622,16 @@ export function planEpisodeVisualVariety(
       for (const [widget, cap] of Object.entries(DOMAIN_WIDGET_CAPS)) {
         if (!candidates.includes(widget)) continue;
         const used = assignedDomainWidgetCounts.get(widget) ?? 0;
-        const backToBack = prevAssignedDomainWidget === widget;
+        const backToBack = widget !== 'PhysicsViz.circuit' && prevAssignedDomainWidget === widget;
         const skipRepeatOnClosingOrMyth =
           widget === 'FinanceViz.incoterms' && used >= 1 && isMisconceptionOrClosingTitle;
         if (used >= cap || backToBack || skipRepeatOnClosingOrMyth) {
           candidates = candidates.filter((e) => e !== widget);
           if (!plan.forbiddenSimEngines.includes(widget)) {
             plan.forbiddenSimEngines.push(widget);
+          }
+          if (plan.preferredSimEngine === widget) {
+            plan.preferredSimEngine = undefined;
           }
         }
       }
@@ -2685,6 +2709,9 @@ export function planEpisodeVisualVariety(
       }
     } else {
       plan.varietyPromptVi = design.directiveVi + '\n' + plan.varietyPromptVi;
+    }
+    if (plan.preferredSimEngine) {
+      plan.forbiddenSimEngines = plan.forbiddenSimEngines.filter((e) => e !== plan.preferredSimEngine);
     }
     plan.varietyPromptVi = context + plan.varietyPromptVi;
   }
@@ -2780,7 +2807,9 @@ export function auditH5VarietyCompliance(
   }
   const forbidden = new Set(plan.forbiddenSimEngines || []);
   const mechSet = new Set<string>(MECHANICAL_OR_3D_ENGINES);
-  const repeatedEngines = usedEngines.filter((e) => forbidden.has(e));
+  const repeatedEngines = usedEngines.filter(
+    (e) => forbidden.has(e) && (e !== plan.preferredSimEngine || (!plan.isPhysical3dBeat && mechSet.has(e))),
+  );
   if (repeatedEngines.length > 0) {
     const offTopic3d = !plan.isPhysical3dBeat && repeatedEngines.some((e) => mechSet.has(e));
     if (offTopic3d) {

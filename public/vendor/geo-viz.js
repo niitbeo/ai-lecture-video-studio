@@ -209,7 +209,7 @@
       width: '100%',
       height: '100%',
       preserveAspectRatio: 'xMidYMid meet',
-      style: 'display:block;border-radius:12px;background:' + seaBg + ';border:1px solid ' + (isDark ? 'rgba(148,163,184,0.18)' : 'rgba(14,116,144,0.16)') + ';',
+      style: 'display:block;max-width:100%;max-height:100%;overflow:hidden;border-radius:12px;background:' + seaBg + ';border:1px solid ' + (isDark ? 'rgba(148,163,184,0.18)' : 'rgba(14,116,144,0.16)') + ';',
     });
 
     var defs = makeEl('defs');
@@ -222,7 +222,7 @@
     svg.appendChild(rootG);
 
     // Subtle cartographic lat/lon graticule
-    var gridG = makeEl('g', { stroke: gridColor, 'stroke-width': '1', 'stroke-dasharray': '2 3' });
+    var gridG = makeEl('g', { 'data-decorative': '1', stroke: gridColor, 'stroke-width': '1', 'stroke-dasharray': '2 3' });
     for (var gx = 40; gx < mapSpec.width; gx += 46) {
       gridG.appendChild(makeEl('line', { x1: String(gx), y1: '0', x2: String(gx), y2: String(mapSpec.height) }));
     }
@@ -233,7 +233,7 @@
 
     // Subtle neighboring countries context (makes Vietnam coastline unmistakable!)
     if (mapSpec.neighborPaths && mapSpec.neighborPaths.length) {
-      var nbG = makeEl('g');
+      var nbG = makeEl('g', { 'data-decorative': '1' });
       mapSpec.neighborPaths.forEach(function (d) {
         nbG.appendChild(makeEl('path', {
           d: d,

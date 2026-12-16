@@ -274,11 +274,12 @@ Hệ thống phân luồng sư phạm, bộ công cụ trực quan hóa và lu�
 | **Ngoại ngữ** *(Anh · Trung · Nhật)* | `LangViz` (7 mô-đun) · `HanziViz` (nét chữ Hán) | 9 mẫu (3 Anh · 3 Trung · 3 Nhật) + 3 giáo trình PDF theo chương |
 | **CNTT** *(Mạng · Lập trình · CTDL · AI)* | `AlgoViz` · `FlowLayout` · `TechIcons` (155+ icon Lucide & CNTT) · `Cyber3DViz` · `PythonLab` | 9 mẫu (Mạng · Lập trình · AI) + 3 giáo trình PDF (*Computer Networks*, *Open Data Structures*, *Machine Learning*) |
 | **Kinh tế** *(Kế toán · QTKD · Tài chính – NH · Logistics)* | `FinanceViz` · `EChartsViz` (**11 loại biểu đồ**) · `MetaphorViz` · Ảnh thật chọn lọc (`canva-split`) | 12 mẫu chia 4 cột (KT · QTKD · TC-NH · Logistics) + 4 bài mẫu kiểm định 36/36 cảnh |
-| **Kiến trúc · Nội thất · Thiết kế Đồ họa** | `SketchViz` (Rough.js) · `InteriorViz` · `ThreeViz` · `Cad3DViz` · `DesignViz` | Hỗ trợ mặt cắt 3D, sa bàn nắng/gió, bản vẽ kỹ thuật |
-| **Điện – Điện tử · Xây dựng – Cầu đường · Du lịch** | `PhysicsViz` · `CivilViz` · `GeoViz` · `HospitalityViz` · `ProjectViz` · `MathViz` | Hỗ trợ mạch điện, đáp ứng bước/Bode, kết cấu, hành trình & dự toán |
+| **Kiến trúc · Nội thất · Thiết kế Đồ họa** | `SketchViz` (Rough.js) · `InteriorViz` (`sectionCut`, `lighting3d` 3 lớp ánh sáng, `materialBoard`, `floorPlan`) · `ThreeViz` · `DesignViz` (`colorWheel`, `wcagContrast`, `typeGrid`, `palette603010`) | 9 mẫu chia 3 cột (KT · NT · ĐH) + 3 khung chương · Đã kiểm định 6 bài mẫu (**72/72 cảnh PASS**) |
+| **Điện – Điện tử · Xây dựng – Cầu đường · Du lịch** | `PhysicsViz` (`mosfetSwitch`, `hBridge`, `buckConverter`, `beamStress`, `circuit`) · `WaveViz.timing` · `CivilViz.rebarSection` (TCVN 5574) · `GeoViz.mount` (bản đồ VN kèm Hoàng Sa – Trường Sa) · `HospitalityViz.tourCosting` · `ProjectViz` | 9 mẫu chia 3 cột (ĐĐT · XD · DL) + 3 khung chương · Đã kiểm định 3 bài mẫu (**36/36 cảnh PASS**) |
 
-### 5.2. Đa dạng hóa Mô phỏng & Ảnh thật Có Chọn Lọc
-- **Mở khóa đủ 11 loại biểu đồ `EChartsViz`** (`waterfall`, `stackedBar`, `horizontalBar`, `donut`, `radar`, `funnel`, `scatter`, `gauge`, `line`, `bar`, `pie`) kết hợp cơ chế giới hạn tần suất `DOMAIN_WIDGET_CAPS` trong `src/core/episode-visual-variety.ts` (`FinanceViz.* <= 2` lần/tập, `MetaphorViz.balanceScale <= 1` lần/tập, cấm lặp engine ở 2 cảnh liền kề).
+### 5.2. Đa dạng hóa Mô phỏng, Chuẩn Sư phạm & Ảnh thật Có Chọn Lọc
+- **Mở khóa đủ 11 loại biểu đồ `EChartsViz`** (`waterfall`, `stackedBar`, `horizontalBar`, `donut`, `radar`, `funnel`, `scatter`, `gauge`, `line`, `bar`, `pie`) kết hợp cơ chế giới hạn tần suất `DOMAIN_WIDGET_CAPS` trên toàn bộ 5 khối ngành trong `src/core/episode-visual-variety.ts` (cấm lặp engine ở 2 cảnh liền kề, tách riêng `EChartsViz.<method>` khỏi nhãn chung, đảm bảo `preferredSimEngine` không tự mâu thuẫn với `forbiddenSimEngines`).
+- **Tăng cường chất lượng thư viện chuyên ngành:** nâng cấp `InteriorViz.lighting3d` (3 lớp ánh sáng Ambient LED hắt trần + Task đèn thả/đèn bàn + Accent rọi tranh, cân bằng nhiệt độ màu `2955K` vs `5722K`), `DesignViz.colorWheel` (ưu tiên đúng `opts.harmony`), `GeoViz.mount` (clip-path bản đồ chuẩn không gây báo giả vùng phụ đề), và định tuyến chính xác `Mạch Buck` → `PhysicsViz.buckConverter`.
 - **Chèn ảnh thật có chọn lọc theo ngữ cảnh** (`src/server/llm-storyboard-engine.ts`): chỉ bật `canva-split` (ảnh thật Pexels/Pixabay/Wikimedia, 0 token AI) tối đa 1–2 cảnh khi chủ đề gắn với thực tế vật lý (cảng biển, container, công trình, du lịch, thiết bị…); tuyệt đối không chèn ảnh vào cảnh mở đầu, cảnh tổng kết, 2 cảnh liền nhau hoặc chế độ khóa giáo trình `strict-source`.
 - **Tách bạch 2 luồng sản phẩm:** Tab **Bài giảng Video** chạy thụ động chuẩn video (không đòi hỏi nút tương tác/Reset/Python Lab); Tab **Mô phỏng Động** giữ nguyên sân khấu đơn tương tác có thanh trượt, xoay 3D và câu hỏi kiểm chứng.
 - **Hậu kiểm pixel thật trên cả `16:9` & `9:16`** (`src/server/browser-h5-verifier.ts`): tự động kiểm tra chồng chữ, tràn khung, mũi tên đứt đoạn, thời gian đọc và độ tương phản trên cả 4 bảng màu nền chuẩn chống mỏi mắt (*Giấy Kem Ấm*, *Giấy Mỹ Thuật Trắng Ngà*, *Đá Phiến Tối*, *Xanh Bản Vẽ Đậm*).
@@ -312,17 +313,17 @@ H5_VISUAL_REGRESSION=1 pnpm vitest run \
 pnpm build
 ```
 
-### 5.5. Khôi phục Kho 82 Bài giảng & Giáo trình Đã Tạo Từ Bản Sao Lưu GitHub
-Bản sao lưu sạch (không chứa API key hay `studio_settings`) được lưu sẵn trong thư mục `backups/`:
-- `backups/lectures-db.sql.gz` (**2.4 MB**): trọn bộ **82 bài giảng & mô phỏng**, **613 cảnh H5/kịch bản**, **28 học liệu** và **7 chuỗi giáo trình theo chương** (Ngoại ngữ & CNTT).
-- `backups/lectures-assets.tar.gz` (**11 MB**): toàn bộ hình ảnh đính kèm (`data/assets/`).
-- **GitHub Release `v2026.12.16-data`** (`lectures-tts-cache-2026-12-16.tar.gz`, **102 MB**): trọn bộ **591 tệp giọng đọc MP3** đang gắn với 82 bài giảng *(lưu trên GitHub Release để giữ git repo nhẹ, không phình lịch sử)*.
+### 5.5. Khôi phục Kho 95 Bài giảng & Giáo trình Đã Tạo Từ Bản Sao Lưu GitHub
+Bản sao lưu sạch (không chứa API key, `studio_settings` hay `studio_tasks`) được lưu sẵn trong thư mục `backups/`:
+- `backups/lectures-db.sql.gz`: trọn bộ **95 bài giảng & mô phỏng** phủ đủ 5 khối ngành đào tạo toàn trường, **769 cảnh H5/kịch bản** và **7 chuỗi giáo trình theo chương** (Ngoại ngữ & CNTT).
+- `backups/lectures-assets.tar.gz`: toàn bộ hình ảnh đính kèm (`data/assets/`).
+- **GitHub Release `v2026.12.16-data`** (`lectures-tts-cache-2026-12-16.tar.gz`, **102 MB**): tệp giọng đọc MP3 gắn với kho bài giảng *(lưu trên GitHub Release để giữ git repo nhẹ, không phình lịch sử)*.
 
 ```bash
-# Khôi phục DB (82 bài giảng + 7 giáo trình) & ảnh học liệu:
+# Khôi phục DB (95 bài giảng + 7 giáo trình) & ảnh học liệu:
 bash scripts/restore-lectures-db.sh
 
-# (Tùy chọn) Tải thêm đủ 591 file giọng đọc MP3 từ GitHub Release rồi giải nén:
+# (Tùy chọn) Tải thêm bộ file giọng đọc MP3 từ GitHub Release rồi giải nén:
 gh release download v2026.12.16-data -D backups
 bash scripts/restore-lectures-db.sh
 ```

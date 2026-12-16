@@ -2159,6 +2159,8 @@ async function inspectPageGeometryAtProgress(
             // Collect clipping ancestors of this SVG (skip svg itself if it doesn't clip externally, skip body/html)
             const clips: Array<{ rect: DOMRect; clipX: boolean; clipY: boolean }> = [];
             const hasSvgClipPath = Boolean(g.closest('[clip-path]'));
+            const svgCs = window.getComputedStyle(svg);
+            const svgClipsViewport = hasSvgClipPath || svgCs.overflow !== 'visible';
             if (!hasSvgClipPath) {
               for (let p = svg.parentElement; p && p !== document.body && p !== document.documentElement; p = p.parentElement) {
                 const ps = window.getComputedStyle(p);
@@ -2183,6 +2185,15 @@ async function inspectPageGeometryAtProgress(
                 pt = sp.matrixTransform(ctm);
               } catch {
                 break;
+              }
+              if (
+                svgClipsViewport &&
+                (pt.x < svgRect.left - 1 ||
+                  pt.x > svgRect.right + 1 ||
+                  pt.y < svgRect.top - 1 ||
+                  pt.y > svgRect.bottom + 1)
+              ) {
+                continue;
               }
               if (
                 !strokeClipPoint &&

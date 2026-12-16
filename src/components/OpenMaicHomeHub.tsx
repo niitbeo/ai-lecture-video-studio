@@ -141,6 +141,149 @@ const MULTIDISCIPLINE_PROMPT_TEMPLATES: ReadonlyArray<{
     template:
       'Bài giảng Kiến trúc – Nội thất – Thiết kế Đồ họa trực quan về [Chủ đề của bạn]: phân tích mặt bằng/mặt cắt kỹ thuật, tỷ lệ bố cục, ánh sáng – thông gió – màu sắc và ví dụ công trình/sản phẩm thực tế kết hợp hình ảnh sắc nét.',
   },
+  {
+    id: 'eng-civil-tourism',
+    label: 'Điện – Điện tử · Xây dựng – Cầu đường · Du lịch',
+    hintVi: 'Chọn nhanh 9 mẫu bài giảng Điện – Điện tử, Xây dựng – Cầu đường, Du lịch – Khách sạn + bài giảng theo chương',
+    template:
+      'Bài giảng Kỹ thuật Điện – Điện tử / Xây dựng – Cầu đường / Du lịch trực quan về [Chủ đề của bạn]: mô phỏng mạch điện/nội lực/tuyến điểm du lịch kèm thông số tính toán chuẩn xác, tình huống thực tế và tổng kết nguyên lý ứng dụng.',
+  },
+];
+
+interface EngCivilTourismPresetGroup {
+  groupId: 'electrical' | 'civil' | 'tourism';
+  badge: string;
+  labelVi: string;
+  accentHex: string;
+  presets: ReadonlyArray<{
+    id: string;
+    title: string;
+    subtitle: string;
+    prompt: string;
+  }>;
+}
+
+const ENG_CIVIL_TOURISM_PROMPT_GROUPS: readonly EngCivilTourismPresetGroup[] = [
+  {
+    groupId: 'electrical',
+    badge: 'ĐĐT',
+    labelVi: 'Điện – Điện tử (3 mẫu)',
+    accentHex: '#DC2626',
+    presets: [
+      {
+        id: 'ee-hbridge-mosfet-buck',
+        title: 'Mạch Cầu H (H-Bridge), MOSFET & Nguồn xung Buck',
+        subtitle: 'Đảo chiều động cơ DC · PWM · Cuộn cảm & Diode Flyback',
+        prompt:
+          'Bài giảng Điện tử Công suất & Điều khiển: Nguyên lý đóng cắt của khóa bán dẫn N-MOSFET kèm diode bảo vệ Flyback, cơ chế Mạch Cầu H 4 van (Q1–Q4) đảo chiều quay động cơ DC an toàn (kèm thời gian chết Dead-time tránh ngắn mạch nhánh) và mạch nguồn xung hạ áp DC-DC Buck Converter điều chỉnh điện áp đầu ra theo chu kỳ nhiệm vụ PWM.',
+      },
+      {
+        id: 'ee-opamp-scope-pid',
+        title: 'Mạch Op-Amp, Máy hiện sóng & Điều khiển PID',
+        subtitle: 'Khuếch đại đảo/không đảo · Dạng sóng đa kênh · Đáp ứng bước',
+        prompt:
+          'Bài giảng Kỹ thuật Điện tử & Tự động hóa: Phân tích mạch khuếch đại thuật toán Op-Amp (cấu hình đảo và không đảo), đọc tín hiệu điện áp – độ lệch pha trên máy hiện sóng số hai kênh, kết hợp nguyên lý bộ điều khiển PID (khâu tỷ lệ P, tích phân I, vi phân D) qua đồ thị đáp ứng bước và giảm vọt lố ổn định hệ thống.',
+      },
+      {
+        id: 'ee-3phase-power-grid',
+        title: 'Lưới điện 3 pha, Định luật Ohm – Kirchhoff & Công suất AC',
+        subtitle: 'Sơ đồ truyền tải · Điện áp dây/pha · Hệ số công suất cos φ',
+        prompt:
+          'Bài giảng Kỹ thuật Điện đại cương: Phân tích mạch điện cơ bản theo Định luật Ohm và Kirchhoff, cấu trúc hệ thống lưới điện 3 pha từ nhà máy phát điện → trạm biến áp tăng/hạ áp → phụ tải công nghiệp, cùng ý nghĩa kỹ thuật và kinh tế của việc nâng cao hệ số công suất cos φ giảm tổn thất điện năng trên đường dây.',
+      },
+    ],
+  },
+  {
+    groupId: 'civil',
+    badge: 'XD',
+    labelVi: 'Xây dựng – Cầu đường (3 mẫu)',
+    accentHex: '#0284C7',
+    presets: [
+      {
+        id: 'civil-beam-rebar',
+        title: 'Nội lực Dầm (Momen – Lực cắt) & Bố trí Cốt thép',
+        subtitle: 'Biểu đồ Q(x), M(x) · Miền nén/kéo · Tiết diện Bê tông cốt thép',
+        prompt:
+          'Bài giảng Kết cấu Bê tông Cốt thép & Sức bền Vật liệu (Xây dựng): Phân tích dầm đơn giản chịu tải trọng phân bố đều và tải tập trung — vẽ biểu đồ lực cắt Q(x), biểu đồ mô-men uốn M(x) và độ võng, từ đó giải thích nguyên lý bố trí cốt thép chịu kéo ở thớ dưới nhịp giữa, cốt đai chống cắt ở gần gối tựa và chiều dày lớp bê tông bảo vệ.',
+      },
+      {
+        id: 'civil-cpm-evm-boq',
+        title: 'Đường găng Tiến độ CPM, Quản lý EVM & Dự toán BOQ',
+        subtitle: 'Critical Path · Đường cong S (CPI/SPI) · Bóc tách khối lượng',
+        prompt:
+          'Bài giảng Quản lý Dự án & Kinh tế Xây dựng: Lập sơ đồ tiến độ Gantt và xác định Đường găng (Critical Path Method – CPM) kiểm soát thời gian thi công, theo dõi chi phí – tiến độ thực tế bằng phương pháp Giá trị thu được EVM (đường cong chữ S: PV, EV, AC và chỉ số CPI, SPI), kết hợp bảng bóc tách khối lượng dự toán công trình BOQ.',
+      },
+      {
+        id: 'civil-road-bridge-traffic',
+        title: 'Kết cấu Áo đường Mềm, Nút giao thông & Thoát nước Đô thị',
+        subtitle: 'Lớp bê tông nhựa/cấp phối · Chu kỳ đèn tín hiệu · Mạng thủy lực',
+        prompt:
+          'Bài giảng Kỹ thuật Cầu đường & Hạ tầng Đô thị: Phân tích mặt cắt ngang kết cấu áo đường mềm (lớp bê tông nhựa mặt, móng cấp phối đá dăm, nền đất đầm chặt và độ dốc ngang thoát nước mặt), kết hợp tổ chức pha đèn tín hiệu tại nút giao thông giảm ùn tắc và nguyên lý mạng lưới đường ống thoát nước đô thị.',
+      },
+    ],
+  },
+  {
+    groupId: 'tourism',
+    badge: 'DL',
+    labelVi: 'Du lịch – Khách sạn (3 mẫu)',
+    accentHex: '#059669',
+    presets: [
+      {
+        id: 'tour-route-costing',
+        title: 'Thiết kế Tuyến Du lịch, Lịch trình & Chiết tính Giá Tour',
+        subtitle: 'Bản đồ hành trình · Chi phí cố định/biến đổi · Hòa vốn đoàn khách',
+        prompt:
+          'Bài giảng Nghiệp vụ Lữ hành & Thiết kế Tour (Du lịch): Quy trình xây dựng tuyến du lịch di sản miền Trung (Đà Nẵng – Hội An – Huế) trên bản đồ hành trình thực tế, nguyên tắc phân bổ thời gian di chuyển – tham quan hợp lý, kết hợp bảng chiết tính giá thành tour (Tour Costing) tách bạch chi phí cố định (xe, hướng dẫn viên) với chi phí biến đổi theo từng khách (khách sạn, ăn uống, vé tham quan) và điểm hòa vốn số khách.',
+      },
+      {
+        id: 'tour-hotel-revpar-service',
+        title: 'Quản trị Doanh thu Khách sạn (RevPAR, ADR) & Chuẩn Phục vụ',
+        subtitle: 'Công suất phòng OCC · Giá bình quân ADR · Bàn tiệc chuẩn 5 sao',
+        prompt:
+          'Bài giảng Quản trị Khách sạn & Nhà hàng (Du lịch): Phân tích 3 chỉ số sống còn trong quản trị doanh thu khách sạn — Tỷ lệ lấp đầy phòng (OCC), Giá phòng bình quân (ADR) và Doanh thu trên mỗi phòng khả dụng (RevPAR = OCC × ADR) qua biến động mùa cao điểm/thấp điểm, kết hợp tiêu chuẩn bài trí bàn tiệc Âu – Á trong nhà hàng 5 sao.',
+      },
+      {
+        id: 'tour-sustainable-heritage',
+        title: 'Du lịch Bền vững, Bảo tồn Di sản & Sức chứa Điểm đến',
+        subtitle: 'Cân bằng Kinh tế–Môi trường–Văn hóa · Quản trị quá tải du lịch',
+        prompt:
+          'Bài giảng Du lịch Bền vững & Quản trị Điểm đến: Phân tích 3 trụ cột phát triển du lịch bền vững (Kinh tế địa phương – Bảo tồn văn hóa bản địa – Bảo vệ môi trường sinh thái), khái niệm Sức chứa điểm đến (Carrying Capacity) phòng chống quá tải du lịch (Overtourism) và các giải pháp phân luồng khách theo mùa vụ và tuyến vệ tinh.',
+      },
+    ],
+  },
+];
+
+const ENG_CIVIL_TOURISM_CHAPTER_PRESETS: ReadonlyArray<{
+  id: string;
+  chapterBadge: string;
+  title: string;
+  subtitle: string;
+  prompt: string;
+}> = [
+  {
+    id: 'ee-ch-1',
+    chapterBadge: 'Chương 1 · Điện – Điện tử',
+    title: 'Mạch điện, Linh kiện Bán dẫn & Điều khiển Tự động',
+    subtitle: 'Định luật mạch → MOSFET/Cầu H/Buck → Op-Amp & PID → Cầu nối Chương 2',
+    prompt:
+      'Soạn bài giảng đại học theo chương — Chương 1 (Kỹ thuật Điện – Điện tử): Mạch điện cơ bản, Linh kiện Bán dẫn Công suất và Nguyên lý Điều khiển. Bố cục chuẩn: (1) Ôn nhanh dòng – áp – công suất trên mạch nguyên lý, (2) Cơ chế đóng cắt MOSFET, Cầu H đảo chiều động cơ và nguồn hạ áp Buck, (3) Phân tích tín hiệu trên máy hiện sóng và nguyên lý ổn định hệ thống, (4) Tổng kết chương & cầu nối sang Chương 2.',
+  },
+  {
+    id: 'civil-ch-2',
+    chapterBadge: 'Chương 2 · Xây dựng – Cầu đường',
+    title: 'Nội lực Kết cấu, Cốt thép & Quản lý Tiến độ CPM – EVM',
+    subtitle: 'Biểu đồ Q/M → Bố trí cốt thép → Đường găng CPM → Dự toán BOQ',
+    prompt:
+      'Soạn bài giảng đại học theo chương — Chương 2 (Kỹ thuật Xây dựng & Cầu đường): Phân tích Nội lực Dầm, Bố trí Cốt thép và Quản lý Tiến độ Dự án. Trình bày mạch lạc: (1) Tính và vẽ biểu đồ lực cắt Q(x), mô-men uốn M(x) của dầm chịu tải, (2) Nguyên tắc đặt cốt thép chịu kéo – cốt đai chống cắt trên mặt cắt BTCT, (3) Lập đường găng tiến độ CPM và kiểm soát chi phí bằng EVM, (4) Tổng kết chương & cầu nối sang Chương 3.',
+  },
+  {
+    id: 'tour-ch-3',
+    chapterBadge: 'Chương 3 · Du lịch – Khách sạn',
+    title: 'Thiết kế Tuyến Tour, Chiết tính Giá & Quản trị RevPAR',
+    subtitle: 'Bản đồ tuyến điểm → Tour Costing → Chỉ số ADR/RevPAR → Tổng kết',
+    prompt:
+      'Soạn bài giảng đại học theo chương — Chương 3 (Quản trị Du lịch & Lữ hành): Thiết kế Tuyến điểm, Chiết tính Giá Tour và Quản trị Doanh thu Khách sạn. Bố cục chuẩn: (1) Nguyên tắc xây dựng lịch trình và bản đồ tuyến du lịch hấp dẫn, (2) Thực hành lập bảng chiết tính giá thành tour (chi phí cố định, biến đổi, biên lợi nhuận), (3) Phân tích mối quan hệ OCC – ADR – RevPAR trong khách sạn, (4) Tổng kết chương & cầu nối sang Chương 4.',
+  },
 ];
 
 interface ArchDesignPresetGroup {
@@ -763,6 +906,7 @@ export function OpenMaicHomeHub({
   const [showItPresets, setShowItPresets] = useState(false);
   const [showEconPresets, setShowEconPresets] = useState(false);
   const [showArchDesignPresets, setShowArchDesignPresets] = useState(false);
+  const [showEngCivilTourismPresets, setShowEngCivilTourismPresets] = useState(false);
 
   useEffect(() => {
     try {
@@ -2097,12 +2241,15 @@ export function OpenMaicHomeHub({
                 const isItPill = tpl.id === 'it-computing';
                 const isEconPill = tpl.id === 'econ-business';
                 const isArchDesignPill = tpl.id === 'arch-interior-design';
-                const isExpandablePill = isLangPill || isItPill || isEconPill || isArchDesignPill;
+                const isEngCivilTourismPill = tpl.id === 'eng-civil-tourism';
+                const isExpandablePill =
+                  isLangPill || isItPill || isEconPill || isArchDesignPill || isEngCivilTourismPill;
                 const activeExpandablePill =
                   (isLangPill && showLanguagePresets) ||
                   (isItPill && showItPresets) ||
                   (isEconPill && showEconPresets) ||
-                  (isArchDesignPill && showArchDesignPresets);
+                  (isArchDesignPill && showArchDesignPresets) ||
+                  (isEngCivilTourismPill && showEngCivilTourismPresets);
                 return (
                   <button
                     key={tpl.id}
@@ -2112,27 +2259,38 @@ export function OpenMaicHomeHub({
                         setShowItPresets(false);
                         setShowEconPresets(false);
                         setShowArchDesignPresets(false);
+                        setShowEngCivilTourismPresets(false);
                         setShowLanguagePresets((v) => !v);
                       } else if (isItPill) {
                         setShowLanguagePresets(false);
                         setShowEconPresets(false);
                         setShowArchDesignPresets(false);
+                        setShowEngCivilTourismPresets(false);
                         setShowItPresets((v) => !v);
                       } else if (isEconPill) {
                         setShowLanguagePresets(false);
                         setShowItPresets(false);
                         setShowArchDesignPresets(false);
+                        setShowEngCivilTourismPresets(false);
                         setShowEconPresets((v) => !v);
                       } else if (isArchDesignPill) {
                         setShowLanguagePresets(false);
                         setShowItPresets(false);
                         setShowEconPresets(false);
+                        setShowEngCivilTourismPresets(false);
                         setShowArchDesignPresets((v) => !v);
+                      } else if (isEngCivilTourismPill) {
+                        setShowLanguagePresets(false);
+                        setShowItPresets(false);
+                        setShowEconPresets(false);
+                        setShowArchDesignPresets(false);
+                        setShowEngCivilTourismPresets((v) => !v);
                       } else {
                         setShowLanguagePresets(false);
                         setShowItPresets(false);
                         setShowEconPresets(false);
                         setShowArchDesignPresets(false);
+                        setShowEngCivilTourismPresets(false);
                         applyPromptTemplateText(tpl.template);
                       }
                     }}
@@ -2146,7 +2304,9 @@ export function OpenMaicHomeHub({
                             ? showEconPresets
                             : isArchDesignPill
                               ? showArchDesignPresets
-                              : undefined
+                              : isEngCivilTourismPill
+                                ? showEngCivilTourismPresets
+                                : undefined
                     }
                     className="inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition hover:shadow-sm"
                     style={{
@@ -2994,6 +3154,213 @@ export function OpenMaicHomeHub({
                               <span
                                 className="rounded px-1.5 py-0.5 text-[9px] font-bold"
                                 style={{ background: 'rgba(15, 118, 110, 0.14)', color: '#0F766E' }}
+                              >
+                                {ch.chapterBadge}
+                              </span>
+                            </div>
+                            <div className="text-[11px] font-bold leading-snug" style={{ color: 'var(--ink-primary)' }}>
+                              {ch.title}
+                            </div>
+                            <div className="text-[10px] leading-snug mt-0.5" style={{ color: 'var(--ink-muted)' }}>
+                              {ch.subtitle}
+                            </div>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              );
+            })()}
+
+            {/* Curated Electrical · Civil/Bridge · Tourism/Hospitality Prompt Drawer (9 presets + 3 chapter templates) */}
+            {showEngCivilTourismPresets && (() => {
+              const ectSeriesMatches = seriesList.filter(
+                (s) =>
+                  /(điện|điện tử|tự động hóa|xây dựng|cầu đường|kết cấu|bê tông|thủy lực|du lịch|khách sạn|lữ hành|electrical|electronics|civil|structural|tourism|hospitality)/i.test(
+                    s.title,
+                  ) && !/(tiếng anh|tiếng trung|tiếng nhật|english|chinese|japanese)/i.test(s.title),
+              );
+              return (
+                <div
+                  className="w-full rounded-2xl border p-3 shadow-sm text-left"
+                  style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-strong)' }}
+                  data-testid="eng-civil-tourism-presets-drawer"
+                >
+                  <div
+                    className="flex flex-wrap items-center justify-between gap-2 pb-2 mb-2.5 border-b"
+                    style={{ borderColor: 'var(--border-subtle)' }}
+                  >
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-xs font-bold" style={{ color: 'var(--ink-primary)' }}>
+                        Mẫu bài giảng Điện – Điện tử · Xây dựng – Cầu đường · Du lịch (3 ĐĐT · 3 XD · 3 DL)
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const tpl = MULTIDISCIPLINE_PROMPT_TEMPLATES.find((t) => t.id === 'eng-civil-tourism');
+                          if (tpl) applyPromptTemplateText(tpl.template);
+                          setShowEngCivilTourismPresets(false);
+                        }}
+                        className="rounded-full border px-2 py-0.5 text-[10px] font-semibold transition hover:opacity-85"
+                        style={{
+                          borderColor: 'var(--border-subtle)',
+                          color: 'var(--ink-secondary)',
+                          background: 'var(--bg-elevated)',
+                        }}
+                      >
+                        Dùng khung trống
+                      </button>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setShowEngCivilTourismPresets(false)}
+                      className="p-1 rounded-lg hover:opacity-75"
+                      style={{ color: 'var(--ink-muted)' }}
+                      aria-label="Đóng mẫu Điện – Xây dựng – Du lịch"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+
+                  {/* 3-Column Presets: Điện – Điện tử · Xây dựng – Cầu đường · Du lịch – Khách sạn */}
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+                    {ENG_CIVIL_TOURISM_PROMPT_GROUPS.map((group) => (
+                      <div
+                        key={group.groupId}
+                        className="rounded-xl border p-2 flex flex-col gap-1.5"
+                        style={{ background: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
+                      >
+                        <div className="flex items-center gap-1.5 px-1 pb-1">
+                          <span
+                            className="rounded px-1.5 py-0.5 text-[9.5px] font-extrabold text-white shrink-0"
+                            style={{ background: group.accentHex }}
+                          >
+                            {group.badge}
+                          </span>
+                          <span className="text-[11px] font-bold" style={{ color: 'var(--ink-primary)' }}>
+                            {group.labelVi}
+                          </span>
+                        </div>
+                        {group.presets.map((item) => (
+                          <button
+                            key={item.id}
+                            type="button"
+                            onClick={() => {
+                              applyPromptTemplateText(item.prompt);
+                              setShowEngCivilTourismPresets(false);
+                            }}
+                            className="text-left rounded-lg border px-2.5 py-2 transition hover:shadow-xs"
+                            style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
+                            title={item.prompt}
+                          >
+                            <div className="text-[11px] font-bold leading-snug" style={{ color: 'var(--ink-primary)' }}>
+                              {item.title}
+                            </div>
+                            <div className="text-[10px] leading-snug mt-0.5" style={{ color: 'var(--ink-muted)' }}>
+                              {item.subtitle}
+                            </div>
+                          </button>
+                        ))}
+                      </div>
+                    ))}
+                  </div>
+
+                  {/* Chapter-Based PDF Series + Ready Chapter Prompts */}
+                  <div
+                    className="mt-2.5 pt-2.5 border-t flex flex-col gap-2"
+                    style={{ borderColor: 'var(--border-subtle)' }}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span
+                          className="rounded px-1.5 py-0.5 text-[9.5px] font-extrabold text-white shrink-0"
+                          style={{ background: '#0284C7' }}
+                        >
+                          THEO CHƯƠNG
+                        </span>
+                        <span className="text-[11px] font-bold" style={{ color: 'var(--ink-primary)' }}>
+                          {ectSeriesMatches.length > 0
+                            ? `Giáo trình PDF Điện – Xây dựng – Du lịch có sẵn (${ectSeriesMatches.length} cuốn)`
+                            : 'Bài giảng mẫu theo Chương giáo trình (Điện – Điện tử · Xây dựng · Du lịch — hoặc nạp PDF)'}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSeriesModalOpen(true);
+                          setShowEngCivilTourismPresets(false);
+                        }}
+                        className="inline-flex items-center gap-1 rounded-full border border-dashed px-2.5 py-0.5 text-[10.5px] font-semibold transition hover:opacity-85"
+                        style={{
+                          borderColor: 'var(--accent)',
+                          color: 'var(--accent)',
+                          background: 'var(--bg-elevated)',
+                        }}
+                        title="Tải lên PDF/Word giáo trình Điện – Điện tử, Xây dựng – Cầu đường hoặc Du lịch để tự động tách mục lục theo chương"
+                      >
+                        <Plus className="w-3 h-3" />
+                        <span>Nạp PDF giáo trình mới</span>
+                      </button>
+                    </div>
+
+                    {ectSeriesMatches.length > 0 ? (
+                      <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
+                        {ectSeriesMatches.map((series) => {
+                          const totalSecs = series.chapters.reduce((acc, c) => acc + c.sections.length, 0);
+                          const doneSecs = series.chapters.reduce(
+                            (acc, c) => acc + c.sections.filter((sec) => sec.status === 'done').length,
+                            0,
+                          );
+                          return (
+                            <button
+                              key={series.id}
+                              type="button"
+                              onClick={() => {
+                                applySeriesSelection(series);
+                                setGroundingMode('strict-source');
+                                setSeriesModalOpen(true);
+                                setShowEngCivilTourismPresets(false);
+                              }}
+                              className="text-left rounded-xl border px-3 py-2.5 transition hover:shadow-xs flex flex-col gap-1"
+                              style={{ background: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <span
+                                  className="rounded px-1.5 py-0.5 text-[9px] font-extrabold text-white"
+                                  style={{ background: '#0284C7' }}
+                                >
+                                  PDF GIÁO TRÌNH
+                                </span>
+                                <span className="text-[10px] font-bold" style={{ color: '#0284C7' }}>
+                                  {series.chapters.length} chương · {doneSecs}/{totalSecs} tập
+                                </span>
+                              </div>
+                              <div className="text-[11.5px] font-bold leading-snug" style={{ color: 'var(--ink-primary)' }}>
+                                {series.title}
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
+                        {ENG_CIVIL_TOURISM_CHAPTER_PRESETS.map((ch) => (
+                          <button
+                            key={ch.id}
+                            type="button"
+                            onClick={() => {
+                              applyPromptTemplateText(ch.prompt);
+                              setShowEngCivilTourismPresets(false);
+                            }}
+                            className="text-left rounded-lg border px-2.5 py-2 transition hover:shadow-xs"
+                            style={{ background: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
+                            title={ch.prompt}
+                          >
+                            <div className="flex items-center gap-1.5 mb-0.5">
+                              <span
+                                className="rounded px-1.5 py-0.5 text-[9px] font-bold"
+                                style={{ background: 'rgba(2, 132, 199, 0.14)', color: '#0369A1' }}
                               >
                                 {ch.chapterBadge}
                               </span>
