@@ -1,3 +1,4 @@
+import { authorizeProjectMedia } from '@/server/studio-access';
 import React from 'react';
 import type { AspectRatio, SubtitleLanguageMode } from '@/core/video-dsl';
 import { getProjectById } from '@/server/project-repository';
@@ -96,7 +97,7 @@ export default async function EmbedProjectPage({
 
   return (
     <EmbedLecturePlayer
-      project={project}
+      project={await authorizeProjectMedia(project)}
       initialRatio={initialRatio}
       initialSub={initialSub}
       showControls={showControls}

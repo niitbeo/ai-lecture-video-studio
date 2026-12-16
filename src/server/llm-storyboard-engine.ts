@@ -1,3 +1,6 @@
+import {isPrimaryMath, PRIMARY_MATH_DIRECTION} from '@/core/primary-math';
+import { CHAPTER_TEACHING_DIRECTIVE } from '@/core/teaching-design';
+import { assertSourceCoverage } from '@/core/source-coverage';
 import {
   PROVIDER_PRESETS,
   estimateVietnameseDurationMs,
@@ -12,6 +15,13 @@ import {
   type VisualMixMode,
 } from '@/core/video-dsl';
 import { resolveDomainPack } from '@/core/domain-packs';
+import {
+  buildScopedStoryboardCatalog,
+  isDslAllowedInPack,
+  isEngineAllowedInPack,
+  resolveDomainSkillPack,
+  sanitizeBeatVisualPlan,
+} from '@/core/skill-packs';
 import { getPhotoOverlayForBeat } from '@/core/channel-dna';
 import {
   buildSectionPedagogyDirectiveVi,
@@ -24,10 +34,9 @@ import {
   type GeminiTaskKind,
 } from '@/server/gemini-optimizer';
 import { callAgyCli, resolveFastAgyModel } from '@/server/agy-cli-bridge';
-import { compressPagesForBudget } from '@/server/local-doc-compressor';
 import {
   buildStoryboardGroundingContract,
-  extractSourceExcerptForBeat,
+  resolveBeatSource,
   resolveEffectiveGroundingMode,
   verifyStoryboardGrounding,
   type ProjectGroundingReport,
@@ -54,6 +63,8 @@ export interface GenerateStoryboardInput {
   seriesContextBlock?: string;
   /** Optional explicit episode title enforced for consistent series naming */
   overrideTitle?: string;
+  /** Optional real-world Verified Fact Sheet (0đ Wikipedia grounding for open-knowledge topics) */
+  verifiedFactSheetBlock?: string;
 }
 
 export interface GenerateStoryboardOutput {
@@ -123,26 +134,29 @@ export function isFullPagePdfScanAsset(asset: {
  * Prevents repetitive `image-focus` slides in `auto-hybrid` mode:
  * - Each uploaded `assetId` may appear at most ONCE across the lecture (never 4-5 slides repeating the same image!)
  * - Never place two `image-focus` beats back-to-back
- * - Cap total `image-focus` scenes to <= 25% of beats so lectures stay rich with living H5 animations
+ * - Never place internet stock photos on Scene #1 (opening) or the closing scene in `auto-hybrid`
+ * - Cap total `image-focus` scenes to <= 25% of beats (and max 2 internet stock photos) so lectures stay rich with living H5 animations
  */
 export function rebalanceHybridPhotoBeats(
   beats: VideoBeat[],
   visualMixMode?: VisualMixMode,
 ): VideoBeat[] {
   if (visualMixMode === 'photo-canva' || beats.length === 0) return beats;
-  const maxPhotoBeats = Math.max(1, Math.floor(beats.length * 0.25));
+  const maxPhotoBeats = Math.min(2, Math.max(1, Math.floor(beats.length * 0.25)));
   const usedAssets = new Set<string>();
   let photoCount = 0;
   let prevWasPhoto = false;
 
-  return beats.map((b) => {
+  return beats.map((b, idx) => {
     if (b.visualMode !== 'image-focus') {
       prevWasPhoto = false;
       return b;
     }
+    const isInternetStock = !b.assetId && Boolean(b.imageQuery?.trim());
+    const isOpeningOrClosingStock = isInternetStock && (idx === 0 || idx === beats.length - 1);
     const key = b.assetId || b.imageQuery?.trim().toLowerCase() || '';
     const isDuplicateAsset = Boolean(key && usedAssets.has(key));
-    if (isDuplicateAsset || prevWasPhoto || photoCount >= maxPhotoBeats) {
+    if (isOpeningOrClosingStock || isDuplicateAsset || prevWasPhoto || photoCount >= maxPhotoBeats) {
       prevWasPhoto = false;
       return {
         ...b,
@@ -159,22 +173,37 @@ export function rebalanceHybridPhotoBeats(
   });
 }
 
+// Topics with real-world physical venues, trade logistics, hospitality, retail, or architectural showcases
+// where 1–2 selective split photo slides (`canva-split` / `canva-split-right`) genuinely enrich learner context.
+const REAL_WORLD_CONTEXT_PHOTO_RE =
+  /(?:cảng biển|cảng bốc|cảng dỡ|container|tàu biển|kho bãi|cross-?docking|vận tải đa phương thức|incoterms|xuất nhập khẩu|logistics|chuỗi cung ứng|doanh nghiệp bán lẻ|siêu thị|cửa hàng bán lẻ|khách sạn|nhà hàng|du lịch|lữ hành|resort|ẩm thực|sân bay|quầy check-?in|phong cách nội thất|vật liệu nội thất|indochine|scandinavian|công trình thực tế|cầu dây văng|thi công cầu|di sản văn hóa)/i;
+
+// Abstract / theoretical / quantitative / mechanism-heavy topics that must stay 100% animated H5 (0 stock photos!)
+const ABSTRACT_NO_STOCK_PHOTO_RE =
+  /(?:thông gió|giải phẫu|ngữ pháp|phát âm|pinyin|\bipa\b|từ vựng|công thức|đạo hàm|tích phân|phương trình|định lý|định luật|chứng minh|thuật toán|lập trình|cấu trúc dữ liệu|mạng máy tính|mạch điện|tín hiệu|\bm0\b|\bm1\b|\bm2\b|định khoản|bút toán|chữ t kế toán|tài khoản chữ t|chiết khấu|\bnpv\b|\birr\b)/i;
+
 export function shouldEnableInternetRealPhotos(params: {
   visualMixMode?: VisualMixMode;
   domain: string;
   prompt: string;
   hasUploadedImages: boolean;
+  hasStrictSourceDocs?: boolean;
 }): boolean {
   if (params.hasUploadedImages) return false;
   const mode = params.visualMixMode ?? 'auto-hybrid';
   if (mode === 'pure-h5') return false;
   if (mode === 'photo-canva') return true;
+  if (EXPLICIT_REAL_PHOTO_PROMPT_RE.test(params.prompt)) return true;
+  // Never inject random internet stock photos into strict-source textbook chapters unless user picks `photo-canva`.
+  if (params.hasStrictSourceDocs) return false;
   const pack = resolveDomainPack(params.domain, params.prompt);
   if (pack.photoSceneRatio >= 0.25) return true;
-  // In default `auto-hybrid` mode, prioritize 100% living H5 animated illustrations & simulations!
-  // Only fetch static Wikimedia/Openverse stock photos if the user explicitly asks for real photos in their prompt
-  // (or explicitly switches the toolbar toggle to `photo-canva`).
-  return EXPLICIT_REAL_PHOTO_PROMPT_RE.test(params.prompt);
+  // Context-aware selective photo mode in default `auto-hybrid`:
+  // Allow OPTIONAL 1–2 real-world split photo slides ONLY when the lecture clearly depicts physical venues,
+  // logistics/ports, retail/business settings, hospitality/travel, or real interior/construction spaces —
+  // NEVER for abstract theory, formulas, code, grammar, or physics/anatomy mechanisms!
+  const hay = `${params.domain || ''} ${params.prompt || ''}`;
+  return REAL_WORLD_CONTEXT_PHOTO_RE.test(hay) && !ABSTRACT_NO_STOCK_PHOTO_RE.test(hay);
 }
 
 function buildSystemPrompt(
@@ -191,6 +220,7 @@ function buildSystemPrompt(
   groundingMode: SourceGroundingMode = 'open-knowledge',
   sourceLabel?: string,
   pageRangeLabel?: string,
+  visualMixMode: VisualMixMode = 'auto-hybrid',
 ): string {
   const depthPlan = resolveLectureDepthPlan({
     depthPreset,
@@ -205,6 +235,11 @@ function buildSystemPrompt(
   const wordsPerBeatRange =
     depthPlan.preset.id === 'summary' ? '22–34' : '32–48';
   const pack = resolveDomainPack(domain, promptHint);
+  const skillPack = resolveDomainSkillPack({
+    domain,
+    projectTitle: sourceLabel,
+    contentHint: promptHint,
+  });
   const isAuto = !domain || domain === 'auto' || domain.toLowerCase().includes('tự động');
 
   const visualModePolicy = hasUploadedImages
@@ -221,16 +256,23 @@ function buildSystemPrompt(
         '- Đặt photoOverlay xoay vòng hợp ngữ cảnh: "clean-editorial", "canva-split", "canva-split-right", "vox-spotlight", "magazine-hero", "polaroid-collage", "cinema-letterbox", hoặc "blueprint-callout" (cho ảnh kiến trúc/kỹ thuật).',
       ].join('\n')
     : allowInternetPhotos
-      ? [
-          'CHẾ ĐỘ LAI CANVA + ẢNH THẬT INTERNET 0-TOKEN + HOẠT HÌNH H5:',
-          '- Kết hợp hài hòa 2 loại cảnh trong cùng video (cảnh 1 dùng "title-card"):',
-          '  1) 35–50% cảnh giới thiệu công trình thật, địa danh, hiện vật, không gian, đời sống thực tế: đặt visualMode="image-focus", xoay vòng photoOverlay giữa "magazine-hero", "vox-spotlight", "polaroid-collage", "cinema-letterbox", "canva-split", "canva-split-right" (tốn 0 token H5, đa dạng bố cục báo chí!), ghi "imageQuery" bằng TIẾNG ANH cụ thể 3–6 danh từ chụp ảnh thật, KHÔNG đặt "assetId", và viết ĐÚNG 3 gạch đầu dòng súc tích vào "diagramLabels"!',
-          '  2) 50–65% cảnh giải thích nguyên lý, cơ chế, công thức, sơ đồ so sánh, dòng năng lượng/số liệu: BẮT BUỘC đặt visualMode="diagram-2d" (hệ thống tự vẽ hoạt hình H5 SVG + GSAP 60fps).',
-          '- Với cảnh image-focus kiểu canva-split, để "annotations": [] (không vẽ mũi tên đoán mò lên ảnh chưa thấy).',
-        ].join('\n')
+      ? visualMixMode === 'photo-canva'
+        ? [
+            'CHẾ ĐỘ LAI ẢNH THẬT + HOẠT HÌNH AI H5 (CANVA SPLIT):',
+            '- Kết hợp hài hòa 2 loại cảnh trong cùng video (cảnh #1 mở đầu VÀ cảnh kết thúc đều dùng "h5-scene" để AI thiết kế poster mở đầu & tổng kết đúng môn học, KHÔNG dùng title-card tĩnh):',
+            '  1) 35–50% cảnh giới thiệu công trình thật, địa danh, hiện vật, không gian, đời sống thực tế: đặt visualMode="image-focus", xoay vòng photoOverlay giữa "canva-split", "canva-split-right", "magazine-hero", "vox-spotlight", "polaroid-collage", "cinema-letterbox" (tốn 0 token H5, đa dạng bố cục báo chí!), ghi "imageQuery" bằng TIẾNG ANH cụ thể 3–6 danh từ chụp ảnh thật, KHÔNG đặt "assetId", và viết ĐÚNG 3 gạch đầu dòng súc tích vào "diagramLabels"!',
+            '  2) 50–65% cảnh giải thích nguyên lý, cơ chế, công thức, sơ đồ so sánh, dòng năng lượng/số liệu: BẮT BUỘC đặt visualMode="h5-scene" (hệ thống tự vẽ hoạt hình AI H5 SVG + GSAP 60fps).',
+            '- Với cảnh image-focus kiểu canva-split, để "annotations": [] (không vẽ mũi tên đoán mò lên ảnh chưa thấy).',
+          ].join('\n')
+        : [
+            'CHẾ ĐỘ TỰ ĐỘNG THÔNG MINH (ƯU TIÊN MÔ PHỎNG H5 + CHÈN ẢNH THẬT TÙY NGỮ CẢNH):',
+            '- KHÔNG ép buộc bài nào cũng phải có ảnh thật! Chỉ chọn **1 đến tối đa 2 cảnh nội dung** (hoặc 0 nếu bài thuần lý thuyết/công thức) mà nội dung đang mô tả bối cảnh/địa điểm/vật thể đời thực rõ ràng (cảng biển container, kho hàng, siêu thị bán lẻ, nhà hàng/khách sạn, công trình thực tế, sân bay...) để đặt `visualMode="image-focus"`, `photoOverlay="canva-split"` hoặc `"canva-split-right"` (một bên 3 ý chữ súc tích – một bên ảnh chụp thực tế sinh động, 0 token H5!).',
+            '- QUY TẮC NGHIÊM NGẶT CHO CẢNH ẢNH THẬT: (a) KHÔNG đặt ở cảnh #1 mở đầu hay cảnh kết thúc; (b) KHÔNG đặt 2 cảnh ảnh liên tiếp; (c) ghi `"imageQuery"` bằng TIẾNG ANH cụ thể 3–6 danh từ mô tả ảnh chụp thật nằm ngang rõ nét, KHÔNG đặt `"assetId"`, để `"annotations": []`, và viết ĐÚNG 3 ý ngắn gọn vào `"diagramLabels"`.',
+            '- Toàn bộ các cảnh còn lại (mở đầu, cơ chế, công thức, biểu đồ, bảng số liệu, sơ đồ, bẫy hiểu nhầm, tổng kết) BẮT BUỘC dùng `visualMode="h5-scene"` để AI vẽ hoạt hình/mô phỏng trực quan!',
+          ].join('\n')
       : [
-          'CHẾ ĐỘ 100% HOẠT HÌNH H5 VECTOR (GIÁO VIÊN KHÔNG TẢI ẢNH LÊN):',
-          '- TUYỆT ĐỐI BẮT BUỘC: Dùng 100% visualMode="diagram-2d" (sẽ tự động vẽ thành hoạt hình H5 SVG 2D + GSAP sắc nét) cho mọi cảnh nội dung VÀ CẢNH KẾT THÚC CUỐI CÙNG (CHỈ duy nhất cảnh #1 mở đầu mới được đặt "title-card" — TUYỆT ĐỐI KHÔNG đặt "title-card" cho cảnh kết thúc/tổng kết!).',
+          'CHẾ ĐỘ 100% HOẠT HÌNH AI H5 VECTOR (GIÁO VIÊN KHÔNG TẢI ẢNH LÊN):',
+          '- TUYỆT ĐỐI BẮT BUỘC: Dùng 100% visualMode="h5-scene" cho TẤT CẢ các cảnh — bao gồm Cảnh #1 Mở đầu (AI tự vẽ poster mở đầu đúng môn học), toàn bộ cảnh nội dung, VÀ Cảnh kết thúc cuối cùng! TUYỆT ĐỐI KHÔNG đặt "title-card" hay "diagram-2d" tĩnh!',
           '- CẤM TUYỆT ĐỐI đặt visualMode="image-focus"! CẤM bịa ảnh mạng Wikimedia hay nhét ảnh ngẫu nhiên không liên quan vào bài giảng!',
           hasUploadedDocs
             ? '- Bám sát 100% số liệu, khái niệm và cấu trúc trong tài liệu PDF/Slide/DOCX giáo viên cung cấp để đưa vào lời thuyết minh và diagramLabels.'
@@ -256,6 +298,8 @@ function buildSystemPrompt(
   return [
     'Bạn là Đạo diễn Video Bài giảng Đại học Đa ngành hàng đầu (phong cách 3Blue1Brown / TED-Ed / Kurzgesagt / Vox / Motion Canvas) — chuyên tạo kịch bản Video Giải thích bằng tiếng Việt cuốn hút, chính xác khoa học và giàu mô phỏng trực quan cho MỌI lĩnh vực học thuật.',
     groundingContract,
+    CHAPTER_TEACHING_DIRECTIVE,
+    'BÀI LẬP TRÌNH: Chọn mô hình theo khái niệm (mảng và con trỏ, dấu vết vòng lặp, cây gọi hàm, sơ đồ bộ nhớ hoặc điều kiện). Ưu tiên tô dòng mã và biến theo từng bước ở cảnh giải thích. Với bài Python có yêu cầu chạy mã trong bài, dành một cảnh H5 thực hành rõ ràng, ghi “Chạy thử Python” hoặc “Thực hành chạy mã Python” ngay trong tiêu đề/mục tiêu. Nêu đầu vào và kết quả dự kiến trong lời giảng hoặc dữ liệu nguồn. Cảnh đó dùng bộ chạy Python của Studio; các ngôn ngữ khác ghi rõ khi chỉ minh họa.',
     autoChapterPedagogyLine,
     isAuto
       ? 'CHỦ ĐỀ & CHUYÊN NGÀNH: Tự nhận diện chính xác 100% theo đúng nội dung yêu cầu & học liệu của người dùng — TUYỆT ĐỐI KHÔNG ép vào khuôn mẫu của ngành khác!'
@@ -273,11 +317,11 @@ function buildSystemPrompt(
     '      "title": "Tên cảnh ngắn",',
     ...(hasUploadedDocs
       ? [
-          '      "sourceRef": "Trang / Slide / Mục tương ứng trong tài liệu gốc (VD: Trang 11–12)",',
+          '      "sourceRef": "Tên tệp và trang / slide / mục tương ứng. Nếu có nhiều học liệu, ghi riêng từng tệp trước trang của tệp đó.",',
           '      "sourceAnchor": "1–3 từ khóa, tên bảng hoặc công thức nguyên văn từ tài liệu gốc",',
         ]
       : []),
-    `      "visualMode": ${hasUploadedImages || allowInternetPhotos ? '"image-focus" | "diagram-2d" | "title-card"' : '"diagram-2d" | "title-card"'},`,
+    `      "visualMode": ${hasUploadedImages || allowInternetPhotos ? '"image-focus" | "h5-scene"' : '"h5-scene"'},`,
     ...(hasUploadedImages
       ? [
           '      "assetId": "id ảnh giáo viên tải lên (bắt buộc khi visualMode=image-focus)",',
@@ -295,8 +339,15 @@ function buildSystemPrompt(
     '      "stageShell": "frameless-canvas" | "hero-stat-spotlight" | "triptych-story-strip" | "split-contrast-arena" | "journey-timeline" | "sim-left-notes-right" | "sim-right-notes-left",',
     '      "visualConcept": "Mô tả cụ thể 1-2 câu CẢNH MÔ PHỎNG sẽ vẽ (VD: Cán cân 1:1 giữa Tiền NHTW và Tiền gửi NHTM nghiêng rồi thăng bằng; hoặc 3 tầng M0 ⊂ M1 ⊂ M2 nở dần từ lõi; hoặc đồng hồ hiệu năng chuyển từ Xanh sang Đỏ khi dữ liệu phình to)",',
     '      "animationAction": "1 động tác chuyển động dạy học cụ thể (VD: Kim đồng hồ quay từ Xanh sang Đỏ; Đồng xu chảy từ kho NHTW qua đường biên đứt nét ra ví cư dân; Tầng lớp mở rộng dần theo lời đọc)",',
-    '      "engineHint": "custom-svg-metaphor | <ThưViện.hàm> (chọn theo Quy tắc 3 bên dưới)",',
-    '      "diagramPreset": "pile-group-stress" | "cause-effect-flow" | "layered-cutaway" | "step-timeline" | "comparison-split",',
+    '      "engineHint": "custom-svg-metaphor | <CôngCụHợpLệTrongGóiNgành>",',
+    '      "visualPlan": {',
+    `        "domainPackId": "${skillPack.id}",`,
+    '        "lane": "typed-compiler" | "creative-sandbox",',
+    '        "visualPrimitive": "<Chọn 1 công cụ hợp lệ trong gói ngành đang bật hoặc custom-svg-metaphor>",',
+    '        "pedagogicalGoal": "mechanism" | "comparison" | "data-evidence" | "code-trace" | "hierarchy" | "vocabulary" | "dialogue" | "blueprint" | "circuit-signal" | "financial-ledger" | "metaphor" | "summary",',
+    '        "dataRequirements": { "hasNumericData": true/false, "hasExplicitCode": true/false, "hasDiagramStructure": true/false }',
+    '      },',
+    '      "diagramPreset": "cause-effect-flow" | "layered-cutaway" | "step-timeline" | "comparison-split" | "pile-group-stress" (chỉ dùng pile-group-stress cho cảnh giải thích nhóm cọc trong nền móng),',
     '      "diagramLabels": ["Đối tượng / số liệu minh hoạ cụ thể 1", "Chi tiết 2", "Kết quả / Điểm nhấn 3"],',
     '      "diagramStage": 0..3,',
     '      "focusX": 0.15..0.85, "focusY": 0.15..0.85, "zoomFrom": 1.0..1.35, "zoomTo": 1.08..1.8,',
@@ -312,8 +363,9 @@ function buildSystemPrompt(
       ? '1. BÁM SÁT 100% NỘI DUNG TÀI LIỆU GỐC — giữ nguyên định nghĩa, tên bảng, cú pháp, ví dụ và con số của sách (TUYỆT ĐỐI KHÔNG bịa con số hoặc ví dụ ngoài sách!). LƯU Ý QUAN TRỌNG: Khóa nguyên bản CHỈ cấm bịa dữ kiện/số liệu sai sách — hoàn toàn ĐƯỢC PHÉP và KHUYẾN KHÍCH sáng tạo ẨN DỤ THỊ GIÁC, THANG ĐO ĐỊNH TÍNH (Nhanh → Nghẽn, Thấp → Cao), CÁN CÂN, PHÂN TẦNG LỒNG NHAU, ĐỐI CHIẾU 2 VẾ và HOẠT HÌNH MÔ PHỎNG CƠ CHẾ để giải thích kiến thức gốc cực sinh động!'
       : '1. BÁM SÁT 100% CHỦ ĐỀ NGƯỜI DÙNG NHẬP — có ví dụ thực tế và con số khoa học cụ thể.',
     '2. ĐẠO DIỄN MÔ PHỎNG ĐA DẠNG & ĐÚNG BẢN CHẤT CHUYÊN NGÀNH (CHỐNG LẶP SƠ ĐỒ HỘP MŨI TÊN): Với MỌI cảnh diagram-2d, BẮT BUỘC điền đủ `simulationFamily`, `stageShell`, `visualConcept` và `animationAction` thật cụ thể theo nội dung bài! Trong 1 tập 10–15 cảnh, PHẢI pha trộn ít nhất 5–6 `simulationFamily` khác nhau (`physical-metaphor`, `layered-cutaway`, `metric-chart-gauge`, `dramatic-split-contrast`, `causal-timeline`, `interactive-workbench`, `editorial-hero-poster`, `live-flow-sankey`), CẤM lặp `simulationFamily` ở 2 cảnh liền kề, và KHỐNG CHẾ tối đa <= 25% số cảnh dùng sơ đồ luồng `live-flow-sankey`! Luôn khớp ĐÚNG bản chất: (a) cảnh bố trí mặt bằng / phân khu tầng kiến trúc → mô tả bản vẽ mặt bằng 2D có kích thước & trục thông gió (KHÔNG dùng bảng chữ); (b) cảnh mật độ xây dựng / khoảng lùi 1 lô đất → mô tả sơ đồ thửa đất & khoảng lùi sân trước/sân sau (KHÔNG vẽ bản đồ phân khu TOD toàn đô thị); (c) cảnh so sánh đối lập 2 phương án (Có vs Không, Trước vs Sau) → BẮT BUỘC chọn `simulationFamily="dramatic-split-contrast"`, `stageShell="split-contrast-arena"` (CẤM chọn `causal-timeline` cho so sánh A vs B!); (d) cảnh vật liệu / quang học / cách nhiệt (kính Low-E, bức xạ UV/IR) → chọn `simulationFamily="physical-metaphor"` mô phỏng tia truyền qua & phản xạ (CẤM biến thành 3 hộp quy trình IT!). CHỈ có DUY NHẤT 1 cảnh tổng kết/kết thúc ở cuối bài.',
-    '3. CHỌN ĐÚNG ĐỘNG CƠ MÔ PHỎNG `engineHint` THEO 3 TẦNG (CHỈ GHI ĐÚNG TÊN HÀM CÓ THẬT, KHÔNG ÉP SAI NGÀNH, KHÔNG LẶP KHUÔN): (Tầng 1 - Chuyên ngành sâu) Chọn đúng tên hàm nếu cảnh khớp chính xác: Toán/Oxyz (`MathViz.drawPolyhedron`, `MathViz.plotRiemannSum`, `MathViz.plotTangent`, `MathViz.drawMatrixGrid`, `MathViz.createAxes2D`), Mỹ thuật/Ký họa (`SketchViz.drawGoldenRatio`, `SketchViz.drawPerspectiveBox`, `SketchViz.drawHumanScale`), CSDL/Thuật toán (`FlowLayout.erdDiagram`, `AlgoViz.codeStepper`, `AlgoViz.neuralNet`, `AlgoViz.singleNeuron`, `AlgoViz.arraySort`, `AlgoViz.treeGraph`, `AlgoViz.terminal`), Điện/Lý/Hóa/Y (`PhysicsViz.circuit`, `PhysicsViz.mosfetSwitch`, `PhysicsViz.hBridge`, `PhysicsViz.buckConverter`, `PhysicsViz.opAmp`, `PhysicsViz.pidStepResponse`, `PhysicsViz.bodePlot`, `PhysicsViz.powerGrid`, `PhysicsViz.oscilloscope`, `PhysicsViz.beamStress`, `PhysicsViz.vectorDiagram`, `WaveViz.timing`, `ChemViz.molecule`, `ChemViz.reaction`, `ChemViz.bohrAtom`, `ChemViz.dnaHelix`, `BioMedViz.ecgMonitor`, `BioMedViz.pkCurve`, `BioMedViz.synapse`, `BioMedViz.cellMembrane`), XD/DA/Kiến trúc/Thiết kế (`CivilViz.roadSection`, `CivilViz.rebarSection`, `CivilViz.intersectionSim`, `CivilViz.hydraulicNet`, `ProjectViz.cpmGantt`, `ProjectViz.evmCurve`, `ProjectViz.boqTable`, `InteriorViz.floorPlan`, `InteriorViz.lotSetback`, `InteriorViz.glazingOptics`, `InteriorViz.lighting3d`, `InteriorViz.materialBoard`, `InteriorViz.sectionCut`, `DesignViz.wcagContrast`, `DesignViz.palette603010`, `DesignViz.colorWheel`, `DesignViz.bezierLab`, `DesignViz.typeGrid`), Tài chính/Du lịch/Địa/Ngoại ngữ (`FinanceViz.tAccountLedger`, `FinanceViz.npvCashflow`, `FinanceViz.candlestick`, `FinanceViz.incoterms`, `FinanceViz.sankey`, `HospitalityViz.tableSetting`, `HospitalityViz.tourCosting`, `HospitalityViz.revparKpi`, `GeoViz.urbanZoning`, `GeoViz.mount`, `HanziViz.mount`, `HanziViz.toneCurve`, `HanziViz.rubySentence`, `EditorialViz.syntaxTree`, `EditorialViz.englishIntonation`), hoặc 3D cơ khí/vật thể thật (`ThreeViz.customAssembly`, `ThreeViz.cylinderCutaway`, `ThreeViz.explodedArch`, `ThreeViz.whiteMassingStage`, `ThreeViz.sectionCut`, `ThreeViz.orbitalSystem`, `ThreeViz.helixStructure`, `ThreeViz.surfacePlot3D`, `SimViz.flowField`). (Tầng 2 - Biểu tượng đời thực riêng) Chọn `"custom-svg-metaphor"` khi cảnh gắn với hình tượng đặc trưng ngoài đời (đồng hồ Pomodoro 25:00, tháp Maslow 5 tầng, tảng băng trôi 10/90, bánh đà flywheel, pin năng lượng, nhiệt kế, lịch tuần...). (Tầng 3 - Tư duy đa ngành) Xoay vòng không trùng lặp giữa `EChartsViz.radar`, `EChartsViz.funnel`, `EChartsViz.scatter`, `EChartsViz.gauge`, `EChartsViz.bar`, `EChartsViz.line`, `EChartsViz.pie`, `MetaphorViz.balanceScale`, `MetaphorViz.prismFilter`, `MetaphorViz.xrayDiff`, `MetaphorViz.splitArena`, `MetaphorViz.nestedLayers`, `MetaphorViz.anchorDrift`, `MetaphorViz.documentErosion`, `MetaphorViz.entityFlow`, `MetaphorViz.gaugeMeter`, `WhiteboardViz.conceptPin`, `WhiteboardViz.sketchFlow`, `EditorialViz.timeline`, `EditorialViz.venn`, `SimViz.agentSim`, `SimViz.isotypeGrid`, `SimViz.metroMap`, `SimViz.isoStack`.',
+    `3. CHỌN CÔNG CỤ TRỰC QUAN & KẾ HOẠCH HÌNH ẢNH (\`visualPlan\` + \`engineHint\`) THEO ĐÚNG GÓI KỸ NĂNG NGÀNH:\n${buildScopedStoryboardCatalog(skillPack)}\n- Điền trung thực \`dataRequirements\`: chỉ đặt \`hasNumericData: true\` khi cảnh có số liệu/tỷ lệ thật (tránh lưới đếm rỗng); chỉ đặt \`hasExplicitCode: true\` khi cảnh dạy mã nguồn/giả mã/SQL thật; đặt \`hasDiagramStructure: true\` cho cây/đồ thị/mặt bằng/mạch điện.`,
     '4. Mọi tọa độ y nằm trong [0.16..0.72] để không đè lên phụ đề phía dưới (y > 0.78). Mỗi cảnh tối đa 1–2 annotations rõ ràng, KHÔNG trùng lặp nhau.',
+    '5. SƯ PHẠM VIDEO & ĐỊNH TUYẾN ĐỘNG TỪ + CHỐNG GIẢ ĐỊNH: (a) Định tuyến theo ĐỘNG TỪ ý định — giải thích cơ chế/trực giác buộc dùng mô phỏng không gian (`physical-metaphor` / `layered-cutaway` / `custom-svg-metaphor`), chỉ dùng `live-flow-sankey` cho quy trình tuần tự thật; (b) Mở video bằng năng lực học viên làm được sau bài (không đọc mục lục khô khan), mỗi khái niệm khó chỉ chọn 1 ẩn dụ đời thực sắc nét kèm 1 câu chỉ rõ điểm ẩn dụ khác thực tế; với bài ngoại ngữ ghi rõ tên ngôn ngữ đích vào tiêu đề (VD: "Từ trái nghĩa Tiếng Anh"); (c) Lời thuyết minh (`narration`) viết câu ngắn <= 18–20 từ để phụ đề luôn gọn <= 2 dòng, đọc công thức thành lời tự nhiên ("x bình phương", "một phần hai"), CẤM để chuỗi LaTeX thô (`\\frac`, `\\sum`) lọt vào `narration`; (d) Phản giả định ảnh/đề: KHÔNG tự bịa trung điểm, vuông góc, song song hay mốc số chỉ vì "nhìn có vẻ giống"; với bài giải toán/bài tập, cảnh mở đề hiển thị rõ dữ kiện & hình gốc, KHÔNG lộ đáp án ngay câu mở đầu.',
   ].join('\n');
 }
 
@@ -328,10 +380,13 @@ function buildUserPrompt(
       ? allImageAssets
       : allImageAssets.filter((a) => !isFullPagePdfScanAsset(a));
   const scannedPageCount = allImageAssets.length - imageAssets.length;
-  const textAssets = input.assets.filter((a) => a.extractedText && a.extractedText.trim().length > 0);
+  const textAssets = input.assets.filter(
+    (a) => a.mimeType !== 'text/x-verified-factsheet' && a.extractedText && a.extractedText.trim().length > 0,
+  );
 
   const isAutoDomain = !input.domain || input.domain === 'auto' || input.domain.toLowerCase().includes('tự động');
   const lines: string[] = [
+    ...(isPrimaryMath([input.prompt,input.domain,input.overrideTitle,input.sourceLabel,...input.assets.map(a=>a.name)].join(' ')) ? [PRIMARY_MATH_DIRECTION] : []),
     ...(isAutoDomain ? [] : [`Lĩnh vực: ${input.domain}`]),
     ...(input.seriesContextBlock
       ? [input.seriesContextBlock]
@@ -344,16 +399,18 @@ function buildUserPrompt(
 
   if (imageAssets.length > 0) {
     lines.push(
-      `Danh sách hình minh họa/biểu đồ giáo viên đã tải lên (${imageAssets.length} ảnh đã gửi kèm qua Vision — mỗi assetId CHỈ dùng tối đa 1 cảnh image-focus duy nhất, phần còn lại BẮT BUỘC dùng diagram-2d để vẽ hoạt hình H5 sống động):`,
+      `Danh sách hình minh họa/biểu đồ giáo viên đã tải lên (${imageAssets.length} ảnh có sẵn; số ảnh gửi Vision phụ thuộc giới hạn provider — mỗi assetId CHỈ dùng tối đa 1 cảnh image-focus duy nhất, phần còn lại BẮT BUỘC dùng diagram-2d để vẽ hoạt hình H5 sống động):`,
       ...imageAssets.map((a, idx) => `- Ảnh ${idx + 1}: assetId="${a.id}", tên="${a.name}"`),
     );
   } else if (scannedPageCount > 0) {
     lines.push(
-      `Lưu ý tài liệu sách scan (${scannedPageCount} ảnh trang scan đã gửi qua AI Vision): Hãy đọc chính xác 100% chữ, từ vựng, hội thoại và bài tập trên trang sách scan, NHƯNG TUYỆT ĐỐI KHÔNG dán nguyên ảnh trang scan lên slide (CẤM dùng image-focus) — hãy chuyển toàn bộ kiến thức trên trang thành 100% cảnh hoạt hình H5 sinh động (diagram-2d / title-card)!`,
+      `Lưu ý tài liệu sách scan (${scannedPageCount} ảnh trang scan; chưa xác nhận OCR đầy đủ): Hãy đọc chính xác 100% chữ, từ vựng, hội thoại và bài tập trên trang sách scan, NHƯNG TUYỆT ĐỐI KHÔNG dán nguyên ảnh trang scan lên slide (CẤM dùng image-focus) — hãy chuyển toàn bộ kiến thức trên trang thành 100% cảnh hoạt hình H5 sinh động (diagram-2d / title-card)!`,
     );
   } else if (allowInternetPhotos) {
     lines.push(
-      'Lưu ý chế độ Lai Canva + Ảnh thật Internet (0 token): Với các cảnh giới thiệu công trình, địa danh, không gian, hiện vật hoặc đối tượng có thật ngoài đời (khoảng 35–50% số cảnh nội dung), BẮT BUỘC đặt visualMode="image-focus", photoOverlay="canva-split", ghi "imageQuery" bằng TIẾNG ANH 3–6 từ khóa mô tả ảnh chụp thật rõ nét (KHÔNG đặt assetId), "annotations": [], và viết ĐÚNG 3 ý ngắn vào "diagramLabels" cho thẻ Canva. Các cảnh giải thích cơ chế, sơ đồ nguyên lý, luồng vật lý hoặc so sánh dùng visualMode="diagram-2d" để hệ thống vẽ H5 SVG!',
+      input.visualMixMode === 'photo-canva'
+        ? 'Lưu ý chế độ Lai Canva + Ảnh thật Internet (0 token): Với các cảnh giới thiệu công trình, địa danh, không gian, hiện vật hoặc đối tượng có thật ngoài đời (khoảng 35–50% số cảnh nội dung), BẮT BUỘC đặt visualMode="image-focus", photoOverlay="canva-split" hoặc "canva-split-right", ghi "imageQuery" bằng TIẾNG ANH 3–6 từ khóa mô tả ảnh chụp thật rõ nét (KHÔNG đặt assetId), "annotations": [], và viết ĐÚNG 3 ý ngắn vào "diagramLabels" cho thẻ Canva. Các cảnh giải thích cơ chế, sơ đồ nguyên lý, luồng vật lý hoặc so sánh dùng visualMode="h5-scene" để hệ thống vẽ H5 SVG!'
+        : 'Lưu ý chế độ Tự động tùy ngữ cảnh: Chủ đạo vẫn là mô phỏng H5 (`visualMode="h5-scene"`). RIÊNG 1–2 cảnh nội dung giới thiệu bối cảnh/địa điểm/không gian đời thực rõ nét (KHÔNG phải cảnh mở đầu/kết thúc hay công thức/biểu đồ), có thể đặt `visualMode="image-focus"`, `photoOverlay="canva-split"` hoặc `"canva-split-right"`, ghi `"imageQuery"` bằng TIẾNG ANH 3–6 từ khóa chụp ảnh thật rõ nét, `"annotations": []`, và đúng 3 ý ngắn vào `"diagramLabels"` để xen kẽ ảnh thật sinh động!',
     );
   } else {
     lines.push('Lưu ý: Không có ảnh tải lên → tạo kịch bản 100% Hoạt hình H5 SVG 2D (diagram-2d / title-card), tuyệt đối không đặt image-focus.');
@@ -386,18 +443,12 @@ function buildUserPrompt(
         allUnits.push(`--- ${a.name} ---\n${raw}`);
       }
     }
-    const compressed = compressPagesForBudget({
-      pages: allUnits,
-      prompt: `${input.domain} ${input.prompt}`,
-      maxChars: docCap,
-    });
-    const digestNote =
-      compressed.savedPct > 0
-        ? ` (đã lọc rác & nén cục bộ 0-token -${compressed.savedPct}%, giữ ${compressed.keptPages}/${compressed.totalPages} phần trọng tâm)`
-        : '';
-    lines.push(
-      `Nội dung Slide / Tài liệu đã bóc cục bộ 0-token${digestNote}:\n${compressed.condensedText}`,
-    );
+    if (allUnits.join('\n\n').length > docCap) {
+      throw new Error(`Tài liệu vượt phạm vi đọc của lần tạo này (${allUnits.join('\n\n').length}/${docCap} ký tự). Hãy chia theo chương/mục hoặc chọn phần nhỏ hơn; hệ thống không tự bỏ nội dung.`);
+    }
+    lines.push(`Nội dung tài liệu trong phạm vi đã chọn (giữ đủ văn bản):\n${allUnits.join('\n\n')}`);
+  } else if (input.verifiedFactSheetBlock?.trim()) {
+    lines.push(input.verifiedFactSheetBlock.trim());
   }
 
   return lines.join('\n\n');
@@ -426,7 +477,9 @@ function buildSmartDemoStoryboard(input: GenerateStoryboardInput): {
   beats: VideoBeat[];
 } {
   const imageAssets = input.assets.filter((a) => a.kind === 'image' && a.dataUrl);
-  const textAssets = input.assets.filter((a) => a.extractedText && a.extractedText.trim().length > 0);
+  const textAssets = input.assets.filter(
+    (a) => a.mimeType !== 'text/x-verified-factsheet' && a.extractedText && a.extractedText.trim().length > 0,
+  );
   const rawParagraphs = textAssets
     .flatMap((a) => (a.extractedText ?? '').split(/\n+/))
     .map((p) => p.trim())
@@ -437,12 +490,11 @@ function buildSmartDemoStoryboard(input: GenerateStoryboardInput): {
   const targetBeats = Math.max(6, Math.min(14, Math.round(input.targetDurationSec / 11)));
   const primaryImg = imageAssets[0]?.id;
 
-  const presets: Array<'cause-effect-flow' | 'layered-cutaway' | 'step-timeline' | 'comparison-split' | 'pile-group-stress'> = [
+  const presets: Array<'cause-effect-flow' | 'layered-cutaway' | 'step-timeline' | 'comparison-split'> = [
     'cause-effect-flow',
     'layered-cutaway',
     'step-timeline',
     'comparison-split',
-    'pile-group-stress',
   ];
 
   const beats: Partial<VideoBeat>[] = [];
@@ -488,7 +540,7 @@ function buildSmartDemoStoryboard(input: GenerateStoryboardInput): {
     beats.push({
       id: `beat_${i + 1}`,
       title,
-      visualMode: useImage ? 'image-focus' : isHook && !imgAsset ? 'title-card' : 'diagram-2d',
+      visualMode: useImage ? 'image-focus' : 'h5-scene',
       assetId: useImage ? imgAsset?.id : undefined,
       diagramPreset: presets[i % presets.length],
       diagramLabels: [
@@ -716,9 +768,12 @@ export async function generateStoryboardWithSettings(
   settings: StudioProviderSettings,
   input: GenerateStoryboardInput,
 ): Promise<GenerateStoryboardOutput> {
+  assertSourceCoverage(input.assets);
   // Keep ALL images (including scanned PDF pages) for AI Vision OCR reading,
   // while filtering out full-page portrait PDF page scans from raw slide display in default modes!
   const visionImageAssets = input.assets.filter((a) => a.kind === 'image' && a.dataUrl);
+  const imageLimit = settings.providerId === 'antigravity-cli' ? 12 : settings.providerId === 'gemini' ? 4 : 3;
+  if (visionImageAssets.length > imageLimit) throw new Error(`Có ${visionImageAssets.length} ảnh nhưng lần tạo này chỉ đọc tối đa ${imageLimit}. Hãy chia tài liệu/chọn ít ảnh hơn; không tự bỏ ảnh nguồn.`);
   const slideImageAssets =
     input.visualMixMode === 'photo-canva'
       ? visionImageAssets
@@ -731,7 +786,9 @@ export async function generateStoryboardWithSettings(
     );
   }
 
-  const textAssets = input.assets.filter((a) => a.extractedText && a.extractedText.trim().length > 0);
+  const textAssets = input.assets.filter(
+    (a) => a.mimeType !== 'text/x-verified-factsheet' && a.extractedText && a.extractedText.trim().length > 0,
+  );
   const docChars = textAssets.reduce((sum, a) => sum + (a.extractedText?.length ?? 0), 0);
   const effectiveGroundingMode = resolveEffectiveGroundingMode({
     requestedMode: input.groundingMode,
@@ -742,6 +799,7 @@ export async function generateStoryboardWithSettings(
     domain: input.domain,
     prompt: input.prompt,
     hasUploadedImages: slideImageAssets.length > 0,
+    hasStrictSourceDocs: effectiveGroundingMode === 'strict-source',
   });
   const systemPrompt = buildSystemPrompt(
     input.targetDurationSec,
@@ -757,6 +815,7 @@ export async function generateStoryboardWithSettings(
     effectiveGroundingMode,
     input.sourceLabel,
     input.pageRangeLabel,
+    input.visualMixMode ?? 'auto-hybrid',
   );
   const userPrompt = buildUserPrompt(
     input,
@@ -801,26 +860,30 @@ export async function generateStoryboardWithSettings(
     );
     // Guarantee visual variety across photo scenes using the faculty's Channel DNA photo layout rotation
     let photoOrd = 0;
-    const combinedSourceText = textAssets
-      .map((a) => a.extractedText || '')
-      .filter(Boolean)
-      .join('\n\n');
     const resolvedTitle =
       input.overrideTitle?.trim() ||
       (typeof parsed?.title === 'string' && parsed.title.trim()
         ? parsed.title.trim()
         : input.prompt.slice(0, 64));
+    const episodeSkillPack = resolveDomainSkillPack({
+      domain: input.domain,
+      projectTitle: resolvedTitle,
+      contentHint: `${input.prompt} ${rawSanitized.map((b) => b.title).join(' ')}`,
+    });
     const beats = rawSanitized.map((b) => {
       const sourceExcerpt =
-        effectiveGroundingMode !== 'open-knowledge' && combinedSourceText
-          ? extractSourceExcerptForBeat({
-              beat: b,
-              sourceText: combinedSourceText,
-              maxChars: 2400,
-            })
+        effectiveGroundingMode !== 'open-knowledge' && textAssets.length
+          ? resolveBeatSource(textAssets, b).sourceExcerpt
           : b.sourceExcerpt;
+      const sanitizedPlan = sanitizeBeatVisualPlan(b.visualPlan, episodeSkillPack);
+      const safeEngineHint =
+        b.engineHint &&
+        (isEngineAllowedInPack(episodeSkillPack, b.engineHint) ||
+          isDslAllowedInPack(episodeSkillPack, b.engineHint, sanitizedPlan?.dataRequirements))
+          ? b.engineHint
+          : sanitizedPlan?.visualPrimitive;
       if (b.visualMode !== 'image-focus') {
-        return { ...b, sourceExcerpt };
+        return { ...b, sourceExcerpt, visualPlan: sanitizedPlan, engineHint: safeEngineHint };
       }
       const rotated = getPhotoOverlayForBeat(input.domain, resolvedTitle, photoOrd);
       photoOrd += 1;
@@ -834,6 +897,8 @@ export async function generateStoryboardWithSettings(
       return {
         ...b,
         sourceExcerpt,
+        visualPlan: sanitizedPlan,
+        engineHint: safeEngineHint,
         photoOverlay: keepExplicit ? b.photoOverlay : rotated,
       };
     });

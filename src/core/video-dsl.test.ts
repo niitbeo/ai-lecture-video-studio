@@ -66,6 +66,23 @@ describe('AI Lecture Video Studio — Core Engine & Ingestor', () => {
     }
   });
 
+  it('keeps math operands, reported units and all translated cues when exporting', async () => {
+    const text = 'Mặt phẳng z = 2x − 3y trên miền đã cho. Giá phòng là 100 nghìn đồng mỗi đêm.';
+    const cues = splitVietnameseCaptions('math',text,0,18000);
+    expect(cues.some(c=>c.text.includes('z = 2x − 3y'))).toBe(true);
+    expect(cues.some(c=>c.text.includes('100 nghìn đồng'))).toBe(true);
+    expect(cues.map(c=>c.text).join(' ')).toBe(text);
+    const project=createStarterReelProject();
+    const en='Read the occupancy numerator first. Then check the denominator. The final statement must remain visible.';
+    project.beats=[{...project.beats[0],narration:'Đọc chỉ số.',narrationEn:en,durationMs:18000}];
+    const {compileProjectSubtitles}=await import('./openapi-spec');
+    for (const track of [compileProjectSrt(project.beats,6,'bilingual'),compileProjectSubtitles(project,'vtt','bilingual')]) {
+      for (const cue of splitVietnameseCaptions('en',en,0,18000,8)) expect(track).toContain(cue.text);
+      expect(track).toContain('Đọc chỉ số.');
+      expect(track).toMatch(/00:00:18[,.]000/);
+    }
+  });
+
   it('formats valid SRT timestamps and compiles full project SRT', () => {
     expect(formatSrtTime(0)).toBe('00:00:00,000');
     expect(formatSrtTime(65_432)).toBe('00:01:05,432');
@@ -157,7 +174,11 @@ describe('AI Lecture Video Studio — Core Engine & Ingestor', () => {
     expect(clean).not.toContain('cdn.evil.test');
     expect(clean).toContain('window.__seek');
     expect(clean).toContain('__canvas3dSafetyShim');
-    expect(clean).toContain("e.data.type === 'seek'");
+    expect(clean).toContain('window.__h5SeekBridgeInstalled = true');
+    const saved = sanitizeH5Html(clean);
+    expect(saved.match(/window\.__h5SeekBridgeInstalled = true/g)).toHaveLength(1);
+    const own = '<script>window.addEventListener("message", e => { if (e.data.type === "seek") window.__seek(e.data.progress); });</script>';
+    expect(sanitizeH5Html(own)).not.toContain('window.__h5SeekBridgeInstalled = true');
   });
 
   it('provides 10 valid multi-domain H5 templates including Architecture, Interior, Tourism, and CS', () => {
@@ -181,8 +202,9 @@ describe('AI Lecture Video Studio — Core Engine & Ingestor', () => {
     expect(custom.labelVi).toBe('Âm nhạc Ứng dụng');
   });
 
-  it('supports 6 color themes, local offline GSAP injection, and bilingual EN+VI subtitles', () => {
-    expect(VIDEO_THEMES.length).toBe(6);
+  it('supports 7 color themes (including obsidian-dark), local offline GSAP injection, and bilingual EN+VI subtitles', () => {
+    expect(VIDEO_THEMES.length).toBe(7);
+    expect(VIDEO_THEMES.some((t) => t.id === 'obsidian-dark')).toBe(true);
     const themed = applyThemeToH5Html(
       '<!DOCTYPE html><html><head></head><body>Hi</body></html>',
       'amber-gold',
@@ -284,7 +306,7 @@ describe('AI Lecture Video Studio — Core Engine & Ingestor', () => {
       ],
       undefined,
     );
-    expect(noPhotoBeats[0].visualMode).toBe('diagram-2d');
+    expect(noPhotoBeats[0].visualMode).toBe('h5-scene');
     expect(noPhotoBeats[0].annotations).toHaveLength(1);
 
     // With uploaded photo, repeated annotation labels on consecutive beats using same photo are deduplicated
@@ -654,7 +676,7 @@ describe('AI Lecture Video Studio — Core Engine & Ingestor', () => {
     expect(compressed.condensedText).toContain('Nghiệp vụ Thị trường Mở (OMO)');
   });
 
-  it('extracts PPTX Speaker Notes, compresses embedded charts via sharp, and drops tiny/duplicate logos at 0 tokens', async () => {
+  it('extracts PPTX notes and preserves original chart and small image bytes, deduplicating exact copies', async () => {
     const realChartPng = await sharp({
       create: { width: 1200, height: 700, channels: 3, background: { r: 30, g: 64, b: 175 } },
     })
@@ -678,7 +700,7 @@ describe('AI Lecture Video Studio — Core Engine & Ingestor', () => {
     );
     zip.file('ppt/media/chart1.png', realChartPng);
     zip.file('ppt/media/chart1_dup.png', realChartPng); // Exact duplicate of chart1
-    zip.file('ppt/media/logo.png', tinyLogoPng); // Too small (< 160px)
+    zip.file('ppt/media/logo.png', tinyLogoPng); // Small images may carry source content.
 
     const buf = await zip.generateAsync({ type: 'nodebuffer' });
     const assets = await ingestUploadedFile({
@@ -692,10 +714,12 @@ describe('AI Lecture Video Studio — Core Engine & Ingestor', () => {
     expect(slideAsset?.extractedText).toContain('Ghi chú giảng viên:');
     expect(slideAsset?.extractedText).toContain('M1 và M2 tại Việt Nam');
     expect(slideAsset?.compressionStats?.speakerNotesCount).toBe(1);
-    expect(slideAsset?.compressionStats?.droppedNoiseImages).toBeGreaterThanOrEqual(2);
-    expect(imgAssets).toHaveLength(1);
-    expect(imgAssets[0].mimeType).toBe('image/jpeg');
-    expect(imgAssets[0].width).toBeLessThanOrEqual(800);
+    expect(slideAsset?.compressionStats?.droppedNoiseImages).toBe(0);
+    expect(imgAssets).toHaveLength(2);
+    expect(imgAssets[0].mimeType).toBe('image/png');
+    expect(Buffer.from(imgAssets[0].dataUrl!.split(',')[1], 'base64')).toEqual(realChartPng);
+    expect(Buffer.from(imgAssets[1].dataUrl!.split(',')[1], 'base64')).toEqual(tinyLogoPng);
+    for (const img of imgAssets) expect(slideAsset?.extractedText).toContain(img.id);
   });
 
   it('repairs hallucinated/index/filename assetIds and clamps dashedBox bounds in sanitizeBeats', () => {

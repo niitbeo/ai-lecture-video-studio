@@ -6,6 +6,21 @@
 
   // Verified accurate vector paths (viewBox 0 0 128 128 for brand precision)
   var ICONS = {
+    router: {
+      vb: '0 0 64 64',
+      markup:
+        '<ellipse cx="32" cy="38" rx="26" ry="12" fill="#075985"/>' +
+        '<path d="M6 30v8a26 12 0 0 0 52 0v-8" fill="#0369A1"/>' +
+        '<ellipse cx="32" cy="30" rx="26" ry="12" fill="#38BDF8" stroke="#075985" stroke-width="2"/>' +
+        '<path d="M15 30h11m-4-3 4 3-4 3m14-3h13m-4-3 4 3-4 3" fill="none" stroke="#082F49" stroke-width="2.8" stroke-linejoin="round"/>',
+    },
+    'network-switch': {
+      vb: '0 0 64 64',
+      markup:
+        '<path d="m5 27 8-10h39l7 10" fill="#5EEAD4" stroke="#115E59" stroke-width="2"/>' +
+        '<rect x="5" y="27" width="54" height="18" rx="3" fill="#0F766E"/>' +
+        '<path d="M11 33h7v6h-7zm11 0h7v6h-7zm11 0h7v6h-7zm11 0h7v6h-7z" fill="#CCFBF1"/>',
+    },
     // Official Python interlocking blue & yellow twin snakes geometry (viewBox 0 0 128 128)
     python: {
       vb: '0 0 128 128',
@@ -443,52 +458,432 @@
         '<line x1="70" y1="24" x2="70" y2="104" stroke="#94A3B8" stroke-width="5.5" stroke-linecap="round"/>' +
         '<path d="M106 30H92a12 12 0 0 0 0 22a12 12 0 0 0 0 22a12 12 0 0 0 0 22h14" fill="none" stroke="#FBBF24" stroke-width="6" stroke-linecap="round"/>',
     },
+    /* --- Networking, Security, CS Core & AI Architecture Icons (v2 · Cisco / ByteByteGo style) --- */
+    firewall: {
+      vb: '0 0 64 64',
+      markup:
+        '<rect x="7" y="12" width="50" height="40" rx="5" fill="#991B1B" stroke="#F87171" stroke-width="2"/>' +
+        '<line x1="7" y1="25" x2="57" y2="25" stroke="#FCA5A5" stroke-width="1.8"/>' +
+        '<line x1="7" y1="38" x2="57" y2="38" stroke="#FCA5A5" stroke-width="1.8"/>' +
+        '<line x1="23" y1="12" x2="23" y2="25" stroke="#FCA5A5" stroke-width="1.8"/>' +
+        '<line x1="41" y1="12" x2="41" y2="25" stroke="#FCA5A5" stroke-width="1.8"/>' +
+        '<line x1="15" y1="25" x2="15" y2="38" stroke="#FCA5A5" stroke-width="1.8"/>' +
+        '<line x1="32" y1="25" x2="32" y2="38" stroke="#FCA5A5" stroke-width="1.8"/>' +
+        '<line x1="49" y1="25" x2="49" y2="38" stroke="#FCA5A5" stroke-width="1.8"/>' +
+        '<line x1="23" y1="38" x2="23" y2="52" stroke="#FCA5A5" stroke-width="1.8"/>' +
+        '<line x1="41" y1="38" x2="41" y2="52" stroke="#FCA5A5" stroke-width="1.8"/>' +
+        '<path d="M46 29l11 4v9c0 7-4.8 11.8-11 14-6.2-2.2-11-7-11-14v-9l11-4z" fill="#F97316" stroke="#FFF7ED" stroke-width="2"/>' +
+        '<path d="M41.5 42l3 3 6-6.5" fill="none" stroke="#FFF7ED" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>',
+    },
+    dns: {
+      vb: '0 0 64 64',
+      markup:
+        '<circle cx="32" cy="25" r="16" fill="#0369A1" stroke="#38BDF8" stroke-width="2.2"/>' +
+        '<ellipse cx="32" cy="25" rx="7.5" ry="16" fill="none" stroke="#BAE6FD" stroke-width="1.8"/>' +
+        '<line x1="16" y1="25" x2="48" y2="25" stroke="#BAE6FD" stroke-width="1.8"/>' +
+        '<rect x="10" y="38" width="44" height="18" rx="5" fill="#0F172A" stroke="#38BDF8" stroke-width="2"/>' +
+        '<text x="32" y="51" text-anchor="middle" font-family="ui-monospace,monospace" font-size="11.5" font-weight="800" fill="#7DD3FC">DNS</text>',
+    },
+    packet: {
+      vb: '0 0 64 64',
+      markup:
+        '<rect x="6" y="16" width="52" height="32" rx="6" fill="#0F172A" stroke="#38BDF8" stroke-width="2.2"/>' +
+        '<rect x="6" y="16" width="18" height="32" rx="5" fill="#0284C7"/>' +
+        '<line x1="24" y1="16" x2="24" y2="48" stroke="#7DD3FC" stroke-width="2"/>' +
+        '<text x="15" y="36" text-anchor="middle" font-family="ui-monospace,monospace" font-size="9.5" font-weight="800" fill="#F0F9FF">HDR</text>' +
+        '<rect x="29" y="24" width="23" height="5" rx="2.5" fill="#34D399"/>' +
+        '<rect x="29" y="33" width="17" height="5" rx="2.5" fill="#94A3B8"/>',
+    },
+    subnet: {
+      vb: '0 0 64 64',
+      markup:
+        '<rect x="6" y="8" width="23" height="21" rx="4" fill="#0284C7" stroke="#7DD3FC" stroke-width="1.8"/>' +
+        '<rect x="35" y="8" width="23" height="21" rx="4" fill="#059669" stroke="#6EE7B7" stroke-width="1.8"/>' +
+        '<rect x="6" y="35" width="23" height="21" rx="4" fill="#7C3AED" stroke="#C4B5FD" stroke-width="1.8"/>' +
+        '<rect x="35" y="35" width="23" height="21" rx="4" fill="#D97706" stroke="#FCD34D" stroke-width="1.8"/>' +
+        '<line x1="29" y1="18" x2="35" y2="18" stroke="#94A3B8" stroke-width="2.2"/>' +
+        '<line x1="29" y1="45" x2="35" y2="45" stroke="#94A3B8" stroke-width="2.2"/>' +
+        '<line x1="17" y1="29" x2="17" y2="35" stroke="#94A3B8" stroke-width="2.2"/>' +
+        '<line x1="46" y1="29" x2="46" y2="35" stroke="#94A3B8" stroke-width="2.2"/>' +
+        '<text x="17.5" y="22" text-anchor="middle" font-family="ui-monospace,monospace" font-size="9" font-weight="800" fill="#fff">/26</text>' +
+        '<text x="46.5" y="22" text-anchor="middle" font-family="ui-monospace,monospace" font-size="9" font-weight="800" fill="#fff">/26</text>' +
+        '<text x="17.5" y="49" text-anchor="middle" font-family="ui-monospace,monospace" font-size="9" font-weight="800" fill="#fff">/26</text>' +
+        '<text x="46.5" y="49" text-anchor="middle" font-family="ui-monospace,monospace" font-size="9" font-weight="800" fill="#fff">/26</text>',
+    },
+    wifi: {
+      vb: '0 0 64 64',
+      markup:
+        '<path d="M10 24a31 31 0 0 1 44 0" fill="none" stroke="#38BDF8" stroke-width="4.5" stroke-linecap="round"/>' +
+        '<path d="M18 33a20 20 0 0 1 28 0" fill="none" stroke="#0EA5E9" stroke-width="4.5" stroke-linecap="round"/>' +
+        '<path d="M25 42a10 10 0 0 1 14 0" fill="none" stroke="#0284C7" stroke-width="4.5" stroke-linecap="round"/>' +
+        '<circle cx="32" cy="50" r="4.5" fill="#F59E0B"/>',
+    },
+    laptop: {
+      vb: '0 0 64 64',
+      markup:
+        '<rect x="12" y="13" width="40" height="27" rx="3.5" fill="#1E293B" stroke="#38BDF8" stroke-width="2.2"/>' +
+        '<rect x="16" y="17" width="32" height="19" rx="1.5" fill="#0F172A"/>' +
+        '<path d="M22 25l4 3-4 3m7 0h8" fill="none" stroke="#34D399" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>' +
+        '<path d="M6 42h52l-4 7H10l-4-7z" fill="#64748B" stroke="#94A3B8" stroke-width="1.6"/>',
+    },
+    smartphone: {
+      vb: '0 0 64 64',
+      markup:
+        '<rect x="18" y="6" width="28" height="52" rx="6" fill="#1E293B" stroke="#38BDF8" stroke-width="2.2"/>' +
+        '<rect x="22" y="13" width="20" height="35" rx="2" fill="#0F172A"/>' +
+        '<line x1="28" y1="9.5" x2="36" y2="9.5" stroke="#64748B" stroke-width="2" stroke-linecap="round"/>' +
+        '<circle cx="32" cy="53" r="2.2" fill="#94A3B8"/>',
+    },
+    browser: {
+      vb: '0 0 64 64',
+      markup:
+        '<rect x="6" y="10" width="52" height="44" rx="6" fill="#0F172A" stroke="#38BDF8" stroke-width="2.2"/>' +
+        '<path d="M6 21h52" stroke="#38BDF8" stroke-width="1.8"/>' +
+        '<circle cx="13" cy="15.5" r="2.2" fill="#F87171"/>' +
+        '<circle cx="20" cy="15.5" r="2.2" fill="#FBBF24"/>' +
+        '<circle cx="27" cy="15.5" r="2.2" fill="#34D399"/>' +
+        '<rect x="33" y="13" width="20" height="5" rx="2.5" fill="#1E293B"/>' +
+        '<rect x="13" y="27" width="38" height="7" rx="2.5" fill="#0284C7" opacity="0.85"/>' +
+        '<rect x="13" y="38" width="17" height="10" rx="2.5" fill="#334155"/>' +
+        '<rect x="34" y="38" width="17" height="10" rx="2.5" fill="#334155"/>',
+    },
+    proxy: {
+      vb: '0 0 64 64',
+      markup:
+        '<rect x="22" y="10" width="20" height="44" rx="5" fill="#0F766E" stroke="#5EEAD4" stroke-width="2.2"/>' +
+        '<path d="M6 22h14m-4-4 4 4-4 4" fill="none" stroke="#38BDF8" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>' +
+        '<path d="M44 22h14m-4-4 4 4-4 4" fill="none" stroke="#34D399" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>' +
+        '<path d="M58 42H44m4-4-4 4 4 4" fill="none" stroke="#FBBF24" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>' +
+        '<path d="M20 42H6m4-4-4 4 4 4" fill="none" stroke="#F472B6" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>' +
+        '<circle cx="32" cy="32" r="5" fill="#CCFBF1"/>',
+    },
+    cdn: {
+      vb: '0 0 64 64',
+      markup:
+        '<circle cx="32" cy="32" r="20" fill="none" stroke="#38BDF8" stroke-width="2" stroke-dasharray="4 3"/>' +
+        '<circle cx="32" cy="32" r="9" fill="#0284C7" stroke="#BAE6FD" stroke-width="2"/>' +
+        '<circle cx="32" cy="11" r="5" fill="#34D399"/><circle cx="51" cy="24" r="5" fill="#34D399"/>' +
+        '<circle cx="44" cy="49" r="5" fill="#34D399"/><circle cx="20" cy="49" r="5" fill="#34D399"/>' +
+        '<circle cx="13" cy="24" r="5" fill="#34D399"/>',
+    },
+    key: {
+      vb: '0 0 64 64',
+      markup:
+        '<circle cx="21" cy="32" r="12" fill="#B45309" stroke="#FCD34D" stroke-width="3"/>' +
+        '<circle cx="19" cy="32" r="4" fill="#0F172A"/>' +
+        '<path d="M33 32h24v8h-6v-4h-6v6h-6v-10z" fill="#FBBF24" stroke="#B45309" stroke-width="1.6" stroke-linejoin="round"/>',
+    },
+    certificate: {
+      vb: '0 0 64 64',
+      markup:
+        '<rect x="10" y="8" width="44" height="36" rx="5" fill="#1E293B" stroke="#34D399" stroke-width="2.2"/>' +
+        '<line x1="18" y1="18" x2="46" y2="18" stroke="#94A3B8" stroke-width="3" stroke-linecap="round"/>' +
+        '<line x1="18" y1="26" x2="36" y2="26" stroke="#64748B" stroke-width="2.5" stroke-linecap="round"/>' +
+        '<circle cx="44" cy="38" r="10" fill="#059669" stroke="#A7F3D0" stroke-width="2"/>' +
+        '<path d="M39 47l-2 11 7-4 7 4-2-11" fill="#10B981"/>' +
+        '<path d="M40 38l3 3 5.5-6" fill="none" stroke="#fff" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/>',
+    },
+    'vpn-tunnel': {
+      vb: '0 0 64 64',
+      markup:
+        '<ellipse cx="14" cy="32" rx="7" ry="16" fill="#0369A1" stroke="#38BDF8" stroke-width="2"/>' +
+        '<path d="M14 16h36a7 16 0 0 1 0 32H14" fill="#0C4A6E" stroke="#38BDF8" stroke-width="2"/>' +
+        '<ellipse cx="50" cy="32" rx="7" ry="16" fill="#0284C7" stroke="#7DD3FC" stroke-width="2"/>' +
+        '<rect x="26" y="30" width="12" height="10" rx="2" fill="#FBBF24"/>' +
+        '<path d="M29 30v-3a3 3 0 0 1 6 0v3" fill="none" stroke="#FDE68A" stroke-width="2.2"/>',
+    },
+    attacker: {
+      vb: '0 0 64 64',
+      markup:
+        '<path d="M32 8L8 52h48L32 8z" fill="#7F1D1D" stroke="#F87171" stroke-width="2.6" stroke-linejoin="round"/>' +
+        '<line x1="32" y1="23" x2="32" y2="37" stroke="#FEF2F2" stroke-width="4.2" stroke-linecap="round"/>' +
+        '<circle cx="32" cy="44.5" r="2.8" fill="#FEF2F2"/>',
+    },
+    cpu: {
+      vb: '0 0 64 64',
+      markup:
+        '<path d="M22 6v8m10-8v8m10-8v8M22 50v8m10-8v8m10-8v8M6 22h8m-8 10h8m-8 10h8M50 22h8m-8 10h8m-8 10h8" stroke="#94A3B8" stroke-width="3" stroke-linecap="round"/>' +
+        '<rect x="14" y="14" width="36" height="36" rx="6" fill="#1E293B" stroke="#38BDF8" stroke-width="2.4"/>' +
+        '<rect x="23" y="23" width="18" height="18" rx="3" fill="#0284C7"/>' +
+        '<text x="32" y="35.5" text-anchor="middle" font-family="ui-monospace,monospace" font-size="9" font-weight="800" fill="#fff">CPU</text>',
+    },
+    ram: {
+      vb: '0 0 64 64',
+      markup:
+        '<rect x="6" y="18" width="52" height="24" rx="4" fill="#065F46" stroke="#34D399" stroke-width="2.2"/>' +
+        '<rect x="11" y="23" width="8" height="14" rx="1.5" fill="#0F172A"/>' +
+        '<rect x="22" y="23" width="8" height="14" rx="1.5" fill="#0F172A"/>' +
+        '<rect x="34" y="23" width="8" height="14" rx="1.5" fill="#0F172A"/>' +
+        '<rect x="45" y="23" width="8" height="14" rx="1.5" fill="#0F172A"/>' +
+        '<path d="M12 42v6m7-6v6m7-6v6m12-6v6m7-6v6m7-6v6" stroke="#FBBF24" stroke-width="2.6" stroke-linecap="round"/>',
+    },
+    'memory-stack': {
+      vb: '0 0 64 64',
+      markup:
+        '<rect x="12" y="42" width="40" height="12" rx="3" fill="#1E3A8A" stroke="#60A5FA" stroke-width="1.8"/>' +
+        '<rect x="12" y="27" width="40" height="12" rx="3" fill="#0284C7" stroke="#7DD3FC" stroke-width="1.8"/>' +
+        '<rect x="12" y="11" width="40" height="12" rx="3" fill="#0EA5E9" stroke="#BAE6FD" stroke-width="2"/>' +
+        '<text x="32" y="20" text-anchor="middle" font-family="ui-monospace,monospace" font-size="8.5" font-weight="800" fill="#082F49">TOP</text>',
+    },
+    'memory-heap': {
+      vb: '0 0 64 64',
+      markup:
+        '<rect x="8" y="10" width="48" height="44" rx="6" fill="#0F172A" stroke="#A78BFA" stroke-width="2" stroke-dasharray="5 3"/>' +
+        '<rect x="13" y="16" width="18" height="13" rx="3" fill="#7C3AED"/>' +
+        '<rect x="35" y="15" width="16" height="18" rx="3" fill="#059669"/>' +
+        '<rect x="14" y="34" width="22" height="14" rx="3" fill="#D97706"/>' +
+        '<circle cx="44" cy="42" r="5.5" fill="#EC4899"/>',
+    },
+    pointer: {
+      vb: '0 0 64 64',
+      markup:
+        '<rect x="6" y="21" width="22" height="22" rx="4" fill="#1E293B" stroke="#38BDF8" stroke-width="2.2"/>' +
+        '<text x="17" y="35.5" text-anchor="middle" font-family="ui-monospace,monospace" font-size="9.5" font-weight="800" fill="#7DD3FC">0xA4</text>' +
+        '<path d="M28 32h25m-6-6 6 6-6 6" fill="none" stroke="#F59E0B" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>' +
+        '<circle cx="55" cy="32" r="4.5" fill="#34D399"/>',
+    },
+    thread: {
+      vb: '0 0 64 64',
+      markup:
+        '<path d="M10 18c10 0 12 14 22 14s12-14 22-14" fill="none" stroke="#38BDF8" stroke-width="3.5" stroke-linecap="round"/>' +
+        '<path d="M10 32h44" fill="none" stroke="#34D399" stroke-width="3.5" stroke-linecap="round"/>' +
+        '<path d="M10 46c10 0 12-14 22-14s12 14 22 14" fill="none" stroke="#F472B6" stroke-width="3.5" stroke-linecap="round"/>' +
+        '<circle cx="54" cy="18" r="3.5" fill="#38BDF8"/><circle cx="54" cy="32" r="3.5" fill="#34D399"/><circle cx="54" cy="46" r="3.5" fill="#F472B6"/>',
+    },
+    'vector-db': {
+      vb: '0 0 64 64',
+      markup:
+        '<ellipse cx="28" cy="15" rx="18" ry="7" fill="#0EA5E9" stroke="#BAE6FD" stroke-width="2"/>' +
+        '<path d="M10 15v32c0 4 8 7 18 7s18-3 18-7V15" fill="#0369A1" stroke="#38BDF8" stroke-width="2"/>' +
+        '<path d="M10 26c0 4 8 7 18 7s18-3 18-7" fill="none" stroke="#7DD3FC" stroke-width="1.6"/>' +
+        '<circle cx="21" cy="37" r="2.6" fill="#FDE047"/><circle cx="29" cy="43" r="2.6" fill="#34D399"/><circle cx="35" cy="36" r="2.6" fill="#F472B6"/>' +
+        '<circle cx="47" cy="43" r="9" fill="#0F172A" stroke="#34D399" stroke-width="2.6"/>' +
+        '<line x1="53.5" y1="49.5" x2="59" y2="55" stroke="#34D399" stroke-width="3.5" stroke-linecap="round"/>',
+    },
+    embedding: {
+      vb: '0 0 64 64',
+      markup:
+        '<rect x="6" y="14" width="20" height="36" rx="4" fill="#1E293B" stroke="#94A3B8" stroke-width="1.8"/>' +
+        '<line x1="11" y1="23" x2="21" y2="23" stroke="#E2E8F0" stroke-width="2.5" stroke-linecap="round"/>' +
+        '<line x1="11" y1="31" x2="22" y2="31" stroke="#94A3B8" stroke-width="2.5" stroke-linecap="round"/>' +
+        '<line x1="11" y1="39" x2="19" y2="39" stroke="#94A3B8" stroke-width="2.5" stroke-linecap="round"/>' +
+        '<path d="M27 32h9m-3-4 4 4-4 4" fill="none" stroke="#38BDF8" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>' +
+        '<rect x="38" y="12" width="20" height="40" rx="4" fill="#4C1D95" stroke="#C4B5FD" stroke-width="2"/>' +
+        '<text x="48" y="25" text-anchor="middle" font-family="ui-monospace,monospace" font-size="8.5" font-weight="800" fill="#E9D5FF">.82</text>' +
+        '<text x="48" y="36" text-anchor="middle" font-family="ui-monospace,monospace" font-size="8.5" font-weight="800" fill="#6EE7B7">-.14</text>' +
+        '<text x="48" y="47" text-anchor="middle" font-family="ui-monospace,monospace" font-size="8.5" font-weight="800" fill="#FDE68A">.49</text>',
+    },
+    'neural-net': {
+      vb: '0 0 64 64',
+      markup:
+        '<g stroke="#64748B" stroke-width="1.6"><line x1="14" y1="16" x2="32" y2="12"/><line x1="14" y1="16" x2="32" y2="32"/><line x1="14" y1="32" x2="32" y2="12"/><line x1="14" y1="32" x2="32" y2="32"/><line x1="14" y1="32" x2="32" y2="52"/><line x1="14" y1="48" x2="32" y2="32"/><line x1="14" y1="48" x2="32" y2="52"/><line x1="32" y1="12" x2="50" y2="22"/><line x1="32" y1="32" x2="50" y2="22"/><line x1="32" y1="32" x2="50" y2="42"/><line x1="32" y1="52" x2="50" y2="42"/></g>' +
+        '<circle cx="14" cy="16" r="4.5" fill="#38BDF8"/><circle cx="14" cy="32" r="4.5" fill="#38BDF8"/><circle cx="14" cy="48" r="4.5" fill="#38BDF8"/>' +
+        '<circle cx="32" cy="12" r="4.5" fill="#A78BFA"/><circle cx="32" cy="32" r="4.5" fill="#A78BFA"/><circle cx="32" cy="52" r="4.5" fill="#A78BFA"/>' +
+        '<circle cx="50" cy="22" r="4.5" fill="#34D399"/><circle cx="50" cy="42" r="4.5" fill="#34D399"/>',
+    },
+    llm: {
+      vb: '0 0 64 64',
+      markup:
+        '<rect x="10" y="10" width="44" height="44" rx="12" fill="#312E81" stroke="#818CF8" stroke-width="2.4"/>' +
+        '<path d="M32 17l3.5 11.5L47 32l-11.5 3.5L32 47l-3.5-11.5L17 32l11.5-3.5L32 17z" fill="#FDE047"/>' +
+        '<circle cx="47" cy="18" r="2.8" fill="#38BDF8"/><circle cx="17" cy="46" r="2.5" fill="#34D399"/>',
+    },
+    'ai-agent': {
+      vb: '0 0 64 64',
+      markup:
+        '<path d="M32 8a24 24 0 1 1-17 7" fill="none" stroke="#34D399" stroke-width="3.2" stroke-linecap="round"/>' +
+        '<path d="M13 10l2 7 7-1" fill="none" stroke="#34D399" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>' +
+        '<rect x="20" y="21" width="24" height="20" rx="6" fill="#0F172A" stroke="#38BDF8" stroke-width="2.2"/>' +
+        '<circle cx="27" cy="31" r="2.8" fill="#38BDF8"/><circle cx="37" cy="31" r="2.8" fill="#38BDF8"/>' +
+        '<path d="M27 46h10" stroke="#FBBF24" stroke-width="3" stroke-linecap="round"/>',
+    },
+    'doc-chunk': {
+      vb: '0 0 64 64',
+      markup:
+        '<rect x="10" y="8" width="44" height="14" rx="3.5" fill="#0284C7" stroke="#7DD3FC" stroke-width="1.8"/>' +
+        '<rect x="10" y="25" width="44" height="14" rx="3.5" fill="#0F172A" stroke="#38BDF8" stroke-width="1.8"/>' +
+        '<rect x="10" y="42" width="44" height="14" rx="3.5" fill="#059669" stroke="#6EE7B7" stroke-width="1.8"/>' +
+        '<rect x="10" y="22" width="44" height="5" rx="1.5" fill="#F97316" opacity="0.9"/>' +
+        '<rect x="10" y="39" width="44" height="5" rx="1.5" fill="#F97316" opacity="0.9"/>',
+    },
   };
 
-  function resolveKey(name) {
-    var k = String(name || 'python').toLowerCase().trim();
-    if (ICONS[k]) return k;
-    if (k.indexOf('rust') !== -1 || k.indexOf('cargo') !== -1) return 'rust';
-    if (k.indexOf('py') === 0) return 'python';
-    if (k.indexOf('win') !== -1) return 'windows';
-    if (k.indexOf('mac') !== -1 || k.indexOf('apple') !== -1) return 'macos';
-    if (k.indexOf('lin') !== -1 || k.indexOf('ubuntu') !== -1) return 'linux';
-    if (k.indexOf('db') !== -1 || k.indexOf('data') !== -1 || k.indexOf('sql') !== -1 || k.indexOf('table') !== -1 || k.indexOf('storage') !== -1 || k.indexOf('disk') !== -1 || k.indexOf('query') !== -1 || k.indexOf('record') !== -1 || k.indexOf('postgres') !== -1 || k.indexOf('mysql') !== -1) return 'database';
-    if (k.indexOf('redis') !== -1) return 'redis';
-    if (k.indexOf('cache') !== -1 || k.indexOf('memcache') !== -1 || k.indexOf('optim') !== -1 || k.indexOf('fast') !== -1 || k.indexOf('speed') !== -1 || k.indexOf('zap') !== -1 || k.indexOf('bolt') !== -1 || k.indexOf('index') !== -1 || k.indexOf('tune') !== -1) return 'cache';
-    if (k.indexOf('balanc') !== -1 || k.indexOf('nginx') !== -1 || k.indexOf('haproxy') !== -1) return 'load-balancer';
-    if (k.indexOf('gateway') !== -1 || k.indexOf('api') !== -1) return 'api-gateway';
-    if (k.indexOf('breaker') !== -1 || k.indexOf('switch') !== -1) return 'circuit-breaker';
-    if (k.indexOf('cluster') !== -1 || k.indexOf('scale') !== -1 || k.indexOf('autoscale') !== -1 || k.indexOf('grow') !== -1) return 'server-cluster';
-    if (k.indexOf('down') !== -1 || k.indexOf('crash') !== -1 || k.indexOf('fail') !== -1 || k.indexOf('slow') !== -1 || k.indexOf('lag') !== -1 || k.indexOf('bottleneck') !== -1 || k.indexOf('warn') !== -1 || k.indexOf('alert') !== -1 || k.indexOf('clock') !== -1 || k.indexOf('hourglass') !== -1 || k.indexOf('error') !== -1) return 'server-down';
-    if (k.indexOf('server') !== -1 || k.indexOf('node') !== -1 || k.indexOf('host') !== -1 || k.indexOf('engine') !== -1) return 'server';
-    if (k.indexOf('micro') !== -1 || k.indexOf('service') !== -1) return 'microservice';
-    if (k.indexOf('mono') !== -1) return 'monolith';
-    if (k.indexOf('k8s') !== -1 || k.indexOf('kube') !== -1 || k.indexOf('pod') !== -1) return 'kubernetes';
-    if (k.indexOf('shield') !== -1 || k.indexOf('firewall') !== -1 || k.indexOf('waf') !== -1 || k.indexOf('limit') !== -1 || k.indexOf('lock') !== -1 || k.indexOf('secur') !== -1) return 'shield';
-    if (k.indexOf('queue') !== -1 || k.indexOf('kafka') !== -1 || k.indexOf('broker') !== -1 || k.indexOf('rabbit') !== -1) return 'queue';
-    if (k.indexOf('monitor') !== -1 || k.indexOf('grafana') !== -1 || k.indexOf('prometh') !== -1 || k.indexOf('metric') !== -1 || k.indexOf('gauge') !== -1 || k.indexOf('perf') !== -1) return 'monitor';
-    if (k.indexOf('user') !== -1 || k.indexOf('traffic') !== -1 || k.indexOf('dba') !== -1 || k.indexOf('dev') !== -1 || k.indexOf('admin') !== -1 || k.indexOf('person') !== -1) return 'users';
-    if (k.indexOf('client') !== -1 || k.indexOf('browser') !== -1 || k.indexOf('laptop') !== -1 || k.indexOf('app') !== -1 || k.indexOf('rocket') !== -1 || k.indexOf('web') !== -1 || k.indexOf('start') !== -1) return 'client';
-    if (k.indexOf('bot') !== -1 || k.indexOf('spam') !== -1 || k.indexOf('ddos') !== -1) return 'bot';
-    if (k.indexOf('net') !== -1 || k.indexOf('mesh') !== -1 || k.indexOf('cdn') !== -1) return 'network';
-    if (k.indexOf('mcu') !== -1 || k.indexOf('esp32') !== -1 || k.indexOf('stm32') !== -1 || k.indexOf('arduino') !== -1 || k.indexOf('chip') !== -1 || k.indexOf('cpu') !== -1) return 'mcu';
-    if (k.indexOf('mosfet') !== -1 || k.indexOf('transistor') !== -1 || k.indexOf('igbt') !== -1 || k.indexOf('bjt') !== -1) return 'mosfet';
-    if (k.indexOf('resist') !== -1) return 'resistor';
-    if (k.indexOf('capacit') !== -1) return 'capacitor';
-    if (k.indexOf('induct') !== -1 || k.indexOf('coil') !== -1) return 'inductor';
-    if (/(?:^|[-_\s])(?:led|diode)(?:$|[-_\s])/.test(k)) return 'led';
-    if (k.indexOf('batt') !== -1 || k.indexOf('power') !== -1 || k.indexOf('vcc') !== -1) return 'battery';
-    if (k.indexOf('motor') !== -1 || k.indexOf('bldc') !== -1 || k.indexOf('rotor') !== -1) return 'motor';
-    if (k.indexOf('oscill') !== -1 || k.indexOf('scope') !== -1 || k.indexOf('pwm') !== -1 || k.indexOf('wave') !== -1) return 'oscilloscope';
-    if (k.indexOf('sens') !== -1 || k.indexOf('iot') !== -1) return 'sensor';
-    if (k.indexOf('invert') !== -1 || k.indexOf('buck') !== -1 || k.indexOf('boost') !== -1) return 'inverter';
-    if (k.indexOf('transform') !== -1) return 'transformer';
-    if (k.indexOf('matplot') !== -1 || k.indexOf('graph') !== -1 || k.indexOf('plot') !== -1 || k.indexOf('chart') !== -1) return 'chart';
-    if (k.indexOf('ml') !== -1 || k.indexOf('deep') !== -1 || k.indexOf('neural') !== -1) return 'ai';
-    if (k.indexOf('auto') !== -1 || k.indexOf('setting') !== -1) return 'gear';
-    return 'server';
+  var aliases = {
+    'python3': 'python', 'python 3': 'python',
+    'microsoft windows': 'windows',
+    'mac os': 'macos', 'os x': 'macos',
+    'ubuntu': 'linux',
+    'command line': 'terminal', 'dòng lệnh': 'terminal',
+    'db': 'database', 'postgres': 'database', 'postgresql': 'database', 'mysql': 'database', 'cơ sở dữ liệu': 'database', 'csdl': 'database',
+    'c++': 'cpp',
+    'js': 'javascript',
+    'ts': 'typescript',
+    'machine learning': 'ai', 'ml': 'ai', 'trí tuệ nhân tạo': 'ai',
+    'website': 'web',
+    'settings': 'gear', 'cài đặt': 'gear',
+    'memcache': 'cache', 'bộ nhớ đệm': 'cache',
+    'haproxy': 'load-balancer', 'bộ cân bằng tải': 'load-balancer',
+    'cổng api': 'api-gateway',
+    'máy chủ': 'server',
+    'cụm máy chủ': 'server-cluster',
+    'máy khách': 'client', 'workstation': 'laptop', 'pc': 'laptop', 'host': 'laptop',
+    'phone': 'smartphone', 'mobile': 'smartphone', 'điện thoại': 'smartphone',
+    'trình duyệt': 'browser', 'chrome': 'browser',
+    'user': 'users', 'người dùng': 'users',
+    'k8s': 'kubernetes',
+    'waf': 'firewall', 'tường lửa': 'firewall', 'fw': 'firewall',
+    'access point': 'wifi', 'ap': 'wifi', 'wi fi': 'wifi',
+    'cidr': 'subnet', 'mạng con': 'subnet', 'lan': 'subnet', 'vlan': 'subnet',
+    'gói tin': 'packet', 'frame': 'packet', 'datagram': 'packet',
+    'tên miền': 'dns', 'resolver': 'dns',
+    'nat': 'proxy', 'reverse proxy': 'proxy', 'gateway': 'proxy',
+    'khóa': 'key', 'public key': 'key', 'private key': 'key',
+    'ssl': 'certificate', 'tls': 'certificate', 'https': 'certificate', 'chứng chỉ': 'certificate',
+    'vpn': 'vpn-tunnel', 'tunnel': 'vpn-tunnel', 'mã hóa': 'vpn-tunnel',
+    'hacker': 'attacker', 'malware': 'attacker', 'ddos': 'attacker', 'tấn công': 'attacker',
+    'vi xử lý': 'cpu', 'processor': 'cpu',
+    'bộ nhớ': 'ram', 'memory': 'ram',
+    'stack': 'memory-stack', 'call stack': 'memory-stack', 'ngăn xếp': 'memory-stack',
+    'heap': 'memory-heap',
+    'con trỏ': 'pointer', 'address': 'pointer',
+    'luồng': 'thread', 'process': 'thread',
+    'vectordb': 'vector-db', 'vector database': 'vector-db', 'hnsw': 'vector-db', 'pinecone': 'vector-db',
+    'vector': 'embedding', 'embed': 'embedding',
+    'neural': 'neural-net', 'mạng nơ ron': 'neural-net', 'mlp': 'neural-net',
+    'gpt': 'llm', 'gemini': 'llm', 'claude': 'llm', 'transformer': 'llm',
+    'agent': 'ai-agent', 'agentic': 'ai-agent', 'react': 'ai-agent',
+    'chunk': 'doc-chunk', 'chunking': 'doc-chunk', 'document': 'doc-chunk', 'tài liệu': 'doc-chunk',
+    'hàng đợi': 'queue',
+    'mạng máy tính': 'network',
+    'switch': 'network-switch',
+    'esp32': 'mcu', 'stm32': 'mcu', 'vi điều khiển': 'mcu',
+    'điện trở': 'resistor',
+    'tụ điện': 'capacitor',
+    'coil': 'inductor', 'cuộn cảm': 'inductor',
+    'đèn led': 'led',
+    'pin điện': 'battery', 'ắc quy': 'battery',
+    'bldc': 'motor', 'động cơ': 'motor',
+    'máy hiện sóng': 'oscilloscope',
+    'cảm biến': 'sensor',
+    'bộ nghịch lưu': 'inverter',
+    'máy biến áp': 'transformer',
+    'bộ định tuyến': 'router',
+    'ethernet switch': 'network-switch', 'bộ chuyển mạch mạng': 'network-switch', 'switch ethernet': 'network-switch',
+  };
+
+  var LUCIDE_PACK = {};
+
+  // Lucide-First Editorial Mapping: routes generic IT/Network/AI/Security keys to crisp official Lucide line icons
+  // (keeping specialized electrical schematic symbols like resistor/capacitor/mosfet/opamp and brand logos in ICONS).
+  var LUCIDE_PREFERRED = {
+    laptop: ['laptop', '#2563EB'],
+    client: ['monitor', '#2563EB'],
+    router: ['router', '#0284C7'],
+    firewall: ['brick-wall-fire', '#EA580C'],
+    server: ['server', '#059669'],
+    dns: ['globe', '#0284C7'],
+    packet: ['package', '#7C3AED'],
+    wifi: ['wifi', '#059669'],
+    browser: ['app-window-mac', '#2563EB'],
+    database: ['database', '#059669'],
+    cloud: ['cloud', '#0284C7'],
+    cpu: ['cpu', '#2563EB'],
+    ram: ['memory-stick', '#059669'],
+    smartphone: ['smartphone', '#0284C7'],
+    proxy: ['shield-check', '#0284C7'],
+    cdn: ['globe', '#0EA5E9'],
+    key: ['key-round', '#D97706'],
+    certificate: ['badge-check', '#059669'],
+    'vpn-tunnel': ['lock-keyhole', '#7C3AED'],
+    attacker: ['shield-alert', '#DC2626'],
+    'neural-net': ['brain-circuit', '#7C3AED'],
+    llm: ['sparkles', '#7C3AED'],
+    'ai-agent': ['bot-message-square', '#7C3AED'],
+    'vector-db': ['database-zap', '#059669'],
+    'doc-chunk': ['file-text', '#0284C7'],
+    'network-switch': ['network', '#0284C7'],
+    subnet: ['grid-2x2', '#0284C7'],
+    terminal: ['terminal', '#334155'],
+    storage: ['hard-drive', '#059669'],
+    'memory-stack': ['layers', '#2563EB'],
+    'memory-heap': ['database', '#D97706'],
+    'load-balancer': ['network', '#0284C7'],
+    cache: ['database-zap', '#D97706'],
+    queue: ['layers', '#7C3AED'],
+    lock: ['lock', '#D97706'],
+    shield: ['shield-check', '#059669'],
+    user: ['monitor', '#2563EB'],
+  };
+
+  function renderLucideSpec(entry, overrideColor, opts) {
+    var stroke = (opts && opts.color) || overrideColor || entry[0] || '#0284C7';
+    var badge = !(opts && opts.plain === true);
+    if (!badge) {
+      return {
+        vb: '0 0 24 24',
+        markup:
+          '<g fill="none" stroke="' +
+          stroke +
+          '" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">' +
+          entry[1] +
+          '</g>',
+      };
+    }
+    return {
+      vb: '0 0 32 32',
+      markup:
+        '<rect x="1" y="1" width="30" height="30" rx="8" fill="' +
+        stroke +
+        '" fill-opacity="0.10" stroke="' +
+        stroke +
+        '" stroke-opacity="0.28" stroke-width="1.1"/>' +
+        '<g transform="translate(5.5,5.5) scale(0.875)" fill="none" stroke="' +
+        stroke +
+        '" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round">' +
+        entry[1] +
+        '</g>',
+    };
   }
+
+  function resolveKey(name) {
+    var key = String(name || '').normalize('NFC').toLowerCase().trim().replace(/[\s_]+/g, '-');
+    if (!key) return '';
+    if (Object.prototype.hasOwnProperty.call(LUCIDE_PREFERRED, key)) return key;
+    if (Object.prototype.hasOwnProperty.call(LUCIDE_PACK, key)) return key;
+    if (Object.prototype.hasOwnProperty.call(ICONS, key)) return key;
+    var phrase = key.replace(/-/g, ' ');
+    if (Object.prototype.hasOwnProperty.call(aliases, phrase)) return aliases[phrase];
+    // Smart singular/prefix fallback against Lucide pack (e.g. "routers" -> "router", "firewall-rule" -> "firewall")
+    var singular = key.replace(/s$/, '');
+    if (Object.prototype.hasOwnProperty.call(LUCIDE_PREFERRED, singular)) return singular;
+    if (Object.prototype.hasOwnProperty.call(LUCIDE_PACK, singular)) return singular;
+    if (Object.prototype.hasOwnProperty.call(ICONS, singular)) return singular;
+    var parts = key.split('-').filter(Boolean);
+    for (var i = 0; i < parts.length; i++) {
+      var part = parts[i];
+      if (Object.prototype.hasOwnProperty.call(LUCIDE_PREFERRED, part)) return part;
+      if (Object.prototype.hasOwnProperty.call(LUCIDE_PACK, part)) return part;
+      if (Object.prototype.hasOwnProperty.call(ICONS, part)) return part;
+      if (Object.prototype.hasOwnProperty.call(aliases, part)) return aliases[part];
+    }
+    return '';
+  }
+
+  function getSpec(key, opts) {
+    if (key && Object.prototype.hasOwnProperty.call(LUCIDE_PREFERRED, key)) {
+      var pref = LUCIDE_PREFERRED[key];
+      if (Object.prototype.hasOwnProperty.call(LUCIDE_PACK, pref[0])) {
+        return renderLucideSpec(LUCIDE_PACK[pref[0]], pref[1], opts);
+      }
+    }
+    if (key && Object.prototype.hasOwnProperty.call(LUCIDE_PACK, key)) {
+      return renderLucideSpec(LUCIDE_PACK[key], null, opts);
+    }
+    if (key && Object.prototype.hasOwnProperty.call(ICONS, key)) return ICONS[key];
+    return unknownIcon;
+  }
+
+  var unknownIcon = { vb: '0 0 64 64', markup: '' };
 
   var _uid = 0;
 
@@ -502,12 +897,12 @@
       .replace(/url\(#pyGold\)/g, 'url(#pyGold' + suffix + ')');
   }
 
-  function svgString(name, size) {
+  function svgString(name, size, opts) {
     var key = resolveKey(name);
-    var spec = ICONS[key];
-    var s = Number(size) || 48;
+    var spec = getSpec(key, opts);
+    var s = Number(size) || (opts && Number(opts.size)) || 48;
     return (
-      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="' +
+      '<svg data-icon-key="' + key + '" xmlns="http://www.w3.org/2000/svg" viewBox="' +
       spec.vb +
       '" width="' +
       s +
@@ -521,9 +916,9 @@
 
   function mount(el, name, opts) {
     var target = typeof el === 'string' ? document.querySelector(el) : el;
-    if (!target) return null;
+    if (!target || (opts && opts.skipUnknown && !resolveKey(name))) return null;
     var size = (opts && opts.size) || 48;
-    target.innerHTML = svgString(name, size);
+    target.innerHTML = svgString(name, size, opts);
     return target.firstChild;
   }
 
@@ -547,17 +942,18 @@
     var parent = typeof svgParent === 'string' ? document.querySelector(svgParent) : svgParent;
     if (!parent) return null;
     var key = resolveKey(name);
-    var spec = ICONS[key];
+    if (!key && opts && opts.skipUnknown) return null;
+    var spec = getSpec(key, opts);
     var size = (opts && opts.size) || 48;
     var x = opts && typeof opts.x === 'number' ? opts.x : 0;
     var y = opts && typeof opts.y === 'number' ? opts.y : 0;
     // Smart auto-compensation: if caller passed global viewBox coordinates (e.g. x=792 inside <g transform="translate(655,55)">),
     // convert to local coordinates automatically so the icon NEVER flies off-screen!
     var anc = getAncestorSvgTranslate(parent);
-    if (anc.tx > 60 && x >= anc.tx) {
+    if (!(opts && opts.localCoordinates) && anc.tx > 60 && x >= anc.tx) {
       x = x - anc.tx;
     }
-    if (anc.ty > 20 && y >= anc.ty) {
+    if (!(opts && opts.localCoordinates) && anc.ty > 20 && y >= anc.ty) {
       var ownerSvg = parent.ownerSVGElement;
       var vb = ownerSvg && ownerSvg.viewBox && ownerSvg.viewBox.baseVal;
       var maxH = vb && vb.height ? vb.height : 440;
@@ -565,13 +961,41 @@
         y = y - anc.ty;
       }
     }
-    var hasExplicitCoords = opts && (typeof opts.x === 'number' || typeof opts.y === 'number');
-    var centered =
-      opts && typeof opts.centered === 'boolean'
-        ? opts.centered
-        : hasExplicitCoords || (anc.tx === 0 && anc.ty === 0);
+    var hasCenterCoords = opts && (typeof opts.cx === 'number' || typeof opts.cy === 'number');
+    if (hasCenterCoords) {
+      if (typeof opts.cx === 'number') x = opts.cx;
+      if (typeof opts.cy === 'number') y = opts.cy;
+    }
+    var centered;
+    if (opts && typeof opts.centered === 'boolean') {
+      centered = opts.centered;
+    } else if (hasCenterCoords) {
+      centered = true;
+    } else {
+      // Standard SVG convention: (x, y) is TOP-LEFT (like <svg x y width height> / <rect x y>).
+      // Auto-detect legacy center-based calls ONLY when (x, y) matches the exact center of a sibling container <rect>
+      // and treating it as top-left would shift the icon off-center!
+      centered = false;
+      try {
+        var hostGroup = parent.parentElement || parent;
+        var sibRect = hostGroup && hostGroup.querySelector ? hostGroup.querySelector(':scope > rect') : null;
+        if (sibRect) {
+          var rx = parseFloat(sibRect.getAttribute('x') || '0');
+          var rw = parseFloat(sibRect.getAttribute('width') || '0');
+          if (rw > size) {
+            var rectCx = rx + rw / 2;
+            var distIfCenter = Math.abs(x - rectCx);
+            var distIfTopLeft = Math.abs(x + size / 2 - rectCx);
+            if (distIfCenter <= 3 && distIfCenter + 4 < distIfTopLeft) {
+              centered = true;
+            }
+          }
+        }
+      } catch (_) {}
+    }
     var nested = document.createElementNS(SVG_NS, 'svg');
     nested.setAttribute('viewBox', spec.vb);
+    nested.setAttribute('data-icon-key', key);
     nested.setAttribute('width', String(size));
     nested.setAttribute('height', String(size));
     nested.setAttribute('x', String(centered ? x - size / 2 : x));
@@ -581,10 +1005,40 @@
     return nested;
   }
 
-  global.TechIcons = {
+  function rebuildKeys() {
+    var set = {};
+    var out = [];
+    Object.keys(ICONS).forEach(function (k) { set[k] = 1; out.push(k); });
+    Object.keys(LUCIDE_PACK).forEach(function (k) { if (!set[k]) { set[k] = 1; out.push(k); } });
+    api.keys = out;
+  }
+
+  function registerLucidePack(pack) {
+    if (!pack || typeof pack !== 'object') return;
+    Object.keys(pack).forEach(function (k) {
+      LUCIDE_PACK[k] = pack[k];
+    });
+    rebuildKeys();
+  }
+
+  var api = {
     keys: Object.keys(ICONS),
+    has: function (name) { return Boolean(resolveKey(name)); },
+    search: function (q) {
+      var term = String(q || '').toLowerCase().trim();
+      if (!term) return api.keys.slice(0, 40);
+      return api.keys.filter(function (k) { return k.indexOf(term) !== -1; });
+    },
     svg: svgString,
     mount: mount,
     mountSvg: mountSvg,
+    registerLucidePack: registerLucidePack,
   };
+
+  if (global.__TECH_ICONS_LUCIDE_PENDING__) {
+    registerLucidePack(global.__TECH_ICONS_LUCIDE_PENDING__);
+    delete global.__TECH_ICONS_LUCIDE_PENDING__;
+  }
+
+  global.TechIcons = api;
 })(typeof window !== 'undefined' ? window : globalThis);

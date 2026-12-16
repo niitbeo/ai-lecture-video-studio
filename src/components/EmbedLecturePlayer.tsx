@@ -1,5 +1,6 @@
 'use client';
 
+import {hasLearningControls} from '@/core/h5-learning-controls';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Check,
@@ -9,6 +10,7 @@ import {
   Pause,
   Play,
   Share2,
+  ShieldCheck,
   SkipBack,
   SkipForward,
   Smartphone,
@@ -24,9 +26,12 @@ import {
   applyThemeToH5Html,
   BEAT_BREATHING_PAUSE_MS,
   computeSceneTransitionState,
+  computeSimulationPhaseStarts,
   formatLayerTransformCss,
   getTotalDurationMs,
+  isSingleStageSimulation,
   resolveEffectiveVideoTheme,
+  resolveSimulationGlobalFrac,
   type AspectRatio,
   type LectureVideoProject,
   type SubtitleLanguageMode,
@@ -34,6 +39,7 @@ import {
 } from '@/core/video-dsl';
 import { renderExplainerFrame } from '@/components/ExplainerCanvasRenderer';
 import { StyledSubtitleOverlay } from '@/components/StyledSubtitleOverlay';
+import CinemaSimulationPlayer from '@/components/CinemaSimulationPlayer';
 
 export interface EmbedLecturePlayerProps {
   project: LectureVideoProject;
@@ -60,7 +66,20 @@ function postParentEvent(type: string, detail: Record<string, unknown>) {
   }
 }
 
-export default function EmbedLecturePlayer({
+export default function EmbedLecturePlayer(props: EmbedLecturePlayerProps) {
+  if (isSingleStageSimulation(props.project)) {
+    return (
+      <CinemaSimulationPlayer
+        project={props.project}
+        initialSub={props.initialSub}
+        startBeatIndex={props.startBeatIndex}
+      />
+    );
+  }
+  return <VideoEmbedLecturePlayer {...props} />;
+}
+
+function VideoEmbedLecturePlayer({
   project,
   initialRatio,
   initialSub,
@@ -71,8 +90,8 @@ export default function EmbedLecturePlayer({
   const beats = useMemo(() => project.beats ?? [], [project.beats]);
   const totalDurationMs = useMemo(() => Math.max(1000, getTotalDurationMs(beats)), [beats]);
   const theme = useMemo(
-    () => resolveEffectiveVideoTheme(project.themeId, project.brandPaletteId),
-    [project.themeId, project.brandPaletteId],
+    () => resolveEffectiveVideoTheme(project.themeId, project.brandPaletteId, project.artStyleId),
+    [project.themeId, project.brandPaletteId, project.artStyleId],
   );
 
   const beatStarts = useMemo(() => {
@@ -103,6 +122,7 @@ export default function EmbedLecturePlayer({
   const [playbackRate, setPlaybackRate] = useState(1.0);
   const [muted, setMuted] = useState(false);
   const [showToc, setShowToc] = useState(false);
+  const [showEvidence, setShowEvidence] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [fsIdle, setFsIdle] = useState(false);
   const [shareCopied, setShareCopied] = useState(false);
@@ -171,10 +191,25 @@ export default function EmbedLecturePlayer({
     setClientOrigin(window.location.origin);
   }, []);
 
-  const h5Beats = useMemo(
-    () => beats.filter((b) => b.visualMode === 'h5-scene' && Boolean(b.h5Html)),
-    [beats],
+  const singleStageSim = isSingleStageSimulation(project);
+  const simPhaseStarts = useMemo(
+    () => (singleStageSim ? computeSimulationPhaseStarts(beats) : undefined),
+    [singleStageSim, beats],
   );
+
+  const h5Beats = useMemo(() => {
+    if (singleStageSim && project.sharedStageHtml) {
+      return [
+        {
+          ...(beats[0] || { id: '__sim_stage__', title: project.title, narration: '', durationMs: 10000 }),
+          id: '__sim_stage__',
+          visualMode: 'h5-scene' as const,
+          h5Html: project.sharedStageHtml,
+        } as VideoBeat,
+      ];
+    }
+    return beats.filter((b) => b.visualMode === 'h5-scene' && Boolean(b.h5Html));
+  }, [singleStageSim, project.sharedStageHtml, project.title, beats]);
   const themedH5DocMap = useMemo(() => {
     const map = new Map<string, string>();
     if (!clientOrigin) return map;
@@ -186,7 +221,7 @@ export default function EmbedLecturePlayer({
     const isStandaloneProject = !project.seriesId;
     for (const b of h5Beats) {
       let rawHtml = b.h5Html!;
-      if (isStandaloneProject && b.id === lastBeatId) {
+      if (!singleStageSim && isStandaloneProject && b.id === lastBeatId) {
         rawHtml = rawHtml.replace(
           /<div[^>]*class=["'][^"']*\btb-bridge\b[^"']*["'][^>]*>[\s\S]*?<\/div>\s*<\/div>/gi,
           '',
@@ -195,17 +230,20 @@ export default function EmbedLecturePlayer({
       map.set(
         b.id,
         applyThemeToH5Html(rawHtml, project.themeId, {
+          narration: b.narration,
+          beatDurationMs: b.durationMs,
           gsapUrl,
           mathVendorBaseUrl,
           aspectRatio: ratio,
           brandPaletteId: project.brandPaletteId,
           channelDnaId: dnaId,
           artStyleId: project.artStyleId,
+          simPhaseStarts: singleStageSim ? simPhaseStarts : undefined,
         }),
       );
     }
     return map;
-  }, [h5Beats, beats, clientOrigin, project.seriesId, project.themeId, project.brandPaletteId, project.artStyleId, project.domain, project.title, ratio]);
+  }, [h5Beats, singleStageSim, simPhaseStarts, beats, clientOrigin, project.seriesId, project.themeId, project.brandPaletteId, project.artStyleId, project.domain, project.title, ratio]);
 
   // Measure .emb-stage-wrap inner available space and compute exact 16:9 / 9:16 contained box
   // so .emb-stage-frame NEVER stretches wider than 16:9 (eliminating any blank right strip!)
@@ -265,6 +303,11 @@ export default function EmbedLecturePlayer({
   useEffect(() => {
     const resolved = resolveAtMs(currentMs);
     if (!resolved.beat) return;
+    if (singleStageSim) {
+      const globalFrac = resolveSimulationGlobalFrac(beats, resolved.beatIndex, resolved.localFrac);
+      seekH5Iframe('__sim_stage__', globalFrac);
+      return;
+    }
     if (transitionState?.preloadNextBeatId && lastPreloadedBeatIdRef.current !== transitionState.preloadNextBeatId) {
       lastPreloadedBeatIdRef.current = transitionState.preloadNextBeatId;
       seekH5Iframe(transitionState.preloadNextBeatId, 0);
@@ -310,6 +353,7 @@ export default function EmbedLecturePlayer({
       progress: canvasBeat.frac,
       aspectRatio: ratio,
       themeId: project.themeId,
+      artStyleId: project.artStyleId,
       brandPaletteId: project.brandPaletteId,
       subtitlePreset: project.subtitlePreset,
       subtitleMode: subMode === 'off' ? 'vi' : subMode,
@@ -1079,7 +1123,31 @@ export default function EmbedLecturePlayer({
               </button>
               <button
                 type="button"
-                onClick={() => setShowToc((v) => !v)}
+                onClick={() => {
+                  setShowEvidence((prev) => {
+                    const next = !prev;
+                    if (next) {
+                      if (isPlaying) stopPlayback();
+                      setShowToc(false);
+                    }
+                    return next;
+                  });
+                }}
+                className={`emb-btn emb-chapters-btn${showEvidence ? ' active' : ''}`}
+                title="Nguồn tài liệu & giả định mô hình"
+              >
+                <ShieldCheck size={13} />
+                <span className="emb-lbl-sm">Nguồn</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowToc((v) => {
+                    const next = !v;
+                    if (next) setShowEvidence(false);
+                    return next;
+                  });
+                }}
                 className={`emb-btn emb-chapters-btn${showToc ? ' active' : ''}`}
                 title="Mục lục các cảnh"
               >
@@ -1164,9 +1232,15 @@ export default function EmbedLecturePlayer({
                   }}
                 />
                 {h5Beats.map((b) => {
-                  const isAct = isActH5 && transitionState?.active.beatId === b.id;
-                  const isOut = Boolean(transitionState?.outgoing) && transitionState!.outgoing!.beatId === b.id;
-                  const layer = isAct ? transitionState!.active : isOut ? transitionState!.outgoing! : null;
+                  const isAct = singleStageSim || (isActH5 && transitionState?.active.beatId === b.id);
+                  const isOut = !singleStageSim && Boolean(transitionState?.outgoing) && transitionState!.outgoing!.beatId === b.id;
+                  const layer = singleStageSim
+                    ? { opacity: 1, zIndex: 3 }
+                    : isAct
+                      ? transitionState!.active
+                      : isOut
+                        ? transitionState!.outgoing!
+                        : null;
                   const bIdx = beats.findIndex((x) => x.id === b.id);
                   return (
                     <div
@@ -1178,7 +1252,11 @@ export default function EmbedLecturePlayer({
                         background: theme.bgTop,
                         visibility: layer ? 'visible' : 'hidden',
                         opacity: layer ? layer.opacity : 0,
-                        transform: layer ? formatLayerTransformCss(layer) : 'translate3d(0, 0, 0) scale(1)',
+                        transform: singleStageSim
+                          ? 'translate3d(0, 0, 0) scale(1)'
+                          : layer
+                            ? formatLayerTransformCss(layer as Parameters<typeof formatLayerTransformCss>[0])
+                            : 'translate3d(0, 0, 0) scale(1)',
                         zIndex: layer ? layer.zIndex : 0,
                         pointerEvents: isAct ? 'auto' : 'none',
                         willChange: 'opacity, transform',
@@ -1193,8 +1271,9 @@ export default function EmbedLecturePlayer({
                         title={b.title || 'H5 Scene'}
                         sandbox="allow-scripts"
                         onLoad={() => {
-                          const targetFrac =
-                            b.id === activeBeat?.id
+                          const targetFrac = singleStageSim
+                            ? resolveSimulationGlobalFrac(beats, activeBeatIndex, currentResolved.localFrac)
+                            : b.id === activeBeat?.id
                               ? currentResolved.localFrac
                               : bIdx > activeBeatIndex
                                 ? 0
@@ -1268,8 +1347,11 @@ export default function EmbedLecturePlayer({
             />
           )}
 
-          {/* Centered Compact Play Overlay when paused */}
-          {!isPlaying && (
+          {/* Keep paused 3D CAD simulations and experiment controls freely interactive (orbit/click). */}
+          {!isPlaying &&
+            !(singleStageSim && /Cad3DViz|Cyber3DViz|ThreeViz/i.test(project.sharedStageHtml || '')) &&
+            !(activeBeat?.visualMode === 'h5-scene' && /Cad3DViz|Cyber3DViz/i.test(activeBeat.h5Html || '')) &&
+            !(activeBeat?.visualMode === 'h5-scene' && hasLearningControls(activeBeat.h5Html || '')) && (
             <div
               onClick={startPlayback}
               role="button"
@@ -1398,6 +1480,127 @@ export default function EmbedLecturePlayer({
                     </button>
                   );
                 })}
+              </div>
+            </div>
+          )}
+
+          {/* Slide-over Evidence & Assumptions Drawer */}
+          {showEvidence && (
+            <div
+              style={{
+                position: 'absolute',
+                top: 8,
+                right: 8,
+                bottom: 8,
+                width: Math.min(310, 295),
+                maxWidth: '86%',
+                zIndex: 21,
+                background: 'rgba(10, 16, 30, 0.96)',
+                border: '1px solid rgba(148, 163, 184, 0.24)',
+                borderRadius: 12,
+                display: 'flex',
+                flexDirection: 'column',
+                overflow: 'hidden',
+                backdropFilter: 'blur(12px)',
+              }}
+            >
+              <div
+                style={{
+                  padding: '10px 12px',
+                  borderBottom: '1px solid rgba(148,163,184,0.16)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  fontSize: 12,
+                  fontWeight: 700,
+                }}
+              >
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                  <ShieldCheck size={14} color="#34d399" />
+                  <span>Nguồn &amp; Giả định</span>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setShowEvidence(false)}
+                  style={{ background: 'none', border: 0, color: '#94a3b8', cursor: 'pointer' }}
+                >
+                  <X size={15} />
+                </button>
+              </div>
+              <div style={{ flex: 1, overflowY: 'auto', padding: 10, display: 'flex', flexDirection: 'column', gap: 8, fontSize: 11.5 }}>
+                <div
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 6,
+                    padding: '4px 9px',
+                    borderRadius: 999,
+                    fontSize: 10.5,
+                    fontWeight: 700,
+                    width: 'fit-content',
+                    background: project.reviewedByTeacher ? 'rgba(16,185,129,0.16)' : 'rgba(245,158,11,0.14)',
+                    color: project.reviewedByTeacher ? '#6ee7b7' : '#fcd34d',
+                    border: project.reviewedByTeacher ? '1px solid rgba(16,185,129,0.34)' : '1px solid rgba(245,158,11,0.32)',
+                  }}
+                >
+                  {project.reviewedByTeacher ? '✓ Giảng viên đã kiểm duyệt' : 'ℹ Bản xem trước mô hình'}
+                </div>
+
+                {activeBeat && (
+                  <div style={{ padding: 9, borderRadius: 9, background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.08)' }}>
+                    <div style={{ fontSize: 10, fontWeight: 800, color: '#94a3b8', textTransform: 'uppercase', marginBottom: 4 }}>
+                      Mốc đang xem ({activeBeatIndex + 1}/{beats.length})
+                    </div>
+                    <div style={{ fontWeight: 700, color: '#f8fafc', marginBottom: 4 }}>{activeBeat.title}</div>
+                    {activeBeat.engineHint && (
+                      <div style={{ fontSize: 10.5, color: '#93c5fd', marginBottom: 3 }}>
+                        Động cơ: {activeBeat.engineHint}
+                      </div>
+                    )}
+                    {(activeBeat.sourceRef || activeBeat.sourceAnchor) && (
+                      <div style={{ fontSize: 10.5, color: '#cbd5e1', marginBottom: 4 }}>
+                        Vị trí nguồn: {[activeBeat.sourceRef, activeBeat.sourceAnchor].filter(Boolean).join(' · ')}
+                      </div>
+                    )}
+                    {activeBeat.sourceExcerpt && (
+                      <div style={{ fontSize: 11, color: '#e2e8f0', borderLeft: `2px solid ${theme.accent}`, paddingLeft: 7, lineHeight: 1.45 }}>
+                        {activeBeat.sourceExcerpt.slice(0, 240)}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {(project.assets?.length ?? 0) > 0 && (
+                  <div style={{ padding: 9, borderRadius: 9, background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.08)' }}>
+                    <div style={{ fontSize: 10, fontWeight: 800, color: '#94a3b8', textTransform: 'uppercase', marginBottom: 4 }}>
+                      Tài liệu gốc đính kèm ({project.assets.length})
+                    </div>
+                    <ul style={{ margin: 0, paddingLeft: 16, color: '#cbd5e1', lineHeight: 1.45 }}>
+                      {project.assets.map((a) => (
+                        <li key={a.id} style={{ overflowWrap: 'anywhere', wordBreak: 'break-word' }}>
+                          {a.name}
+                          {a.sourceCoverage?.totalPages ? ` (${a.sourceCoverage.totalPages} trang)` : ''}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+
+                <div style={{ padding: 9, borderRadius: 9, background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.08)' }}>
+                  <div style={{ fontSize: 10, fontWeight: 800, color: '#94a3b8', textTransform: 'uppercase', marginBottom: 4 }}>
+                    Phạm vi &amp; Giả định mô hình
+                  </div>
+                  <ul style={{ margin: 0, paddingLeft: 16, color: '#cbd5e1', lineHeight: 1.45 }}>
+                    <li>
+                      {(project.assets || []).some((a) => Boolean(a.extractedText && a.extractedText.trim().length > 20))
+                        ? 'Đối chứng trực tiếp từ học liệu gốc giảng viên đính kèm.'
+                        : 'Mô phỏng nguyên lý khoa học — thông số chuẩn hóa phục vụ giảng dạy.'}
+                    </li>
+                    {singleStageSim && (
+                      <li>1 sân khấu xuyên suốt đồng bộ 0ms theo thời lượng giọng đọc; hỗ trợ xoay 3D tự do khi tạm dừng.</li>
+                    )}
+                  </ul>
+                </div>
               </div>
             </div>
           )}

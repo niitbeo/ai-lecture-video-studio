@@ -1,12 +1,6 @@
 import { NextRequest } from 'next/server';
-import type {
-  AspectRatio,
-  IngestedAsset,
-  LectureDepthPreset,
-  VideoStylePreset,
-  VisualMixMode,
-  VoiceId,
-} from '@/core/video-dsl';
+import type { IngestedAsset } from '@/core/video-dsl';
+import { generationInputSchema, validateGenerationFiles } from '@/server/public-generation-input';
 import { ingestUploadedFile } from '@/server/document-ingestor';
 import {
   apiError,
@@ -41,83 +35,26 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const contentType = req.headers.get('content-type') || '';
-  let prompt = '';
-  let domain: string | undefined;
-  let aspectRatio: AspectRatio | undefined;
-  let depthPreset: LectureDepthPreset | undefined;
-  let targetDurationSec: number | undefined;
-  let stylePreset: VideoStylePreset | undefined;
-  let visualMixMode: VisualMixMode | undefined;
-  let voiceId: VoiceId | undefined;
-  let speechRate: number | undefined;
-  let autoH5 = true;
-  let autoTts = true;
-  let webhookUrl: string | undefined;
-  let webhookSecret: string | undefined;
   const assets: IngestedAsset[] = [];
-
-  if (contentType.includes('multipart/form-data')) {
-    const form = await req.formData();
-    prompt = String(form.get('prompt') || '').trim();
-    domain = String(form.get('domain') || '').trim() || undefined;
-    const ar = String(form.get('aspectRatio') || '').trim();
-    if (ar === '16:9' || ar === '9:16') aspectRatio = ar;
-    const dp = String(form.get('depthPreset') || '').trim();
-    if (dp) depthPreset = dp as LectureDepthPreset;
-    const dur = Number(form.get('targetDurationSec'));
-    if (Number.isFinite(dur) && dur > 0) targetDurationSec = dur;
-    const voice = String(form.get('voiceId') || '').trim();
-    if (voice) voiceId = voice as VoiceId;
-    if (form.get('autoH5') === 'false' || form.get('autoH5') === '0') autoH5 = false;
-    if (form.get('autoTts') === 'false' || form.get('autoTts') === '0') autoTts = false;
-    webhookUrl = String(form.get('webhookUrl') || '').trim() || undefined;
-    webhookSecret = String(form.get('webhookSecret') || '').trim() || undefined;
-
-    const files = form.getAll('files');
-    for (const entry of files) {
-      if (!(entry instanceof File)) continue;
-      const buf = Buffer.from(await entry.arrayBuffer());
-      const parsed = await ingestUploadedFile({
-        name: entry.name,
-        mimeType: entry.type || 'application/octet-stream',
-        buffer: buf,
-      });
-      assets.push(...parsed);
+  let input;
+  try {
+    if ((req.headers.get('content-type') || '').includes('multipart/form-data')) {
+      const form = await req.formData();
+      const fields = Object.fromEntries([...form.entries()].filter(([key, value]) => key !== 'files' && typeof value === 'string' && value !== ''));
+      input = generationInputSchema.parse(fields);
+      for (const entry of validateGenerationFiles(form.getAll('files'))) {
+        assets.push(...await ingestUploadedFile({ name: entry.name, mimeType: entry.type || 'application/octet-stream', buffer: Buffer.from(await entry.arrayBuffer()) }));
+      }
+      if (!input.prompt && assets.length) input.prompt = `Tạo bài giảng trực quan đầy đủ từ tài liệu: ${assets.map((a) => a.name).join(', ')}`;
+    } else {
+      input = generationInputSchema.parse(await req.json());
     }
-    if (!prompt && assets.length > 0) {
-      prompt = `Tạo bài giảng trực quan đầy đủ từ tài liệu: ${assets.map((a) => a.name).join(', ')}`;
-    }
-  } else {
-    const body = (await req.json().catch(() => ({}))) as {
-      prompt?: string;
-      domain?: string;
-      aspectRatio?: AspectRatio;
-      depthPreset?: LectureDepthPreset;
-      targetDurationSec?: number;
-      stylePreset?: VideoStylePreset;
-      visualMixMode?: VisualMixMode;
-      voiceId?: VoiceId;
-      speechRate?: number;
-      autoH5?: boolean;
-      autoTts?: boolean;
-      webhookUrl?: string;
-      webhookSecret?: string;
-    };
-    prompt = (body.prompt || '').trim();
-    domain = body.domain;
-    aspectRatio = body.aspectRatio;
-    depthPreset = body.depthPreset;
-    targetDurationSec = body.targetDurationSec;
-    stylePreset = body.stylePreset;
-    visualMixMode = body.visualMixMode;
-    voiceId = body.voiceId;
-    speechRate = body.speechRate;
-    if (typeof body.autoH5 === 'boolean') autoH5 = body.autoH5;
-    if (typeof body.autoTts === 'boolean') autoTts = body.autoTts;
-    webhookUrl = body.webhookUrl;
-    webhookSecret = body.webhookSecret;
+  } catch (err) {
+    return apiError('VALIDATION_ERROR', err instanceof Error ? err.message : 'Dữ liệu không hợp lệ.', 400, {
+      req, allowedOrigins: auth.apiKey.allowedOrigins, rateLimit: auth.rateLimit, requestId: auth.requestId,
+    });
   }
+  const { prompt } = input;
 
   if (!prompt) {
     return apiError(
@@ -137,20 +74,8 @@ export async function POST(req: NextRequest) {
   const job = await enqueueGenerateLectureJob({
     apiKeyId: auth.apiKey.id,
     baseUrl,
-    prompt,
-    domain,
-    aspectRatio,
-    depthPreset,
-    targetDurationSec,
-    stylePreset,
-    visualMixMode,
-    voiceId,
-    speechRate,
-    autoH5,
-    autoTts,
+    ...input,
     assets,
-    webhookUrl,
-    webhookSecret,
   });
 
   return apiOk(

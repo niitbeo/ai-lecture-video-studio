@@ -29,7 +29,11 @@ export type VisualArtStyleId =
   | 'distibyte-terminal'
   | 'bauhaus-poster'
   | 'doodle-color-pop'
-  | 'soft-3d-coral';
+  | 'soft-3d-coral'
+  | 'edu-light-grid'
+  | 'edu-mesh-sky'
+  | 'edu-mesh-mint'
+  | 'edu-charcoal-matte';
 
 export interface VisualArtStyleSpec {
   id: VisualArtStyleId;
@@ -440,6 +444,78 @@ export const VISUAL_ART_STYLES: readonly VisualArtStyleSpec[] = [
     infographicPromptEn:
       'Soft 3D clay-render modern educational infographic on airy light neutral background, smooth matte 3D miniature icons and floating platforms, warm coral and soft purple palette, studio softbox lighting.',
   },
+  {
+    id: 'edu-light-grid',
+    nameVi: 'Lưới Kỹ Thuật Sáng',
+    nameEn: 'Subtle Light Technical Grid',
+    category: 'university',
+    categoryLabelVi: 'Lưới kỹ thuật · Khoa học',
+    domainHintVi: 'Kiến trúc, Xây dựng, Điện – Điện tử, Toán, Lập trình, Phân tích hệ thống',
+    defaultThemeId: 'slate-academic',
+    recommendedSubtitlePreset: 'light-box',
+    previewBg: '#F8FAFC',
+    previewPrimary: '#1E293B',
+    previewAccent: '#0284C7',
+    previewInk: '#1E293B',
+    h5DirectiveEn:
+      'Subtle Light Technical Grid style: crisp anti-glare #F8FAFC surface with delicate static #E2E8F0 drafting grid & dot matrix (45% opacity), charcoal slate ink (#1E293B), precision architectural and engineering clarity.',
+    infographicPromptEn:
+      'Clean architectural and technical lecture slide on subtle off-white drafting grid (#F8FAFC with faint #E2E8F0 grid lines), charcoal slate typography (#1E293B), precision diagrams.',
+  },
+  {
+    id: 'edu-mesh-sky',
+    nameVi: 'Chuyển Sắc Xanh Trời',
+    nameEn: 'Soft Sky Pastel Mesh',
+    category: 'education',
+    categoryLabelVi: 'Chuyển sắc nhẹ · Công nghệ',
+    domainHintVi: 'Slide mở đầu, CNTT, Khoa học dữ liệu, Tổng quan khái niệm',
+    defaultThemeId: 'slate-academic',
+    recommendedSubtitlePreset: 'light-box',
+    previewBg: '#E0F2FE',
+    previewPrimary: '#0369A1',
+    previewAccent: '#2563EB',
+    previewInk: '#1E293B',
+    h5DirectiveEn:
+      'Soft Sky Mesh minimal gradient style: delicate pastel sky-blue (#E0F2FE) corner aura fading into a clean airy #FFFFFF center, high-contrast charcoal text (#1E293B), modern trustworthy academic tech aesthetic.',
+    infographicPromptEn:
+      'Minimal modern lecture slide with soft pastel sky blue (#E0F2FE) subtle corner gradient fading into pure airy white center, crisp charcoal typography (#1E293B).',
+  },
+  {
+    id: 'edu-mesh-mint',
+    nameVi: 'Chuyển Sắc Ngọc Kem',
+    nameEn: 'Soft Mint Cream Mesh',
+    category: 'creative',
+    categoryLabelVi: 'Chuyển sắc nhẹ · Sáng tạo',
+    domainHintVi: 'Thiết kế, Nội thất, Ngoại ngữ, Du lịch, Kinh tế sáng tạo',
+    defaultThemeId: 'cream-editorial',
+    recommendedSubtitlePreset: 'reel-beige',
+    previewBg: '#ECFDF5',
+    previewPrimary: '#047857',
+    previewAccent: '#D97706',
+    previewInk: '#1E293B',
+    h5DirectiveEn:
+      'Soft Mint-to-Cream pastel mesh style: gentle mint (#ECFDF5) and warm cream (#FFFBEB) edge glow leaving a bright uncluttered center, deep charcoal ink (#1E293B), calm creative studio feel.',
+    infographicPromptEn:
+      'Minimal creative educational slide with gentle pastel mint (#ECFDF5) to warm cream (#FFFBEB) edge gradient and open bright center, crisp charcoal ink (#1E293B).',
+  },
+  {
+    id: 'edu-charcoal-matte',
+    nameVi: 'Than Chì Lì (Charcoal)',
+    nameEn: 'Charcoal Matte Zinc 900',
+    category: 'tech',
+    categoryLabelVi: 'Tối chống lóa · Thực hành',
+    domainHintVi: 'Demo code, Mô phỏng 3D, Thiết kế Đồ họa, Bài giảng buổi tối',
+    defaultThemeId: 'obsidian-dark',
+    recommendedSubtitlePreset: 'classic',
+    previewBg: '#18181B',
+    previewPrimary: '#F4F4F5',
+    previewAccent: '#38BDF8',
+    previewInk: '#F1F5F9',
+    h5DirectiveEn:
+      'Anti-glare Charcoal Matte dark style: neutral Zinc 900 (#18181B) matte background with elevated Zinc 800 (#27272A) cards and crisp #F1F5F9 text (WCAG >= 15:1), zero blue cast for color-accurate 3D and graphics.',
+    infographicPromptEn:
+      'Anti-glare matte charcoal dark lecture canvas (#18181B) with crisp Slate 100 typography (#F1F5F9) and clean elevated cards (#27272A) for code and 3D demos.',
+  },
 ];
 
 export function getVisualArtStyle(id?: VisualArtStyleId): VisualArtStyleSpec {
@@ -486,15 +562,15 @@ export function getArtStyleSurfaceTokens(artStyleId?: VisualArtStyleId): ArtStyl
     case 'white-on-navy':
       return {
         isDark: true,
-        bgTop: '#0F2A52',
-        bgMid: '#0D2448',
-        bgBottom: '#091A36',
+        bgTop: '#1E3A5F',
+        bgMid: '#132847',
+        bgBottom: '#0F172A',
         inkPrimary: '#F0F9FF',
-        inkSecondary: '#BAE6FD',
-        surface: 'rgba(11,31,64,0.88)',
-        surfaceSoft: 'rgba(14,42,84,0.62)',
-        surfaceElevated: 'rgba(15,44,89,0.94)',
-        border: 'rgba(125,211,252,0.36)',
+        inkSecondary: '#CBD5E1',
+        surface: 'rgba(15,28,52,0.88)',
+        surfaceSoft: 'rgba(24,48,82,0.64)',
+        surfaceElevated: 'rgba(22,44,78,0.94)',
+        border: 'rgba(125,211,252,0.28)',
       };
     case 'edu-data-story':
       return {
@@ -513,15 +589,67 @@ export function getArtStyleSurfaceTokens(artStyleId?: VisualArtStyleId): ArtStyl
     case 'distibyte-terminal':
       return {
         isDark: true,
-        bgTop: '#0B0E17',
-        bgMid: '#090B10',
-        bgBottom: '#07090E',
-        inkPrimary: '#F8FAFC',
+        bgTop: '#162033',
+        bgMid: '#0F172A',
+        bgBottom: '#0B1120',
+        inkPrimary: '#F1F5F9',
         inkSecondary: '#CBD5E1',
-        surface: 'rgba(15,23,42,0.84)',
-        surfaceSoft: 'rgba(30,41,59,0.56)',
-        surfaceElevated: 'rgba(30,41,59,0.92)',
+        surface: 'rgba(30,41,59,0.90)',
+        surfaceSoft: 'rgba(30,41,59,0.65)',
+        surfaceElevated: '#1E293B',
         border: 'rgba(148,163,184,0.24)',
+      };
+    case 'edu-charcoal-matte':
+      return {
+        isDark: true,
+        bgTop: '#1F1F23',
+        bgMid: '#18181B',
+        bgBottom: '#121215',
+        inkPrimary: '#F1F5F9',
+        inkSecondary: '#A1A1AA',
+        surface: 'rgba(39,39,42,0.90)',
+        surfaceSoft: 'rgba(39,39,42,0.64)',
+        surfaceElevated: '#27272A',
+        border: 'rgba(244,244,245,0.16)',
+      };
+    case 'edu-light-grid':
+      return {
+        isDark: false,
+        bgTop: '#F8FAFC',
+        bgMid: '#F8FAFC',
+        bgBottom: '#F1F5F9',
+        inkPrimary: '#1E293B',
+        inkSecondary: '#475569',
+        surface: '#FFFFFF',
+        surfaceSoft: 'rgba(255,255,255,0.86)',
+        surfaceElevated: '#FFFFFF',
+        border: '#CBD5E1',
+      };
+    case 'edu-mesh-sky':
+      return {
+        isDark: false,
+        bgTop: '#E0F2FE',
+        bgMid: '#F8FCFF',
+        bgBottom: '#FFFFFF',
+        inkPrimary: '#1E293B',
+        inkSecondary: '#475569',
+        surface: 'rgba(255,255,255,0.92)',
+        surfaceSoft: 'rgba(255,255,255,0.78)',
+        surfaceElevated: '#FFFFFF',
+        border: '#BAE6FD',
+      };
+    case 'edu-mesh-mint':
+      return {
+        isDark: false,
+        bgTop: '#ECFDF5',
+        bgMid: '#FCFDFB',
+        bgBottom: '#FFFBEB',
+        inkPrimary: '#1E293B',
+        inkSecondary: '#475569',
+        surface: 'rgba(255,255,255,0.92)',
+        surfaceSoft: 'rgba(255,255,255,0.78)',
+        surfaceElevated: '#FFFFFF',
+        border: '#D1FAE5',
       };
     case 'edu-swiss-academic':
     case 'bauhaus-poster':
@@ -592,28 +720,28 @@ export function getArtStyleSurfaceTokens(artStyleId?: VisualArtStyleId): ArtStyl
     case 'editorial-flat-vector':
       return {
         isDark: false,
-        bgTop: '#FCF9F2',
-        bgMid: '#FAF6EE',
-        bgBottom: '#F4EDE0',
-        inkPrimary: '#0F172A',
+        bgTop: '#FAF8F5',
+        bgMid: '#F7F5F0',
+        bgBottom: '#F3F1EC',
+        inkPrimary: '#1E293B',
         inkSecondary: '#475569',
         surface: '#FFFFFF',
-        surfaceSoft: 'rgba(255,255,255,0.76)',
+        surfaceSoft: 'rgba(255,255,255,0.84)',
         surfaceElevated: '#FFFDF9',
-        border: '#E2DDD2',
+        border: '#E5E0D5',
       };
     case 'classic-clean':
       return {
         isDark: false,
-        bgTop: '#F6FCF9',
-        bgMid: '#F3FAF7',
-        bgBottom: '#ECF7F3',
-        inkPrimary: '#0F172A',
-        inkSecondary: '#334155',
+        bgTop: '#F8F9FA',
+        bgMid: '#F8F9FA',
+        bgBottom: '#F1F5F9',
+        inkPrimary: '#1E293B',
+        inkSecondary: '#475569',
         surface: '#FFFFFF',
-        surfaceSoft: 'rgba(255,255,255,0.82)',
+        surfaceSoft: 'rgba(255,255,255,0.88)',
         surfaceElevated: '#FFFFFF',
-        border: '#B8ECE1',
+        border: '#E2E8F0',
       };
     default:
       return undefined;
@@ -626,6 +754,12 @@ export function buildVisualArtStyleSkinCss(artStyleId?: VisualArtStyleId): strin
   const rootVarBlock = tk
     ? `
   :root, html, body {
+    --bg: ${tk.bgMid};
+    --surface: ${tk.surface};
+    --surface-muted: ${tk.surfaceSoft};
+    --ink: ${tk.inkPrimary};
+    --muted: ${tk.inkSecondary};
+    --border: ${tk.border};
     --st-bg: ${tk.bgMid};
     --st-bg-top: ${tk.bgTop};
     --st-bg-bottom: ${tk.bgBottom};
@@ -674,30 +808,22 @@ export function buildVisualArtStyleSkinCss(artStyleId?: VisualArtStyleId): strin
     case 'white-on-navy':
       return `${rootVarBlock}
   ${htmlBodySel} {
-    background-color: #0D2448 !important;
+    background-color: #1E3A5F !important;
     background-image:
-      linear-gradient(rgba(125,211,252,0.14) 1px, transparent 1px),
-      linear-gradient(90deg, rgba(125,211,252,0.14) 1px, transparent 1px),
-      linear-gradient(rgba(125,211,252,0.055) 1px, transparent 1px),
-      linear-gradient(90deg, rgba(125,211,252,0.055) 1px, transparent 1px) !important;
-    background-size: 96px 96px, 96px 96px, 24px 24px, 24px 24px !important;
+      linear-gradient(rgba(255, 255, 255, 0.085) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(255, 255, 255, 0.085) 1px, transparent 1px),
+      radial-gradient(ellipse 90% 85% at 50% 42%, #1E3A5F 0%, #132847 58%, #0F172A 100%) !important;
+    background-size: 32px 32px, 32px 32px, 100% 100% !important;
     color: #F0F9FF !important;
   }
   .h5-card, .h5-panel, .card, .info-card, .step-card, .proc-card {
-    background: rgba(11, 31, 64, 0.86) !important;
-    border: 1.5px solid rgba(125, 211, 252, 0.42) !important;
-    border-radius: 6px !important;
-    box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.14) inset !important;
-    color: #F0F9FF !important;
-  }
-  .h5-svg-box, .viz-box, .chart-box {
-    background: rgba(9, 24, 51, 0.9) !important;
-    border: 1.5px solid rgba(125, 211, 252, 0.48) !important;
-    border-radius: 6px !important;
+    background: rgba(15, 28, 52, 0.88);
+    border: 1px solid rgba(125, 211, 252, 0.28);
+    border-radius: 10px;
+    color: #F0F9FF;
   }
   h1, .h5-title, .scene-title {
-    color: #F0F9FF !important;
-    letter-spacing: 0.02em !important;
+    color: #F0F9FF;
   }`;
 
     case 'edu-data-story':
@@ -734,29 +860,105 @@ export function buildVisualArtStyleSkinCss(artStyleId?: VisualArtStyleId): strin
     case 'distibyte-terminal':
       return `${rootVarBlock}
   ${htmlBodySel} {
-    background-color: #090B10 !important;
+    background-color: #0F172A !important;
     background-image:
-      radial-gradient(ellipse 75% 55% at 50% 0%, rgba(56,189,248,0.14) 0%, rgba(167,139,250,0.07) 40%, rgba(9,11,16,0) 76%),
-      linear-gradient(180deg, #0B0E17 0%, #07090E 100%) !important;
-    background-size: 100% 100%, 100% 100% !important;
-    color: #F8FAFC !important;
+      radial-gradient(ellipse 90% 82% at 50% 42%, #162033 0%, #0F172A 62%, #0B1120 100%) !important;
+    background-size: 100% 100% !important;
+    color: #F1F5F9 !important;
   }
   .h5-card, .h5-panel, .card, .info-card, .step-card, .proc-card {
-    background: rgba(15, 23, 42, 0.78) !important;
-    border: 1px solid rgba(148, 163, 184, 0.24) !important;
-    border-radius: 14px !important;
-    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.08) !important;
-    backdrop-filter: blur(12px) !important;
-    color: #F8FAFC !important;
-  }
-  .h5-svg-box, .viz-box, .chart-box {
-    background: rgba(15, 23, 42, 0.78) !important;
-    border: 1px solid rgba(56, 189, 248, 0.25) !important;
-    border-radius: 14px !important;
+    background: rgba(30, 41, 59, 0.90);
+    border: 1px solid rgba(148, 163, 184, 0.24);
+    border-radius: 12px;
+    color: #F1F5F9;
   }
   h1, .h5-title, .scene-title {
-    color: #F8FAFC !important;
-    letter-spacing: -0.02em !important;
+    color: #F8FAFC;
+  }`;
+
+    case 'edu-charcoal-matte':
+      return `${rootVarBlock}
+  ${htmlBodySel} {
+    background-color: #18181B !important;
+    background-image:
+      radial-gradient(ellipse 88% 80% at 50% 44%, #1F1F23 0%, #18181B 60%, #121215 100%) !important;
+    background-size: 100% 100% !important;
+    color: #F1F5F9 !important;
+  }
+  .h5-card, .h5-panel, .card, .info-card, .step-card, .proc-card {
+    background: rgba(39, 39, 42, 0.90);
+    border: 1px solid rgba(244, 244, 245, 0.16);
+    border-radius: 12px;
+    color: #F1F5F9;
+  }
+  h1, .h5-title, .scene-title {
+    color: #F4F4F5;
+  }`;
+
+    case 'edu-light-grid':
+      return `${rootVarBlock}
+  ${htmlBodySel} {
+    background-color: #F8FAFC !important;
+    background-image:
+      linear-gradient(rgba(203, 213, 225, 0.45) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(203, 213, 225, 0.45) 1px, transparent 1px),
+      radial-gradient(rgba(148, 163, 184, 0.35) 1px, transparent 1px) !important;
+    background-size: 28px 28px, 28px 28px, 28px 28px !important;
+    color: #1E293B !important;
+  }
+  .h5-card, .h5-panel, .card, .info-card, .step-card, .proc-card {
+    background: rgba(255, 255, 255, 0.94);
+    border: 1px solid #CBD5E1;
+    border-radius: 10px;
+    box-shadow: 0 3px 12px rgba(15,23,42,0.04);
+    color: #1E293B;
+  }
+  h1, .h5-title, .scene-title {
+    color: #1E293B;
+  }`;
+
+    case 'edu-mesh-sky':
+      return `${rootVarBlock}
+  ${htmlBodySel} {
+    background-color: #FFFFFF !important;
+    background-image:
+      radial-gradient(ellipse 68% 58% at 8% 8%, rgba(224, 242, 254, 0.95) 0%, rgba(224, 242, 254, 0) 68%),
+      radial-gradient(ellipse 62% 54% at 92% 92%, rgba(224, 242, 254, 0.78) 0%, rgba(255, 255, 255, 0) 68%),
+      linear-gradient(135deg, #F0F9FF 0%, #FFFFFF 48%, #F8FAFC 100%) !important;
+    background-size: 100% 100%, 100% 100%, 100% 100% !important;
+    color: #1E293B !important;
+  }
+  .h5-card, .h5-panel, .card, .info-card, .step-card, .proc-card {
+    background: rgba(255, 255, 255, 0.92);
+    border: 1px solid #BAE6FD;
+    border-radius: 12px;
+    box-shadow: 0 4px 16px rgba(14,165,233,0.06);
+    color: #1E293B;
+  }
+  h1, .h5-title, .scene-title {
+    color: #1E293B;
+  }`;
+
+    case 'edu-mesh-mint':
+      return `${rootVarBlock}
+  ${htmlBodySel} {
+    background-color: #FFFDF9 !important;
+    background-image:
+      radial-gradient(ellipse 66% 56% at 10% 10%, rgba(236, 253, 245, 0.96) 0%, rgba(236, 253, 245, 0) 68%),
+      radial-gradient(ellipse 66% 56% at 90% 90%, rgba(255, 251, 235, 0.96) 0%, rgba(255, 251, 235, 0) 68%),
+      linear-gradient(135deg, #F2FCF7 0%, #FFFFFF 50%, #FFFDF5 100%) !important;
+    background-size: 100% 100%, 100% 100%, 100% 100% !important;
+    color: #1E293B !important;
+  }
+  .h5-card, .h5-panel, .card, .info-card, .step-card, .proc-card {
+    background: rgba(255, 255, 255, 0.92);
+    border: 1px solid #D1FAE5;
+    border-radius: 12px;
+    box-shadow: 0 4px 16px rgba(16,185,129,0.05);
+    color: #1E293B;
+  }
+  h1, .h5-title, .scene-title {
+    color: #1E293B;
   }`;
 
     case 'edu-swiss-academic':
@@ -903,55 +1105,42 @@ export function buildVisualArtStyleSkinCss(artStyleId?: VisualArtStyleId): strin
     case 'editorial-flat-vector':
       return `${rootVarBlock}
   ${htmlBodySel} {
-    background-color: #FAF6EE !important;
+    background-color: #FAF8F5 !important;
     background-image:
-      linear-gradient(rgba(120, 96, 62, 0.052) 1px, transparent 1px),
-      linear-gradient(90deg, rgba(120, 96, 62, 0.052) 1px, transparent 1px),
-      linear-gradient(180deg, #FCF9F2 0%, #F6F0E4 100%) !important;
-    background-size: 36px 36px, 36px 36px, 100% 100% !important;
-    color: #0F172A !important;
+      radial-gradient(rgba(120, 113, 108, 0.04) 1px, transparent 1px),
+      radial-gradient(ellipse 88% 82% at 50% 45%, #FAF8F5 0%, #F7F5F0 58%, #F3F1EC 100%) !important;
+    background-size: 18px 18px, 100% 100% !important;
+    color: #1E293B !important;
   }
   .h5-card, .h5-panel, .card, .info-card, .step-card, .proc-card {
-    background: #FFFFFF !important;
-    border: 1px solid #E2DDD2 !important;
-    border-radius: 12px !important;
-    box-shadow: 0 4px 14px rgba(15,23,42,0.05) !important;
-    color: #0F172A !important;
-  }
-  .h5-svg-box, .viz-box, .chart-box {
-    background: #FFFFFF !important;
-    border: 1px solid #E2DDD2 !important;
-    border-radius: 12px !important;
+    background: #FFFFFF;
+    border: 1px solid #E5E0D5;
+    border-radius: 12px;
+    box-shadow: 0 4px 14px rgba(15,23,42,0.04);
+    color: #1E293B;
   }
   h1, .h5-title, .scene-title {
-    color: #0F172A !important;
+    color: #1E293B;
   }`;
 
     case 'classic-clean':
       return `${rootVarBlock}
   ${htmlBodySel} {
-    background-color: #F3FAF7 !important;
+    background-color: #F8F9FA !important;
     background-image:
-      radial-gradient(rgba(13,148,136,0.08) 1px, transparent 1px),
-      linear-gradient(180deg, #F6FCF9 0%, #ECF7F3 100%) !important;
-    background-size: 24px 24px, 100% 100% !important;
-    color: #0F172A !important;
+      radial-gradient(ellipse 88% 82% at 50% 45%, #F8F9FA 0%, #F4F6F8 65%, #EEF2F6 100%) !important;
+    background-size: 100% 100% !important;
+    color: #1E293B !important;
   }
   .h5-card, .h5-panel, .card, .info-card, .step-card, .proc-card {
-    background: #FFFFFF !important;
-    border: 1px solid #CCFBF1 !important;
-    border-left: 3px solid #0D9488 !important;
-    border-radius: 12px !important;
-    box-shadow: 0 4px 14px rgba(13,148,136,0.06) !important;
-    color: #0F172A !important;
-  }
-  .h5-svg-box, .viz-box, .chart-box {
-    background: #FFFFFF !important;
-    border: 1px solid #CCFBF1 !important;
-    border-radius: 12px !important;
+    background: #FFFFFF;
+    border: 1px solid #E2E8F0;
+    border-radius: 12px;
+    box-shadow: 0 4px 14px rgba(15,23,42,0.04);
+    color: #1E293B;
   }
   h1, .h5-title, .scene-title {
-    color: #0F172A !important;
+    color: #1E293B;
   }`;
 
     default:
@@ -1193,86 +1382,100 @@ export interface CoreVisualBackgroundSpec {
 }
 
 export const CORE_VISUAL_BACKGROUNDS: readonly CoreVisualBackgroundSpec[] = [
+  // ---- Nhóm 1: Nền Sáng (5 chuẩn chống chói, chữ than chì #1E293B, WCAG >= 12:1) ----
+  {
+    artStyleId: 'classic-clean',
+    themeId: 'slate-academic',
+    subtitlePreset: 'light-box',
+    nameVi: 'Trắng Ngà Studio',
+    toneTagVi: 'Nền Sáng',
+    descVi: 'Off-White #F8F9FA chống chói + chữ than chì #1E293B cho mọi môn lý thuyết',
+    previewBg: '#F8F9FA',
+    previewPrimary: '#1E293B',
+    previewAccent: '#2563EB',
+    previewInk: '#1E293B',
+  },
   {
     artStyleId: 'editorial-flat-vector',
     themeId: 'cream-editorial',
-    subtitlePreset: 'light-box',
-    nameVi: 'Giấy Ấm Học Thuật',
+    subtitlePreset: 'reel-beige',
+    nameVi: 'Giấy Kem Ấm',
     toneTagVi: 'Nền Sáng',
-    descVi: 'Nền kem sáng dịu mắt, rõ chữ khi chiếu lớp học (Mặc định)',
-    previewBg: '#F9F6F0',
+    descVi: 'Giấy giáo trình ấm #FAF8F5–#F3F1EC dịu mắt, đọc lâu không mỏi trên máy chiếu',
+    previewBg: '#FAF8F5',
     previewPrimary: '#1E3A8A',
     previewAccent: '#D97706',
-    previewInk: '#0F172A',
+    previewInk: '#1E293B',
   },
   {
-    artStyleId: 'edu-whiteboard',
-    themeId: 'cream-editorial',
-    subtitlePreset: 'handwritten',
-    nameVi: 'Bảng Trắng Vẽ Tay',
-    toneTagVi: 'Nền Sáng',
-    descVi: 'Nền giấy sáng kết hợp nét bút dạ phác thảo từng bước',
-    previewBg: '#F7F7F5',
-    previewPrimary: '#18181B',
-    previewAccent: '#D96B43',
-    previewInk: '#18181B',
-  },
-  {
-    artStyleId: 'edu-swiss-academic',
+    artStyleId: 'edu-light-grid',
     themeId: 'slate-academic',
     subtitlePreset: 'light-box',
-    nameVi: 'Tối Giản Trắng Sạch',
+    nameVi: 'Lưới Kỹ Thuật Sáng',
     toneTagVi: 'Nền Sáng',
-    descVi: 'Nền trắng xám cấu trúc tinh gọn, độ tương phản sắc nét',
-    previewBg: '#F2F2EF',
-    previewPrimary: '#0A0A0A',
-    previewAccent: '#D92D20',
-    previewInk: '#0A0A0A',
+    descVi: 'Ô ly mảnh & chấm bi mờ #E2E8F0 chuẩn Kiến trúc, Xây dựng, Toán & CNTT',
+    previewBg: '#F8FAFC',
+    previewPrimary: '#1E293B',
+    previewAccent: '#0284C7',
+    previewInk: '#1E293B',
   },
   {
-    artStyleId: 'classic-clean',
-    themeId: 'emerald-science',
+    artStyleId: 'edu-mesh-sky',
+    themeId: 'slate-academic',
     subtitlePreset: 'light-box',
-    nameVi: 'Xanh Ngọc Khoa Học',
+    nameVi: 'Chuyển Sắc Xanh Trời',
     toneTagVi: 'Nền Sáng',
-    descVi: 'Nền sáng xanh bạc hà thanh khiết, mát mắt và thoáng rộng',
-    previewBg: '#F3FAF7',
-    previewPrimary: '#0D9488',
+    descVi: 'Pastel xanh dương #E0F2FE → trắng thoáng giữa, hiện đại & tin cậy',
+    previewBg: '#E0F2FE',
+    previewPrimary: '#0369A1',
     previewAccent: '#2563EB',
-    previewInk: '#0F172A',
+    previewInk: '#1E293B',
   },
+  {
+    artStyleId: 'edu-mesh-mint',
+    themeId: 'cream-editorial',
+    subtitlePreset: 'reel-beige',
+    nameVi: 'Chuyển Sắc Ngọc Kem',
+    toneTagVi: 'Nền Sáng',
+    descVi: 'Xanh ngọc #ECFDF5 → kem ấm #FFFBEB nhẹ nhàng cho Thiết kế, Ngoại ngữ & Du lịch',
+    previewBg: '#ECFDF5',
+    previewPrimary: '#047857',
+    previewAccent: '#D97706',
+    previewInk: '#1E293B',
+  },
+  // ---- Nhóm 2: Nền Tối Chống Lóa (3 chuẩn Slate / Charcoal / Blueprint, WCAG >= 11:1) ----
   {
     artStyleId: 'edu-dark-keynote',
-    themeId: 'midnight-tech',
-    subtitlePreset: 'word-box',
-    nameVi: 'Nền Tối Keynote',
+    themeId: 'obsidian-dark',
+    subtitlePreset: 'classic',
+    nameVi: 'Xám Đá Phiến (Slate)',
     toneTagVi: 'Nền Tối',
-    descVi: 'Nền xanh đen hiện đại, làm nổi bật ánh sáng và khối 3D',
-    previewBg: '#090B10',
+    descVi: 'Dark Slate #0F172A chống lóa + thẻ #1E293B nổi bật code, AI và 3D',
+    previewBg: '#0F172A',
     previewPrimary: '#38BDF8',
     previewAccent: '#A78BFA',
-    previewInk: '#F8FAFC',
+    previewInk: '#F1F5F9',
   },
   {
-    artStyleId: 'edu-chalkboard',
-    themeId: 'midnight-tech',
+    artStyleId: 'edu-charcoal-matte',
+    themeId: 'obsidian-dark',
     subtitlePreset: 'classic',
-    nameVi: 'Bảng Phấn Đen',
+    nameVi: 'Than Chì Lì (Charcoal)',
     toneTagVi: 'Nền Tối',
-    descVi: 'Nền bảng phấn tối cổ điển với nét phấn trắng & vàng ấm',
-    previewBg: '#1B342B',
-    previewPrimary: '#F4F3EC',
-    previewAccent: '#F59E0B',
-    previewInk: '#F4F3EC',
+    descVi: 'Zinc Matte #18181B trung tính không ám màu, làm nổi biểu đồ & đồ họa',
+    previewBg: '#18181B',
+    previewPrimary: '#F4F4F5',
+    previewAccent: '#38BDF8',
+    previewInk: '#F1F5F9',
   },
   {
     artStyleId: 'edu-blueprint',
     themeId: 'midnight-tech',
-    subtitlePreset: 'academic-dark',
-    nameVi: 'Bản Vẽ Lưới Kỹ Thuật',
+    subtitlePreset: 'classic',
+    nameVi: 'Bản Vẽ Xanh Blueprint',
     toneTagVi: 'Nền Tối',
-    descVi: 'Nền xanh lam đậm kèm hệ lưới tọa độ chính xác',
-    previewBg: '#0D2448',
+    descVi: 'Xanh bản vẽ #1E3A5F kèm lưới trắng mờ 10% chuẩn Kỹ thuật, Cầu đường & Điện',
+    previewBg: '#1E3A5F',
     previewPrimary: '#38BDF8',
     previewAccent: '#F59E0B',
     previewInk: '#F0F9FF',
@@ -1280,9 +1483,56 @@ export const CORE_VISUAL_BACKGROUNDS: readonly CoreVisualBackgroundSpec[] = [
 ];
 
 /**
+ * Normalizes any legacy themeId / artStyleId stored in PostgreSQL into one of the 4 canonical
+ * Light/Dark lecture themes so older projects render cleanly with zero CSS regressions.
+ */
+export function normalizeLectureTheme(input?: {
+  themeId?: VideoThemeId | string | null;
+  artStyleId?: VisualArtStyleId | string | null;
+}): CoreVisualBackgroundSpec {
+  const byArt = CORE_VISUAL_BACKGROUNDS.find((b) => b.artStyleId === input?.artStyleId);
+  if (byArt) return byArt;
+  const byTheme = CORE_VISUAL_BACKGROUNDS.find((b) => b.themeId === input?.themeId);
+  if (byTheme) return byTheme;
+
+  const art = input?.artStyleId ?? '';
+  const theme = input?.themeId ?? '';
+
+  if (
+    art === 'edu-arch-massing' ||
+    art === 'edu-case-dossier' ||
+    art === 'distibyte-terminal' ||
+    art === 'edu-chalkboard' ||
+    theme === 'obsidian-dark'
+  ) {
+    return CORE_VISUAL_BACKGROUNDS.find((b) => b.artStyleId === 'edu-dark-keynote') ?? CORE_VISUAL_BACKGROUNDS[5];
+  }
+  if (art === 'white-on-navy' || theme === 'midnight-tech') {
+    return CORE_VISUAL_BACKGROUNDS.find((b) => b.artStyleId === 'edu-blueprint') ?? CORE_VISUAL_BACKGROUNDS[7];
+  }
+  if (
+    art === 'edu-whiteboard' ||
+    art === 'classic-whiteboard' ||
+    art === 'edu-data-story' ||
+    art === 'isometric-3d' ||
+    art === 'sketch-notebook' ||
+    art === 'hand-drawn-edu' ||
+    art === 'earthy-organic' ||
+    art === 'ivory-navy-gold' ||
+    art === 'doodle-color-pop' ||
+    art === 'bauhaus-poster' ||
+    theme === 'cream-editorial' ||
+    theme === 'amber-gold'
+  ) {
+    return CORE_VISUAL_BACKGROUNDS[1]; // Giấy Kem Học thuật
+  }
+  return CORE_VISUAL_BACKGROUNDS[0]; // Trắng Studio
+}
+
+/**
  * Smart Zero-Token Default Background Resolver (when user creates a video without manually opening Appearance Settings):
  * - Defaults to calm Light Academic Paper (`editorial-flat-vector` + `cream-editorial`) for 90%+ of subjects (classroom projector friendly!).
- * - Auto-suggests Dark Keynote (`edu-dark-keynote` + `midnight-tech`) ONLY when content is explicitly about source-code programming/terminals or deep space/astronomy.
+ * - Auto-suggests Dark Obsidian (`edu-dark-keynote` + `obsidian-dark`) ONLY when content is explicitly about source-code programming/terminals or deep space/astronomy.
  */
 export function resolveSmartDefaultBackground(textHint?: string): CoreVisualBackgroundSpec {
   const hay = (textHint || '').toLowerCase();
@@ -1291,7 +1541,7 @@ export function resolveSmartDefaultBackground(textHint?: string): CoreVisualBack
       hay,
     );
   if (isCodingOrDeepSpace) {
-    return CORE_VISUAL_BACKGROUNDS.find((b) => b.artStyleId === 'edu-dark-keynote') ?? CORE_VISUAL_BACKGROUNDS[0];
+    return CORE_VISUAL_BACKGROUNDS.find((b) => b.artStyleId === 'edu-dark-keynote') ?? CORE_VISUAL_BACKGROUNDS[2];
   }
-  return CORE_VISUAL_BACKGROUNDS[0];
+  return CORE_VISUAL_BACKGROUNDS.find((b) => b.artStyleId === 'editorial-flat-vector') ?? CORE_VISUAL_BACKGROUNDS[1];
 }

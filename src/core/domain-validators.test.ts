@@ -178,16 +178,43 @@ describe('Deterministic Domain Validators (Design, Interior, Accounting, Constru
   });
 
   it('computes exact Control Systems 2nd-order step response overshoot Mp% and settling time Ts', () => {
-    // Classic underdamped ζ = 0.5, ωn = 2 rad/s -> Mp = exp(-pi*0.5/sqrt(0.75)) = 16.30%, Ts = 4/(0.5*2) = 4.0s
+    // Classic underdamped ζ = 0.5, ωn = 2 rad/s -> Mp = exp(-pi*0.5/sqrt(0.75)) = 16.30%, last ±2% crossing at t ≈ 4.038 s
     const u = computeSecondOrderStepMetrics(2, 0.5);
     expect(u.dampingClass).toBe('underdamped');
     expect(u.overshootPct).toBeCloseTo(16.3, 1);
-    expect(u.settlingTime2PctSec).toBeCloseTo(4.0, 2);
+    expect(u.settlingTime2PctSec).toBeCloseTo(4.038, 3);
     expect(u.peakTimeSec).not.toBeNull();
 
     // Critically damped ζ = 1.0 -> Mp = 0%
     const c = computeSecondOrderStepMetrics(4, 1.0);
     expect(c.dampingClass).toBe('critically-damped');
     expect(c.overshootPct).toBe(0);
+    expect(c.settlingTime2PctSec).toBeCloseTo(5.83392 / 4, 5);
+    const overdamped = computeSecondOrderStepMetrics(1, 2);
+    expect(overdamped.dampingClass).toBe('overdamped');
+    expect(overdamped.settlingTime2PctSec).toBeCloseTo(14.8779, 3);
+    expect(computeSecondOrderStepMetrics(1, 0).settlingTime2PctSec).toBe(Infinity);
+    expect(() => computeSecondOrderStepMetrics(0, 1)).toThrow(RangeError);
+  });
+});
+
+it('returns a real critical path under ties, zero milestones and a permutation of tasks',()=>{
+ const rows=[{id:'Z',dur:0,deps:['L','R']},{id:'R',dur:1,deps:['A']},{id:'A',dur:.5},{id:'L',dur:1,deps:['A']}];
+ for(const tasks of [rows,[...rows].reverse()]){
+  const result=solveCpmSchedule(tasks);
+  expect(result.validDag).toBe(true);expect(result.totalDuration).toBe(1.5);
+  expect(result.criticalPath).toEqual(['A','L','Z']);
+  expect(result.tasks.filter(t=>t.critical)).toHaveLength(4);
+ }
+ for(const tasks of [[{id:'x',dur:2,deps:['?']}],[{id:'x',dur:1},{id:'x',dur:2}],[{id:'A',dur:-1}]])
+  expect(solveCpmSchedule(tasks).validDag).toBe(false);
+});
+
+describe('Chiết tính theo tổng chi phí của đoàn', () => {
+  it('subtracts actual group cost and rounds the quoted per-pax selling price once', () => {
+    const items = [{name:'Xe',mode:'fixed' as const,cost:100},{name:'Vé',mode:'per-pax' as const,cost:20}];
+    expect(computeTourCosting(3,0,25,items)).toEqual({netPerPax:160/3,grossPerPax:67,totalProfit:41,breakEvenPax:3});
+    expect(computeTourCosting(4,0,0,[{...items[0],cost:1},items[1]])).toEqual({netPerPax:20.25,grossPerPax:20,totalProfit:-1,breakEvenPax:null});
+    expect(() => computeTourCosting(0,0,25,items)).toThrow();
   });
 });

@@ -1,3 +1,4 @@
+import { inspectLectureReadiness } from '@/server/lecture-preflight';
 import { NextRequest } from 'next/server';
 import { isServerlessRuntime } from '@/server/cloud-storage';
 import { getProjectById } from '@/server/project-repository';
@@ -46,6 +47,9 @@ export async function POST(
     });
   }
 
+  const issues = await inspectLectureReadiness(project);
+  if (issues.length) return apiError('VALIDATION_ERROR', issues.map(i => i.message).join('\n'), 422, {req, allowedOrigins:auth.apiKey.allowedOrigins, rateLimit:auth.rateLimit, requestId:auth.requestId});
+
   const body = (await req.json().catch(() => ({}))) as {
     fps?: 24 | 30;
     webhookUrl?: string;
@@ -56,6 +60,7 @@ export async function POST(
     apiKeyId: auth.apiKey.id,
     baseUrl,
     projectId: project.id,
+    revision: project.revision ?? 0,
     fps: body.fps === 30 ? 30 : 24,
     webhookUrl: body.webhookUrl,
     webhookSecret: body.webhookSecret,

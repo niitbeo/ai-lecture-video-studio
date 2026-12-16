@@ -7,13 +7,17 @@ export interface H5TemplateSpec {
   buildHtml: (params?: { title?: string; subtitle?: string }) => string;
 }
 
+function escapeH5Text(value: string): string {
+  return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+
 function wrapH5Document(title: string, css: string, body: string, script: string): string {
   return `<!DOCTYPE html>
 <html lang="vi">
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>${title.replace(/</g, '&lt;')}</title>
+<title>${escapeH5Text(title)}</title>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
   html, body {
@@ -65,6 +69,7 @@ function wrapH5Document(title: string, css: string, body: string, script: string
     line-height: 1.2;
     color: #1C1917;
   }
+  .illustration-note { font-size: clamp(10px, 1.8vmin, 15px); text-align: center; color: #57534E; flex-shrink: 0; }
   .viz-wrap {
     width: 100%;
     max-width: 920px;
@@ -81,9 +86,16 @@ function wrapH5Document(title: string, css: string, body: string, script: string
 <body>
   <div class="stage">
     ${body}
+    <div class="illustration-note">Dữ liệu mẫu phục vụ minh họa; không phải kết quả đo thực tế.</div>
   </div>
 <script>
 ${script}
+// Direct seek, export seeking and message seeking share the same finite domain.
+var seekFrame = window.__seek;
+window.__seek = function(value) {
+  var p = Number(value);
+  return seekFrame(Number.isFinite(p) ? Math.max(0, Math.min(1, p)) : 0);
+};
 window.addEventListener('message', function(e) {
   if (e && e.data && e.data.type === 'seek' && typeof window.__seek === 'function') {
     var p = Number(e.data.progress);
@@ -102,7 +114,7 @@ export const H5_MULTIDOMAIN_TEMPLATES: readonly H5TemplateSpec[] = [
     id: 'h5-civil-pile-group',
     domain: 'Xây dựng & Nền móng',
     nameVi: 'Tương tác Nhóm cọc & Móng ảo (H5 SVG)',
-    descriptionVi: 'Bóng ứng suất đổi màu vàng → đỏ, khung nét đứt Móng ảo và lớp đất yếu võng xuống động.',
+    descriptionVi: 'Bóng ứng suất đổi màu vàng → đỏ, khung nét đứt khoanh nhóm cọc và lớp đất yếu võng xuống động.',
     accentColor: '#B91C1C',
     buildHtml: ({ title = 'Hiệu ứng Nhóm cọc & Móng ảo' } = {}) =>
       wrapH5Document(
@@ -111,7 +123,7 @@ export const H5_MULTIDOMAIN_TEMPLATES: readonly H5TemplateSpec[] = [
         `
         <div class="hdr">
           <span class="pill" style="background:#B91C1C;">Xây dựng & Nền móng</span>
-          <div class="h-title">${title}</div>
+          <div class="h-title">${escapeH5Text(title)}</div>
         </div>
         <div class="viz-wrap">
           <svg viewBox="0 0 600 540">
@@ -130,8 +142,8 @@ export const H5_MULTIDOMAIN_TEMPLATES: readonly H5TemplateSpec[] = [
             <rect x="312" y="188" width="38" height="190" fill="#2F3330"/>
             <rect x="382" y="188" width="38" height="190" fill="#2F3330"/>
             <rect id="virtualBox" x="136" y="148" width="328" height="274" fill="none" stroke="#B91C1C" stroke-width="3.5" stroke-dasharray="14 9" opacity="0"/>
-            <text id="virtualLbl" x="300" y="138" text-anchor="middle" font-size="22" font-weight="800" fill="#B91C1C" opacity="0">MÓNG ẢO (S &lt; 3D)</text>
-            <text id="deflectLbl" x="300" y="472" text-anchor="middle" font-size="18" font-weight="700" fill="#3F4F3C">Độ lún tầng đất yếu: 0 mm</text>
+            <text id="virtualLbl" x="550" y="52" text-anchor="end" font-size="24" font-weight="800" fill="#B91C1C" opacity="0">Phạm vi nhóm cọc</text>
+            <text id="deflectLbl" x="300" y="502" text-anchor="middle" font-size="23" font-weight="700" fill="#3F4F3C">Biến dạng phóng đại để minh họa</text>
           </svg>
         </div>`,
         `
@@ -147,7 +159,7 @@ export const H5_MULTIDOMAIN_TEMPLATES: readonly H5TemplateSpec[] = [
           vBox.setAttribute('opacity', String(Math.min(1, Math.max(0, (p - 0.2) * 2.5))));
           vBox.setAttribute('stroke-dashoffset', String(-p * 120));
           document.getElementById('virtualLbl').setAttribute('opacity', String(Math.min(1, Math.max(0, (p - 0.25) * 2.5))));
-          document.getElementById('deflectLbl').textContent = 'Độ lún tầng đất yếu: ' + Math.round(ease * 85) + ' mm';
+          document.getElementById('deflectLbl').textContent = 'Biến dạng phóng đại để minh họa';
 
           var html = '';
           var rScale = 0.65 + 0.42 * ease;
@@ -171,7 +183,7 @@ export const H5_MULTIDOMAIN_TEMPLATES: readonly H5TemplateSpec[] = [
     id: 'h5-medical-circulation',
     domain: 'Y khoa & Sinh học',
     nameVi: 'Tuần hoàn Máu & Nhịp Tim Động (H5 SVG)',
-    descriptionVi: 'Mô phỏng tim co bóp theo chu kỳ, dòng máu giàu oxy (đỏ) & nghèo oxy (xanh) chạy dọc hệ mạch.',
+    descriptionVi: 'Sơ đồ minh họa dòng máu: cơ thể → tim phải → phổi → tim trái → cơ thể; không mô tả giải phẫu hay nhịp tim thực.',
     accentColor: '#DC2626',
     buildHtml: ({ title = 'Vòng Tuần Hoàn Máu & Cơ Chế Bơm Tim' } = {}) =>
       wrapH5Document(
@@ -180,7 +192,7 @@ export const H5_MULTIDOMAIN_TEMPLATES: readonly H5TemplateSpec[] = [
         `
         <div class="hdr">
           <span class="pill" style="background:#DC2626;">Y khoa & Sinh học</span>
-          <div class="h-title">${title}</div>
+          <div class="h-title">${escapeH5Text(title)}</div>
         </div>
         <div class="viz-wrap">
           <svg viewBox="0 0 600 540">
@@ -190,44 +202,37 @@ export const H5_MULTIDOMAIN_TEMPLATES: readonly H5TemplateSpec[] = [
             <!-- Body organs (Bottom) -->
             <rect x="165" y="420" width="270" height="74" rx="20" fill="#FEF3C7" stroke="#D97706" stroke-width="3.5"/>
             <text x="300" y="463" text-anchor="middle" font-size="20" font-weight="800" fill="#B45309">CƠ QUAN & MÔ TẾ BÀO</text>
-            <!-- Arterial Path (Oxygenated Red, Left side) -->
-            <path id="artery" d="M265 114 C120 120 95 220 125 320 C145 385 180 420 220 420" fill="none" stroke="#DC2626" stroke-width="10" stroke-linecap="round"/>
-            <!-- Venous Path (Deoxygenated Blue, Right side) -->
-            <path id="vein" d="M380 420 C455 405 495 320 475 220 C460 140 415 115 335 114" fill="none" stroke="#2563EB" stroke-width="10" stroke-linecap="round"/>
-            <!-- Heart Center -->
-            <g id="heartG" transform="translate(300,265)">
-              <circle r="76" fill="rgba(220,38,38,0.12)"/>
-              <path d="M0 54 C-68 10 -78 -48 -36 -56 C-12 -60 0 -36 0 -36 C0 -36 12 -60 36 -56 C78 -48 68 10 0 54 Z" fill="#DC2626" stroke="#7F1D1D" stroke-width="3"/>
-              <text y="6" text-anchor="middle" font-size="20" font-weight="800" fill="#FFFFFF">TIM</text>
+            <!-- Simplified topology: body -> right heart -> lungs -> left heart -> body.
+                 Source: https://www.nhlbi.nih.gov/health/heart/blood-flow -->
+            <path id="bodyToRight" d="M220 420 C130 390 110 350 180 300" fill="none" stroke="#2563EB" stroke-width="9"/>
+            <path id="rightToLungs" d="M180 220 C110 170 140 130 230 114" fill="none" stroke="#2563EB" stroke-width="9"/>
+            <path id="lungsToLeft" d="M370 114 C460 130 490 170 420 220" fill="none" stroke="#DC2626" stroke-width="9"/>
+            <path id="leftToBody" d="M420 300 C490 350 470 390 380 420" fill="none" stroke="#DC2626" stroke-width="9"/>
+            <g id="heartG">
+              <rect x="100" y="220" width="160" height="80" rx="24" fill="#DBEAFE" stroke="#2563EB" stroke-width="3"/>
+              <text x="180" y="267" text-anchor="middle" font-size="20" font-weight="800" fill="#1E40AF">TIM PHẢI</text>
+              <rect x="340" y="220" width="160" height="80" rx="24" fill="#FEE2E2" stroke="#DC2626" stroke-width="3"/>
+              <text x="420" y="267" text-anchor="middle" font-size="20" font-weight="800" fill="#991B1B">TIM TRÁI</text>
             </g>
-            <!-- Flowing blood cells -->
             <g id="cells"></g>
-            <text x="64" y="268" font-size="15" font-weight="700" fill="#B91C1C">Máu giàu O₂</text>
-            <text x="454" y="268" font-size="15" font-weight="700" fill="#1D4ED8">Máu giàu CO₂</text>
-            <text id="bpmText" x="300" y="524" text-anchor="middle" font-size="17" font-weight="700" fill="#44403C">Nhịp co bóp tâm thu: 72 nhịp/phút</text>
+            <text x="150" y="22" text-anchor="middle" font-size="15" font-weight="700" fill="#1D4ED8">Máu nghèo O₂</text>
+            <text x="450" y="22" text-anchor="middle" font-size="15" font-weight="700" fill="#B91C1C">Máu giàu O₂</text>
+            <text id="bpmText" x="300" y="524" text-anchor="middle" font-size="15" font-weight="700" fill="#44403C">Sơ đồ dòng máu; không mô tả giải phẫu</text>
           </svg>
         </div>`,
         `
-        var artery = document.getElementById('artery');
-        var vein = document.getElementById('vein');
-        var heartG = document.getElementById('heartG');
+        var flowPaths = ['bodyToRight','rightToLungs','lungsToLeft','leftToBody'].map(function(id) { return document.getElementById(id); });
         var cellsG = document.getElementById('cells');
         window.__seek = function(p) {
-          var beat = 1 + 0.11 * Math.pow(Math.max(0, Math.sin(p * Math.PI * 8)), 3);
-          heartG.setAttribute('transform', 'translate(300,265) scale(' + beat.toFixed(3) + ')');
-          var aLen = artery.getTotalLength();
-          var vLen = vein.getTotalLength();
           var out = '';
-          for (var i = 0; i < 6; i++) {
-            var t1 = (p * 1.8 + i / 6) % 1;
-            var pt1 = artery.getPointAtLength(t1 * aLen);
-            out += '<circle cx="' + pt1.x.toFixed(1) + '" cy="' + pt1.y.toFixed(1) + '" r="8" fill="#FEF2F2" stroke="#991B1B" stroke-width="2.5"/>';
-            var t2 = (p * 1.8 + i / 6) % 1;
-            var pt2 = vein.getPointAtLength(t2 * vLen);
-            out += '<circle cx="' + pt2.x.toFixed(1) + '" cy="' + pt2.y.toFixed(1) + '" r="8" fill="#EFF6FF" stroke="#1E3A8A" stroke-width="2.5"/>';
-          }
+          flowPaths.forEach(function(path, index) {
+            var len = path.getTotalLength();
+            for (var i = 0; i < 3; i++) {
+              var pt = path.getPointAtLength(((p * 1.8 + i / 3) % 1) * len);
+              out += '<circle cx="' + pt.x.toFixed(1) + '" cy="' + pt.y.toFixed(1) + '" r="6" fill="#FFFFFF" stroke="' + (index < 2 ? '#2563EB' : '#DC2626') + '" stroke-width="2"/>';
+            }
+          });
           cellsG.innerHTML = out;
-          document.getElementById('bpmText').textContent = (beat > 1.05 ? 'Tâm thu (Bơm máu đi)' : 'Tâm trương (Hút máu về)') + ' • Tiến độ ' + Math.round(p * 100) + '%';
         };`,
       ),
   },
@@ -244,7 +249,7 @@ export const H5_MULTIDOMAIN_TEMPLATES: readonly H5TemplateSpec[] = [
         `
         <div class="hdr">
           <span class="pill" style="background:#0F766E;">Vật lý & Điện tử</span>
-          <div class="h-title">${title}</div>
+          <div class="h-title">${escapeH5Text(title)}</div>
         </div>
         <div class="viz-wrap">
           <canvas id="c" width="760" height="520"></canvas>
@@ -270,7 +275,7 @@ export const H5_MULTIDOMAIN_TEMPLATES: readonly H5TemplateSpec[] = [
             ctx.strokeStyle = color; ctx.lineWidth = lw; ctx.stroke();
             ctx.fillStyle = color; ctx.font = '700 18px sans-serif'; ctx.fillText(label, 48, cy - amp - 12);
           }
-          drawWave(115, 38, 3, 0, '#0284C7', 3.5, 'Sóng 1: y₁ = A·sin(ωt - kx)');
+          drawWave(115, 38, 3, 0, '#0284C7', 3.5, 'Sóng 1: y₁ = A·sin(kx - ωt)');
           drawWave(245, 38, 3, p * Math.PI * 1.2, '#D97706', 3.5, 'Sóng 2: y₂ (Lệch pha Δφ = ' + Math.round(p * 216) + '°)');
           ctx.beginPath();
           for (var x = 40; x <= w - 40; x += 4) {
@@ -299,20 +304,20 @@ export const H5_MULTIDOMAIN_TEMPLATES: readonly H5TemplateSpec[] = [
         `
         <div class="hdr">
           <span class="pill" style="background:#047857;">Kinh tế & Tài chính</span>
-          <div class="h-title">${title}</div>
+          <div class="h-title">${escapeH5Text(title)}</div>
         </div>
         <div class="viz-wrap">
           <svg viewBox="0 0 640 500">
             <line x1="70" y1="420" x2="590" y2="420" stroke="#3F3B36" stroke-width="3"/>
             <line x1="70" y1="60" x2="70" y2="420" stroke="#3F3B36" stroke-width="3"/>
             <g id="bars"></g>
-            <path id="linPath" d="M90 400 L560 285" fill="none" stroke="#64748B" stroke-width="4" stroke-dasharray="10 7"/>
+            <path id="linPath" d="M90 386 L560 304.4" fill="none" stroke="#64748B" stroke-width="4" stroke-dasharray="10 7"/>
             <path id="expPath" d="M90 400 Q310 375 440 245 T560 72" fill="none" stroke="#047857" stroke-width="6" stroke-linecap="round"/>
             <circle id="dot" cx="90" cy="400" r="10" fill="#EA580C" stroke="#FFFFFF" stroke-width="3"/>
-            <rect id="valBox" x="340" y="75" width="225" height="68" rx="12" fill="#FFFDF8" stroke="#047857" stroke-width="2.5"/>
-            <text id="valYear" x="452" y="102" text-anchor="middle" font-size="16" font-weight="700" fill="#57534E">Năm thứ 1</text>
-            <text id="valMoney" x="452" y="130" text-anchor="middle" font-size="22" font-weight="800" fill="#047857">100 triệu VNĐ</text>
-            <text x="560" y="272" text-anchor="end" font-size="15" font-weight="700" fill="#64748B">Lãi đơn (Tuyến tính)</text>
+            <rect id="valBox" x="100" y="75" width="225" height="68" rx="12" fill="#FFFDF8" stroke="#047857" stroke-width="2.5"/>
+            <text id="valYear" x="212" y="102" text-anchor="middle" font-size="16" font-weight="700" fill="#57534E">Năm thứ 1</text>
+            <text id="valMoney" x="212" y="130" text-anchor="middle" font-size="22" font-weight="800" fill="#047857">100 triệu VNĐ</text>
+            <text x="560" y="345" text-anchor="end" font-size="15" font-weight="700" fill="#64748B">Lãi đơn (Tuyến tính)</text>
           </svg>
         </div>`,
         `
@@ -320,25 +325,22 @@ export const H5_MULTIDOMAIN_TEMPLATES: readonly H5TemplateSpec[] = [
         var dot = document.getElementById('dot');
         var barsG = document.getElementById('bars');
         window.__seek = function(p) {
-          var ease = 1 - Math.pow(1 - p, 2.2);
-          var total = expPath.getTotalLength();
-          expPath.setAttribute('stroke-dasharray', String(total));
-          expPath.setAttribute('stroke-dashoffset', String((1 - ease) * total));
-          var pt = expPath.getPointAtLength(ease * total);
-          dot.setAttribute('cx', pt.x.toFixed(1));
-          dot.setAttribute('cy', pt.y.toFixed(1));
-          var yr = Math.max(1, Math.round(1 + ease * 19));
-          var amount = Math.round(100 * Math.pow(1.12, yr));
-          document.getElementById('valYear').textContent = 'Năm thứ ' + yr + ' (12%/năm)';
-          document.getElementById('valMoney').textContent = amount.toLocaleString('vi-VN') + ' triệu VNĐ';
-          var bHtml = '';
-          for (var i = 0; i < 8; i++) {
-            var frac = Math.max(0, Math.min(1, ease * 8 - i));
-            var bh = (28 + Math.pow(i + 1, 2.05) * 4.5) * frac;
-            var bx = 92 + i * 62;
-            bHtml += '<rect x="' + bx + '" y="' + (420 - bh).toFixed(1) + '" width="36" height="' + bh.toFixed(1) + '" rx="5" fill="rgba(4,120,87,0.18)"/>';
+          // The geometry and numeric label use the same compound-interest model.
+          // Example only: principal 100 million, fixed annual rate 12%, no fees.
+          var yr = p * 20;
+          var amount = 100 * Math.pow(1.12, yr);
+          var curve = '';
+          for (var n = 0; n <= 100; n++) {
+            var t = yr * n / 100;
+            curve += (n === 0 ? 'M' : 'L') + (90 + t / 20 * 470).toFixed(2) + ' ' + (420 - 100 * Math.pow(1.12, t) / 1000 * 340).toFixed(2) + ' ';
           }
-          barsG.innerHTML = bHtml;
+          expPath.setAttribute('d', curve);
+          dot.setAttribute('cx', String(90 + p * 470));
+          dot.setAttribute('cy', String(420 - amount / 1000 * 340));
+          document.getElementById('valYear').textContent = 'Năm ' + yr.toFixed(1) + ' (12%/năm)';
+          document.getElementById('valMoney').textContent = amount.toLocaleString('vi-VN', { maximumFractionDigits: 2 }) + ' triệu VNĐ';
+          barsG.innerHTML = '';
+
         };`,
       ),
   },
@@ -355,7 +357,7 @@ export const H5_MULTIDOMAIN_TEMPLATES: readonly H5TemplateSpec[] = [
         `
         <div class="hdr">
           <span class="pill" style="background:#4F46E5;">CNTT & Trí tuệ nhân tạo</span>
-          <div class="h-title">${title}</div>
+          <div class="h-title">${escapeH5Text(title)}</div>
         </div>
         <div class="viz-wrap">
           <svg viewBox="0 0 640 480">
@@ -419,7 +421,7 @@ export const H5_MULTIDOMAIN_TEMPLATES: readonly H5TemplateSpec[] = [
         `
         <div class="hdr">
           <span class="pill" style="background:#9A3412;">Lịch sử & Tổng hợp</span>
-          <div class="h-title">${title}</div>
+          <div class="h-title">${escapeH5Text(title)}</div>
         </div>
         <div class="viz-wrap">
           <svg viewBox="0 0 600 520">
@@ -468,7 +470,7 @@ export const H5_MULTIDOMAIN_TEMPLATES: readonly H5TemplateSpec[] = [
         `
         <div class="hdr">
           <span class="pill" style="background:#0369A1;">Kiến trúc & Quy hoạch</span>
-          <div class="h-title">${title}</div>
+          <div class="h-title">${escapeH5Text(title)}</div>
         </div>
         <div class="viz-wrap">
           <svg viewBox="0 0 600 500">
@@ -486,14 +488,14 @@ export const H5_MULTIDOMAIN_TEMPLATES: readonly H5TemplateSpec[] = [
             <line x1="345" y1="280" x2="510" y2="280" stroke="#1E293B" stroke-width="5"/>
             <!-- Skylight / Atrium gap -->
             <rect x="265" y="116" width="80" height="22" fill="#BAE6FD" stroke="#0284C7" stroke-width="3" rx="4"/>
-            <text x="305" y="102" text-anchor="middle" font-size="16" font-weight="800" fill="#0369A1">GIẾNG TRỜI</text>
+            <text x="340" y="60" text-anchor="start" font-size="16" font-weight="800" fill="#0369A1">GIẾNG TRỜI</text>
             <!-- Louver shading on West facade -->
             <g stroke="#B45309" stroke-width="4" stroke-linecap="round">
               <line x1="76" y1="168" x2="94" y2="178"/>
               <line x1="76" y1="194" x2="94" y2="204"/>
               <line x1="76" y1="220" x2="94" y2="230"/>
             </g>
-            <text x="72" y="152" text-anchor="end" font-size="13" font-weight="700" fill="#B45309">Lam chắn nắng</text>
+            <text x="42" y="108" text-anchor="start" font-size="13" font-weight="700" fill="#B45309">Lam chắn nắng</text>
             <!-- Animated Sun Beam -->
             <polygon id="sunCone" points="270,136 340,136 420,425 210,425" fill="url(#sunG)"/>
             <!-- Animated Airflow Paths -->
@@ -502,8 +504,8 @@ export const H5_MULTIDOMAIN_TEMPLATES: readonly H5TemplateSpec[] = [
             <g id="airParticles"></g>
             <!-- Telemetry badges -->
             <rect x="112" y="305" width="136" height="54" rx="10" fill="#FFFBEB" stroke="#D97706" stroke-width="2"/>
-            <text x="180" y="328" text-anchor="middle" font-size="13" font-weight="700" fill="#92400E">GIẢM NHIỆT</text>
-            <text id="tempDrop" x="180" y="350" text-anchor="middle" font-size="19" font-weight="800" fill="#B45309">-3.5°C</text>
+            <text x="180" y="328" text-anchor="middle" font-size="13" font-weight="700" fill="#92400E">MINH HỌA</text>
+            <text id="tempDrop" x="180" y="350" text-anchor="middle" font-size="19" font-weight="800" fill="#B45309">Đối lưu khí</text>
           </svg>
         </div>`,
         `
@@ -516,7 +518,7 @@ export const H5_MULTIDOMAIN_TEMPLATES: readonly H5TemplateSpec[] = [
           p1.style.strokeDashoffset = String(-p * 260);
           p2.style.strokeDashoffset = String(-p * 240);
           sun.setAttribute('opacity', (0.25 + 0.65 * Math.sin(p * Math.PI * 0.8 + 0.2)).toFixed(2));
-          tempDrop.textContent = '-' + (1.2 + p * 3.3).toFixed(1) + '°C';
+          tempDrop.textContent = 'Đối lưu khí';
           var html = '';
           for (var i = 0; i < 6; i++) {
             var t = (p * 1.4 + i / 6) % 1;
@@ -542,7 +544,7 @@ export const H5_MULTIDOMAIN_TEMPLATES: readonly H5TemplateSpec[] = [
         `
         <div class="hdr">
           <span class="pill" style="background:#B45309;">Thiết kế Nội thất</span>
-          <div class="h-title">${title}</div>
+          <div class="h-title">${escapeH5Text(title)}</div>
         </div>
         <div class="viz-wrap">
           <svg viewBox="0 0 600 500">
@@ -561,19 +563,22 @@ export const H5_MULTIDOMAIN_TEMPLATES: readonly H5TemplateSpec[] = [
 
             <!-- Before / After Lighting Comparison Box -->
             <text x="48" y="308" font-size="15" font-weight="800" fill="#1C1917">SO SÁNH TRƯỚC – SAU XỬ LÝ ÁNH SÁNG</text>
+            <text x="48" y="490" font-size="13" font-weight="700" fill="#334155">TRƯỚC: Ánh sáng phẳng lạnh</text>
+            <text x="552" y="490" text-anchor="end" font-size="13" font-weight="700" fill="#92400E">SAU: Ánh sáng ấm 3000K</text>
             <g clip-path="url(#roomClip)">
-              <defs><clipPath id="roomClip"><rect x="48" y="322" width="504" height="145" rx="16"/></clipPath></defs>
+              <defs><clipPath id="roomClip"><rect x="48" y="322" width="504" height="145" rx="16"/></clipPath><clipPath id="beforeClip" clipPathUnits="userSpaceOnUse"><rect id="beforeMask" x="48" y="322" width="252" height="145"/></clipPath><clipPath id="afterClip" clipPathUnits="userSpaceOnUse"><rect id="afterMask" x="300" y="322" width="252" height="145"/></clipPath></defs>
               <!-- Before (Flat Cold Room) -->
+              <g clip-path="url(#beforeClip)">
               <rect x="48" y="322" width="504" height="145" fill="#CBD5E1"/>
               <rect x="110" y="388" width="160" height="54" rx="8" fill="#94A3B8"/>
-              <text x="110" y="356" font-size="15" font-weight="800" fill="#334155">TRƯỚC: Ánh sáng phẳng lạnh</text>
+              </g>
               <!-- After (Warm Layered Lighting Room) -->
-              <g id="afterClipGroup">
+              <g id="afterClipGroup" clip-path="url(#afterClip)">
                 <rect x="48" y="322" width="504" height="145" fill="#FEF3C7"/>
                 <circle cx="430" cy="360" r="78" fill="#F59E0B" opacity="0.28"/>
                 <rect x="330" y="384" width="175" height="58" rx="10" fill="#78350F"/>
                 <rect x="348" y="366" width="138" height="22" rx="6" fill="#D97706"/>
-                <text x="310" y="356" font-size="15" font-weight="800" fill="#92400E">SAU: Ánh sáng ấm 3000K</text>
+
               </g>
               <line id="sliderLine" x1="300" y1="322" x2="300" y2="467" stroke="#FFFFFF" stroke-width="5"/>
               <circle id="sliderKnob" cx="300" cy="395" r="16" fill="#B45309" stroke="#FFFFFF" stroke-width="3"/>
@@ -611,7 +616,9 @@ export const H5_MULTIDOMAIN_TEMPLATES: readonly H5TemplateSpec[] = [
           }
           swatches.innerHTML = sHtml;
           var splitX = 110 + p * 380;
-          afterG.setAttribute('clip-path', 'inset(0px 0px 0px ' + (splitX - 48).toFixed(1) + 'px)');
+          document.getElementById('beforeMask').setAttribute('width', String(splitX - 48));
+          document.getElementById('afterMask').setAttribute('x', String(splitX));
+          document.getElementById('afterMask').setAttribute('width', String(552 - splitX));
           sliderLine.setAttribute('x1', splitX.toFixed(1));
           sliderLine.setAttribute('x2', splitX.toFixed(1));
           sliderKnob.setAttribute('cx', splitX.toFixed(1));
@@ -631,7 +638,7 @@ export const H5_MULTIDOMAIN_TEMPLATES: readonly H5TemplateSpec[] = [
         `
         <div class="hdr">
           <span class="pill" style="background:#047857;">Du lịch & Lữ hành</span>
-          <div class="h-title">${title}</div>
+          <div class="h-title">${escapeH5Text(title)}</div>
         </div>
         <div class="viz-wrap">
           <svg viewBox="0 0 600 500">
@@ -647,7 +654,7 @@ export const H5_MULTIDOMAIN_TEMPLATES: readonly H5TemplateSpec[] = [
             <!-- Distance HUD -->
             <rect x="54" y="388" width="248" height="58" rx="14" fill="#FFFFFF" stroke="#047857" stroke-width="2.5"/>
             <text x="72" y="412" font-size="13" font-weight="700" fill="#065F46">HÀNH TRÌNH ĐI BỘ</text>
-            <text id="distHud" x="72" y="435" font-size="19" font-weight="800" fill="#047857">0.0 km • 0 phút</text>
+            <text id="distHud" x="72" y="435" font-size="19" font-weight="800" fill="#047857">Sơ đồ tuyến minh họa</text>
           </svg>
         </div>`,
         `
@@ -668,14 +675,14 @@ export const H5_MULTIDOMAIN_TEMPLATES: readonly H5TemplateSpec[] = [
             traveler.setAttribute('cx', pt.x.toFixed(1));
             traveler.setAttribute('cy', pt.y.toFixed(1));
           }
-          distHud.textContent = (p * 2.4).toFixed(1) + ' km • ' + Math.round(p * 120) + ' phút';
+          distHud.textContent = 'Sơ đồ tuyến minh họa';
           var html = '';
           for (var i = 0; i < stops.length; i++) {
             var s = stops[i];
             var lit = p >= i * 0.42;
             html += '<circle cx="' + s.x + '" cy="' + s.y + '" r="' + (lit ? 14 : 9) + '" fill="' + (lit ? '#047857' : '#94A3B8') + '" stroke="#FFFFFF" stroke-width="3"/>';
             var bx = Math.max(46, Math.min(378, s.x - 86));
-            var by = s.y - 74;
+            var by = i === 2 ? 310 : s.y - 74;
             html += '<g opacity="' + (lit ? '1' : '0.4') + '">';
             html += '<rect x="' + bx + '" y="' + by + '" width="176" height="50" rx="10" fill="#FFFFFF" stroke="' + (lit ? '#047857' : '#CBD5E1') + '" stroke-width="2"/>';
             html += '<text x="' + (bx + 12) + '" y="' + (by + 21) + '" font-size="14" font-weight="800" fill="#064E3B">' + s.name + '</text>';
@@ -699,7 +706,7 @@ export const H5_MULTIDOMAIN_TEMPLATES: readonly H5TemplateSpec[] = [
         `
         <div class="hdr">
           <span class="pill" style="background:#1D4ED8;">Tin học Đại cương</span>
-          <div class="h-title">${title}</div>
+          <div class="h-title">${escapeH5Text(title)}</div>
         </div>
         <div class="viz-wrap">
           <svg viewBox="0 0 600 500">

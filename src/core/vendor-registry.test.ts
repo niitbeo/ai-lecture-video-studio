@@ -13,6 +13,12 @@ import { auditH5SceneQuality } from '@/server/h5-generator';
 const VENDOR_DIR = path.join(process.cwd(), 'public', 'vendor');
 
 describe('VENDOR_REGISTRY Single Source of Truth (Zero LMS HTML 404 Guarantee)', () => {
+  it('keeps stroke data beyond the 36th distinct character, in attributes and Unicode escapes', () => {
+    const chars = Array.from({length: 40}, (_, i) => String.fromCodePoint(0x4e00 + i)).join('');
+    const lesson = '<div data-word="' + chars + '&#x6797;"></div><script>HanziViz . mount("#sim", "\\u597d\\u{20000}")</script>';
+    expect([...collectLmsVendorBundle([lesson]).hanziCharsUsed]).toEqual([...chars, '林', '好', '𠀀']);
+  });
+
   it('ensures every registered JS and CSS vendor file physically exists in public/vendor/', () => {
     for (const spec of VENDOR_REGISTRY) {
       for (const jsFile of spec.jsFiles) {
@@ -24,6 +30,14 @@ describe('VENDOR_REGISTRY Single Source of Truth (Zero LMS HTML 404 Guarantee)',
         expect(fs.existsSync(full), `Missing vendor CSS: ${cssFile}`).toBe(true);
       }
     }
+  });
+
+  it('bundles both icon libraries for architecture diagrams, including indirect calls with whitespace', () => {
+    for (const source of ['FlowLayout.archDiagram(host, opts)', 'FlowLayout . archDiagram(host, opts)']) {
+      const bundle = collectLmsVendorBundle([source]);
+      expect(bundle.jsFiles).toEqual(expect.arrayContaining(['flow-layout.js', 'domain-icons.js', 'tech-icons.js']));
+    }
+    expect(collectLmsVendorBundle(['FlowLayout.connect(host, opts)']).jsFiles).not.toContain('domain-icons.js');
   });
 
   it('auto-injects every registered plugin in applyThemeToH5Html AND bundles it inline in buildStandaloneLmsHtml', async () => {
@@ -144,5 +158,11 @@ describe('VENDOR_REGISTRY Single Source of Truth (Zero LMS HTML 404 Guarantee)',
     expect(files).toContain('three.min.js');
     expect(files).toContain('interior-viz.js');
     expect(files.indexOf('three.min.js')).toBeLessThan(files.indexOf('interior-viz.js'));
+  });
+
+  it('auto-pulls lang-viz.js whenever LangViz.* is used', () => {
+    const specs = resolveRequiredVendorSpecs('LangViz.sentenceSurgery("#sim", { before: "The student with extra credit will win." })');
+    const files = specs.flatMap((s) => s.jsFiles);
+    expect(files).toContain('lang-viz.js');
   });
 });

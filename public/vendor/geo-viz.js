@@ -2,6 +2,8 @@
 (function (global) {
   'use strict';
 
+  var geoScriptUrl=document.currentScript && document.currentScript.src;
+  var parcelScript;
   var SVG_NS = 'http://www.w3.org/2000/svg';
 
   function makeEl(tag, attrs) {
@@ -71,59 +73,15 @@
     }
   };
 
-  var HUB_ALIASES = {
-    tphcm: 'hcmc',
-    tphochiminh: 'hcmc',
-    hochiminh: 'hcmc',
-    thanhphohochiminh: 'hcmc',
-    saigon: 'hcmc',
-    sgn: 'hcmc',
-    han: 'hanoi',
-    noibai: 'hanoi',
-    tansonnhat: 'hcmc',
-    dad: 'danang',
-    vinhhalong: 'halong',
-    quangninh: 'halong',
-    tranganninhbinh: 'ninhbinh',
-    trangan: 'ninhbinh',
-    tamcoc: 'ninhbinh',
-    phongnhakebang: 'phongnha',
-    quangbinh: 'phongnha',
-    codohue: 'hue',
-    thuathienhue: 'hue',
-    phocohoian: 'hoian',
-    quangnam: 'hoian',
-    daophuquoc: 'phuquoc',
-    kiengiang: 'phuquoc',
-    dbscl: 'cantho',
-    dongbangsongcuulong: 'cantho',
-    mekong: 'cantho',
-    laocai: 'sapa',
-    fansipan: 'sapa',
-    dienbienphu: 'dienbien',
-    backinh: 'beijing',
-    thuonghai: 'shanghai',
-    hanquoc: 'seoul',
-    incheon: 'seoul',
-    nhatban: 'tokyo',
-    narita: 'tokyo',
-    haneda: 'tokyo',
-    osaka: 'tokyo',
-    phap: 'paris',
-    anh: 'london',
-    duc: 'frankfurt',
-    uc: 'sydney',
-    my: 'newyork',
-    hoaKy: 'newyork',
-    thailan: 'bangkok',
-    dailoan: 'taipei',
-  };
+  // Coordinates for Osaka city from GeoNames 1853909, CC BY 4.0.
+  // https://www.geonames.org/1853909/osaka.html
+  MAPS.world.hubs.osaka = Object.assign({label:'Osaka'}, projectLatLon('world',34.69379,135.50107));
 
-  var WORLD_ONLY_KEYS = {
-    tokyo: 1, seoul: 1, beijing: 1, shanghai: 1, hongkong: 1, taipei: 1,
-    singapore: 1, kualalumpur: 1, bangkok: 1, manila: 1, dubai: 1,
-    frankfurt: 1, paris: 1, london: 1, rome: 1,
-    newyork: 1, sanfrancisco: 1, losangeles: 1, sydney: 1, melbourne: 1,
+  var HUB_ALIASES = {
+    tphcm:'hcmc', tphochiminh:'hcmc', hochiminh:'hcmc', thanhphohochiminh:'hcmc', saigon:'hcmc',
+    codohue:'hue', thanhphohue:'hue', phocohoian:'hoian', daophuquoc:'phuquoc',
+    dienbienphu:'dienbien', backinh:'beijing', thuonghai:'shanghai', hongkong:'hongkong',
+    luandon:'london', thanhphohanoi:'hanoi', thanhphodanang:'danang',
   };
 
   function normHubKey(raw) {
@@ -133,111 +91,97 @@
       .replace(/[đĐ]/g, 'd')
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, '');
-    return HUB_ALIASES[k] || k;
+    return Object.hasOwn(HUB_ALIASES,k) ? HUB_ALIASES[k] : k;
   }
 
   function lookupHubByText(mapSpec, rawText) {
     var k = normHubKey(rawText);
-    if (!k) return null;
-    if (mapSpec.hubs[k]) return { hub: mapSpec.hubs[k], key: k };
-    var aliasKeys = Object.keys(HUB_ALIASES);
-    for (var ai = 0; ai < aliasKeys.length; ai++) {
-      var ak = aliasKeys[ai];
-      if (ak.length >= 4 && k.indexOf(ak) !== -1) {
-        var mapped = HUB_ALIASES[ak];
-        if (mapSpec.hubs[mapped]) return { hub: mapSpec.hubs[mapped], key: mapped };
-      }
-    }
-    var keys = Object.keys(mapSpec.hubs);
-    for (var i = 0; i < keys.length; i++) {
-      if (keys[i].length >= 3 && k.indexOf(keys[i]) !== -1) {
-        return { hub: mapSpec.hubs[keys[i]], key: keys[i] };
-      }
-    }
-    return null;
+    return Object.hasOwn(mapSpec.hubs,k) ? {hub:mapSpec.hubs[k],key:k} : null;
   }
 
   function projectLatLon(region, lat, lon) {
-    if (region === 'world') {
-      return {
-        x: Math.max(12, Math.min(668, 340.0 + lon * 1.845)),
-        y: Math.max(12, Math.min(338, 199.4 - lat * 2.452)),
-      };
-    }
-    return {
-      x: Math.max(14, Math.min(406, 135.5 + (lon - 105.85) * 24.4)),
-      y: Math.max(14, Math.min(446, 90.1 + (21.03 - lat) * 26.2)),
-    };
+    if (region === 'world') return {x:340 + lon * 1.845, y:199.4 - lat * 2.452};
+    return {x:135.5 + (lon - 105.85) * 24.4, y:90.1 + (21.03 - lat) * 26.2};
   }
 
-  function resolveHub(mapSpec, region, stop) {
-    if (typeof stop === 'string') {
-      var mStr = lookupHubByText(mapSpec, stop);
-      return mStr ? { x: mStr.hub.x, y: mStr.hub.y, label: mStr.hub.label, id: mStr.key } : null;
+  function inFrame(map, point) {
+    return Number.isFinite(point.x) && Number.isFinite(point.y) &&
+      point.x >= 0 && point.x <= map.width && point.y >= 0 && point.y <= map.height;
+  }
+
+  function coordinates(stop) {
+    var lat = stop.lat !== undefined ? stop.lat : stop.latitude;
+    var lon = stop.lng !== undefined ? stop.lng : stop.lon !== undefined ? stop.lon : stop.longitude;
+    if (lat === undefined && lon === undefined) return null;
+    if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat)>90 || Math.abs(lon)>180) {
+      throw new RangeError('GeoViz: cần đủ vĩ độ và kinh độ hợp lệ.');
     }
-    if (stop && typeof stop === 'object') {
-      var candidates = [stop.hub, stop.name, stop.label, stop.city, stop.title, stop.id];
-      var matched = null;
-      for (var ci = 0; ci < candidates.length; ci++) {
-        if (candidates[ci]) {
-          matched = lookupHubByText(mapSpec, candidates[ci]);
-          if (matched) break;
+    return {lat:lat,lon:lon};
+  }
+
+  function resolveHub(mapSpec, region, stop, index) {
+    var input = typeof stop === 'string' ? {name:stop} : stop;
+    if (!input || typeof input !== 'object') throw new TypeError('GeoViz: điểm dừng không hợp lệ.');
+    var label = String(input.label || input.name || input.city || input.title || input.hub || input.id || '').trim();
+    var gps = coordinates(input);
+    var point;
+    if (gps) point = projectLatLon(region,gps.lat,gps.lon);
+    else if (input.x !== undefined || input.y !== undefined) {
+      if (!Number.isFinite(input.x) || !Number.isFinite(input.y)) throw new RangeError('GeoViz: cần cả x và y hữu hạn.');
+      var normalized = input.x >= 0 && input.x <= 1 && input.y >= 0 && input.y <= 1;
+      point = normalized ? {x:input.x*mapSpec.width,y:input.y*mapSpec.height} : {x:input.x,y:input.y};
+    } else {
+      var keys = [input.hub,input.name,input.city,input.label,input.title,input.id];
+      for (var key of keys) {
+        var match = lookupHubByText(mapSpec,key);
+        if (match) {
+          point = match.hub;
+          if (typeof stop === 'string') label = point.label;
+          break;
         }
       }
-      var cleanLabel = String(stop.label || stop.name || stop.city || stop.title || (matched && matched.hub.label) || stop.id || '').trim();
-      var stopId = String(stop.id || (matched && matched.key) || normHubKey(cleanLabel) || 'stop');
-
-      // Prefer exact cartographic hub coordinates whenever place name matches our Natural Earth dictionary
-      // unless author passed explicit large SVG pixel coordinates (> 1.5)
-      var hasExplicitSvgPx = typeof stop.x === 'number' && typeof stop.y === 'number' && (stop.x > 1.5 || stop.y > 1.5);
-      if (matched && !hasExplicitSvgPx) {
-        return { x: matched.hub.x, y: matched.hub.y, label: cleanLabel || matched.hub.label, id: stopId };
-      }
-      var latVal = typeof stop.lat === 'number' ? stop.lat : typeof stop.latitude === 'number' ? stop.latitude : NaN;
-      var lonVal = typeof stop.lng === 'number' ? stop.lng : typeof stop.lon === 'number' ? stop.lon : typeof stop.longitude === 'number' ? stop.longitude : NaN;
-      if (Number.isFinite(latVal) && Number.isFinite(lonVal)) {
-        var proj = projectLatLon(region, latVal, lonVal);
-        return { x: proj.x, y: proj.y, label: cleanLabel || stopId, id: stopId };
-      }
-      if (typeof stop.x === 'number' && typeof stop.y === 'number') {
-        var isNorm = stop.x >= 0 && stop.x <= 1.05 && stop.y >= 0 && stop.y <= 1.05;
-        var px = isNorm ? stop.x * mapSpec.width : stop.x;
-        var py = isNorm ? stop.y * mapSpec.height : stop.y;
-        return {
-          x: Math.max(16, Math.min(mapSpec.width - 16, px)),
-          y: Math.max(18, Math.min(mapSpec.height - 18, py)),
-          label: cleanLabel || stopId,
-          id: stopId,
-        };
-      }
-      if (matched) {
-        return { x: matched.hub.x, y: matched.hub.y, label: cleanLabel || matched.hub.label, id: stopId };
-      }
     }
-    return null;
+    if (!point) throw new RangeError('GeoViz: thiếu tọa độ cho điểm ' + (index+1) + ' (' + label + ').');
+    if (!inFrame(mapSpec,point)) throw new RangeError('GeoViz: điểm ' + (index+1) + ' nằm ngoài khung bản đồ ' + region + '.');
+    return {x:point.x,y:point.y,label:label || 'Điểm ' + (index+1)};
+  }
+
+  function legPath(region, a, b) {
+    var dx=b.x-a.x, dy=b.y-a.y;
+    if (region === 'world' && Math.abs(dx) > 180*1.845) {
+      var left=340-180*1.845, right=340+180*1.845;
+      var edge=dx>0 ? left : right, opposite=dx>0 ? right : left;
+      var span=(edge-a.x)+(b.x-opposite);
+      var fraction=span ? (edge-a.x)/span : 0.5;
+      var crossingY=a.y + dy*fraction;
+      return 'M '+a.x+' '+a.y+' L '+edge+' '+crossingY+' M '+opposite+' '+crossingY+' L '+b.x+' '+b.y;
+    }
+    var cx=(a.x+b.x)/2-dy*.16, cy=(a.y+b.y)/2+dx*.12;
+    return 'M '+a.x+' '+a.y+' Q '+cx.toFixed(1)+' '+cy.toFixed(1)+' '+b.x+' '+b.y;
   }
 
   function mount(target, opts) {
     var el = typeof target === 'string' ? document.querySelector(target) : target;
     if (!el) return { setProgress: function () {} };
     opts = opts || {};
-    var rawStopsInput = Array.isArray(opts.stops) && opts.stops.length > 0
-      ? opts.stops
-      : Array.isArray(opts.points) && opts.points.length > 0
-        ? opts.points
-        : Array.isArray(opts.hubs) && opts.hubs.length > 0
-          ? opts.hubs
-          : null;
-
-    var region = opts.region === 'world' ? 'world' : 'vietnam';
-    if (!opts.region && rawStopsInput) {
-      var hasWorldStop = rawStopsInput.some(function (s) {
-        var txt = typeof s === 'string' ? s : (s && (s.hub || s.name || s.label || s.city || s.id));
-        return Boolean(WORLD_ONLY_KEYS[normHubKey(txt)]);
+    var rawStops = opts.stops ?? opts.points ?? opts.hubs ?? [];
+    if (!Array.isArray(rawStops)) throw new TypeError('GeoViz: danh sách điểm phải là mảng.');
+    var region = opts.region;
+    if (region === undefined) {
+      var needsWorld = rawStops.some(function (stop) {
+        var obj = typeof stop === 'string' ? {name:stop} : stop;
+        if (!obj) return false;
+        var gps = coordinates(obj);
+        if (gps) return !inFrame(MAPS.vietnam,projectLatLon('vietnam',gps.lat,gps.lon));
+        return [obj.hub,obj.name,obj.label,obj.city,obj.title,obj.id].some(function (key) {
+          return lookupHubByText(MAPS.world,key) && !lookupHubByText(MAPS.vietnam,key);
+        });
       });
-      if (hasWorldStop) region = 'world';
+      region = needsWorld ? 'world' : 'vietnam';
     }
+    if (region !== 'world' && region !== 'vietnam') throw new RangeError('GeoViz: vùng bản đồ không được hỗ trợ.');
     var mapSpec = MAPS[region];
+    var stops = rawStops.map(function (stop,index) { return resolveHub(mapSpec,region,stop,index); });
     var isDark = detectDark(el, typeof opts.isDark === 'boolean' ? opts.isDark : opts.dark);
 
     var seaBg = isDark ? '#0B182C' : '#EBF4FB';
@@ -374,18 +318,6 @@
     });
     rootG.appendChild(landG);
 
-    var rawStops = rawStopsInput
-      ? rawStopsInput
-      : region === 'world'
-        ? ['hanoi', 'seoul', 'tokyo', 'paris']
-        : ['hanoi', 'hue', 'danang', 'hcmc'];
-    var stops = rawStops.map(function (s) { return resolveHub(mapSpec, region, s); }).filter(Boolean);
-    if (stops.length === 0) {
-      stops = (region === 'world' ? ['hanoi', 'tokyo', 'paris'] : ['hanoi', 'hue', 'danang', 'hcmc'])
-        .map(function (s) { return resolveHub(mapSpec, region, s); })
-        .filter(Boolean);
-    }
-
     // Curved animated route segments
     var segs = [];
     var routeG = makeEl('g');
@@ -394,21 +326,14 @@
     for (var i = 0; i < stops.length - 1; i++) {
       var a = stops[i];
       var b = stops[i + 1];
-      var mx = (a.x + b.x) / 2;
-      var my = (a.y + b.y) / 2;
-      var dx = b.x - a.x;
-      var dy = b.y - a.y;
-      var cx = mx - dy * 0.16;
-      var cy = my + dx * 0.12;
-      var d = 'M ' + a.x + ' ' + a.y + ' Q ' + cx.toFixed(1) + ' ' + cy.toFixed(1) + ' ' + b.x + ' ' + b.y;
+      var d = legPath(region,a,b);
 
       var glow = makeEl('path', { d: d, fill: 'none', stroke: routeColor, 'stroke-width': '6.5', 'stroke-linecap': 'round', opacity: '0.18' });
       var path = makeEl('path', { d: d, fill: 'none', stroke: routeColor, 'stroke-width': '2.6', 'stroke-linecap': 'round', 'stroke-dasharray': '6 4' });
       routeG.appendChild(glow);
       routeG.appendChild(path);
 
-      var len = 100;
-      try { len = Math.max(10, path.getTotalLength()); } catch (e) {}
+      var len = path.getTotalLength();
       segs.push({ glow: glow, path: path, len: len });
     }
 
@@ -492,8 +417,11 @@
     }
 
     var pinNodes = [];
+    // A full-world map is scaled to the phone width. Measure with the final
+    // font size so the collision solver reserves space for readable labels.
+    var labelSize = region === 'world' && window.matchMedia('(orientation: portrait)').matches ? 21 : 10.2;
     stops.forEach(function (st, idx) {
-      var g = makeEl('g', { opacity: '0' });
+      var g = makeEl('g', { opacity: '0', 'data-geo-stop':idx });
       var pulse = makeEl('circle', { cx: String(st.x), cy: String(st.y), r: '9.5', fill: pinColor, opacity: '0.22' });
       var dot = makeEl('circle', { cx: String(st.x), cy: String(st.y), r: '4.6', fill: pinColor, stroke: isDark ? '#0B1324' : '#FFFFFF', 'stroke-width': '2' });
 
@@ -503,7 +431,7 @@
         y: '0',
         fill: ink,
         'text-anchor': 'start',
-        'font-size': '10.2',
+        'font-size': String(labelSize),
         'font-weight': '800',
         'font-family': 'system-ui, -apple-system, sans-serif',
       });
@@ -511,6 +439,32 @@
       g.appendChild(num);
       rootG.appendChild(g);
 
+      var limit = mapSpec.width * 0.45;
+      if (num.getComputedTextLength() > limit) {
+        var lines = [], current = '';
+        textStr.split(/\s+/).forEach(function (word) {
+          var next = current ? current + ' ' + word : word;
+          num.textContent = next;
+          if (current && num.getComputedTextLength() > limit) { lines.push(current); current = word; }
+          else current = next;
+        });
+        lines.push(current);
+        num.replaceChildren();
+        lines.forEach(function (line,i) {
+          var span = makeEl('tspan',{x:0,dy:i?labelSize*1.25:0});
+          span.textContent = line + (i+1<lines.length ? ' ' : '');
+          num.appendChild(span);
+          if (span.getComputedTextLength() > limit) {
+            span.setAttribute('textLength',limit);
+            span.setAttribute('lengthAdjust','spacingAndGlyphs');
+          }
+        });
+      }
+      function positionLabel(x,y) {
+        num.setAttribute('x', x.toFixed(1));
+        num.setAttribute('y', y.toFixed(1));
+        Array.from(num.children).forEach(function (span) { span.setAttribute('x',x.toFixed(1)); });
+      }
       var measuredW = Math.max(44, textStr.length * 6.2);
       var measuredH = 12;
       try {
@@ -601,8 +555,7 @@
         }
       }
 
-      num.setAttribute('x', String(best.lblX.toFixed(1)));
-      num.setAttribute('y', String(best.lblY.toFixed(1)));
+      positionLabel(best.lblX,best.lblY);
       num.setAttribute('text-anchor', best.mode === 'L' ? 'end' : best.mode === 'C' ? 'middle' : 'start');
 
       var pill = makeEl('rect', {
@@ -628,9 +581,11 @@
           var shiftX = 0;
           if (rx < 3) shiftX = 3 - rx;
           else if (rx + rw > mapSpec.width - 3) shiftX = (mapSpec.width - 3) - (rx + rw);
-          if (Math.abs(shiftX) > 0.3) {
-            num.setAttribute('x', (parseFloat(num.getAttribute('x') || '0') + shiftX).toFixed(1));
+          var shiftY = ry < 3 ? 3-ry : Math.min(0,mapSpec.height-3-(ry+rh));
+          if (Math.abs(shiftX)>0.3 || Math.abs(shiftY)>0.3) {
+            positionLabel(best.lblX+shiftX,best.lblY+shiftY);
             rx += shiftX;
+            ry += shiftY;
           }
           pill.setAttribute('x', rx.toFixed(1));
           pill.setAttribute('y', ry.toFixed(1));
@@ -679,7 +634,7 @@
         seg.glow.setAttribute('stroke-dashoffset', String(dashOffset.toFixed(1)));
         seg.path.setAttribute('opacity', local > 0.02 ? '0.92' : '0');
         seg.path.setAttribute('stroke-dashoffset', String((dashOffset + clamped * 26).toFixed(1)));
-        if (local > 0 && (local < 1 || i === segs.length - 1)) {
+        if (local > 0) {
           try { activePt = seg.path.getPointAtLength(seg.len * local); } catch (e) {}
         }
       }
@@ -688,8 +643,8 @@
       moverHalo.setAttribute('cy', String(activePt.y.toFixed(1)));
       moverCore.setAttribute('cx', String(activePt.x.toFixed(1)));
       moverCore.setAttribute('cy', String(activePt.y.toFixed(1)));
-      moverHalo.setAttribute('opacity', clamped > 0.02 ? '0.28' : '0');
-      moverCore.setAttribute('opacity', clamped > 0.02 ? '1' : '0');
+      moverHalo.setAttribute('opacity', segs.length && clamped > 0.02 ? '0.28' : '0');
+      moverCore.setAttribute('opacity', segs.length && clamped > 0.02 ? '1' : '0');
 
       pinNodes.forEach(function (pn, idx) {
         var threshold = idx === 0 ? 0 : (idx / Math.max(1, pinNodes.length - 1)) * 0.68;
@@ -714,153 +669,429 @@
       if (txt !== undefined && txt !== null) e.textContent = String(txt);
       return e;
     }
-    var isDark = false;
-    if (opts && typeof opts.isDark === 'boolean') isDark = opts.isDark;
-    else {
-      try {
-        var m = (getComputedStyle(document.body).backgroundColor || '').match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/i);
-        if (m) isDark = (0.299 * +m[1] + 0.587 * +m[2] + 0.114 * +m[3]) < 130;
-      } catch (_) {}
-    }
+    var isDark = detectDark(host, opts && (opts.isDark ?? opts.dark));
 
-    var title = (opts && opts.title) || 'Bản đồ Phân khu Chức năng & Bán kính TOD (QCVN 01:2021)';
+    var title = (opts && opts.title) || 'Sơ đồ phân khu đô thị';
     // Auto-detect residential / building parcel setback mode vs regional TOD urban zoning!
     var isParcelLotMode = Boolean(
-      (opts && (opts.areaTotal || opts.areaM2 || opts.maxDensityPct || opts.builtPct || opts.lotW || opts.lotL || (opts.labels && (opts.labels.built || opts.labels.open)))) ||
+      (opts && (opts.areaTotal != null || opts.areaM2 != null || opts.builtPct != null || opts.lotW != null || opts.lotL != null || opts.lotWidth != null || opts.widthM != null || opts.lotLength != null || opts.lengthM != null || opts.frontSetbackM != null || opts.rearSetbackM != null || (opts.labels && (opts.labels.built || opts.labels.open)))) ||
       (/lô đất|thửa đất|nhà phố|nhà ống|khoảng lùi|sân trước|sân sau|biệt thự/i.test(title) && !/\btod\b|metro|phân khu đô thị/i.test(title))
     );
     if (isParcelLotMode) {
-      if (global.InteriorViz && typeof global.InteriorViz.lotSetback === 'function') {
-        return global.InteriorViz.lotSetback(target, opts);
+      if (global.InteriorViz) return global.InteriorViz.lotSetback(host,opts);
+      // Studio and LMS embed the parcel renderer up front. A standalone
+      // geo-viz.js loaded by URL can load the same renderer from its sibling.
+      if (!geoScriptUrl) throw new Error('GeoViz.urbanZoning: cần nạp interior-viz.js cho sơ đồ lô đất.');
+      if (!parcelScript) {
+        parcelScript = new Promise(function(resolve,reject){
+          var script=document.createElement('script');
+          script.src=new URL('interior-viz.js',geoScriptUrl).href;
+          script.onload=resolve;script.onerror=reject;
+          document.head.appendChild(script);
+        }).catch(function(error){parcelScript=null;throw error;});
       }
-      // Standalone SVG fallback if InteriorViz is not yet loaded
-      var pBuiltPct = Math.max(20, Math.min(100, Number(opts && (opts.maxDensityPct || opts.builtPct || opts.densityPct)) || 80));
-      var pOpenPct = Math.max(0, Math.round((100 - pBuiltPct) * 10) / 10);
-      var pArea = Number(opts && (opts.areaTotal || opts.areaM2)) || 75;
-      var pBuiltM2 = Math.round(pArea * pBuiltPct) / 100;
-      var pOpenM2 = Math.max(0, Math.round((pArea - pBuiltM2) * 10) / 10);
-      var pBg = isDark ? '#0B1324' : '#FFFFFF';
-      var pBorder = isDark ? 'rgba(148,163,184,0.24)' : '#CBD5E1';
-      var pInk = isDark ? '#F8FAFC' : '#0F172A';
-      var pMuted = isDark ? '#94A3B8' : '#475569';
-      host.innerHTML = '';
-      var pSvg = mk('svg', {
-        viewBox: '0 0 540 310', width: '100%', height: '100%', preserveAspectRatio: 'xMidYMid meet',
-        style: 'display:block;border-radius:12px;background:' + pBg + ';border:1px solid ' + pBorder + ';font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;',
+      var pending=document.createElement('span');
+      pending.textContent='Đang nạp sơ đồ lô đất…';
+      host.replaceChildren(pending);
+      var progress=1,model;
+      parcelScript.then(function(){
+        if(pending.parentNode!==host)return;
+        model=global.InteriorViz.lotSetback(host,opts);
+        model.setProgress(progress);
+      }).catch(function(error){
+        if(pending.parentNode===host)pending.textContent=error?.message || 'Không nạp được bộ vẽ lô đất.';
       });
-      pSvg.appendChild(mk('text', { x: 16, y: 22, fill: pInk, 'font-size': '11', 'font-weight': '800' }, title));
-      pSvg.appendChild(mk('text', { x: 524, y: 22, 'text-anchor': 'end', fill: '#0284C7', 'font-size': '10', 'font-weight': '800' }, 'Lô ' + pArea + 'm² · Xây ' + pBuiltPct + '% · Thoáng ' + pOpenPct + '%'));
-      pSvg.appendChild(mk('rect', { x: 32, y: 68, width: 320, height: 158, rx: 5, fill: isDark ? '#0F2922' : '#ECFDF5', stroke: '#059669', 'stroke-width': '2', 'stroke-dasharray': '6 3' }));
-      var fW = Math.round(320 * (pOpenPct / 100) * 0.6), rW = Math.round(320 * (pOpenPct / 100) * 0.4), bW = Math.max(60, 320 - fW - rW);
-      var bG = mk('g', { opacity: '1' });
-      bG.appendChild(mk('rect', { x: 32 + fW, y: 72, width: bW, height: 150, rx: 4, fill: isDark ? '#1E3A8A' : '#DBEAFE', stroke: '#2563EB', 'stroke-width': '2.4' }));
-      bG.appendChild(mk('text', { x: 32 + fW + bW / 2, y: 144, 'text-anchor': 'middle', fill: isDark ? '#EFF6FF' : '#1E3A8A', 'font-size': '11', 'font-weight': '900' }, 'KHỐI XÂY DỰNG (' + pBuiltPct + '%)'));
-      bG.appendChild(mk('text', { x: 32 + fW + bW / 2, y: 162, 'text-anchor': 'middle', fill: isDark ? '#93C5FD' : '#1D4ED8', 'font-size': '9.5', 'font-weight': '800' }, pBuiltM2 + ' m² / ' + pArea + ' m²'));
-      pSvg.appendChild(bG);
-      pSvg.appendChild(mk('rect', { x: 374, y: 52, width: 150, height: 210, rx: 10, fill: isDark ? '#111C33' : '#F8FAFC', stroke: pBorder, 'stroke-width': '1' }));
-      pSvg.appendChild(mk('text', { x: 386, y: 76, fill: '#0284C7', 'font-size': '9.5', 'font-weight': '800' }, 'CHỈ TIÊU LÔ ĐẤT'));
-      pSvg.appendChild(mk('text', { x: 386, y: 104, fill: pMuted, 'font-size': '8.4', 'font-weight': '700' }, 'Diện tích lô: ' + pArea + ' m²'));
-      pSvg.appendChild(mk('text', { x: 386, y: 132, fill: '#2563EB', 'font-size': '9.8', 'font-weight': '900' }, 'Xây dựng: ' + pBuiltM2 + ' m² (' + pBuiltPct + '%)'));
-      pSvg.appendChild(mk('text', { x: 386, y: 160, fill: '#059669', 'font-size': '9.8', 'font-weight': '900' }, 'Chừa thoáng: ' + pOpenM2 + ' m² (' + pOpenPct + '%)'));
-      host.appendChild(pSvg);
-      var setP = function (p) { bG.setAttribute('opacity', Math.max(0.25, Math.min(1, (Number(p) || 0) / 0.45)).toFixed(2)); };
-      setP(0.9);
-      return { setProgress: setP, update: setP };
+      function seek(p){progress=p;if(model)model.setProgress(p);}
+      return {setProgress:seek,update:seek};
     }
-    var far = Number(opts && opts.far) || 4.5;
-    var densityPct = Number(opts && (opts.densityPct || opts.maxDensityPct)) || 42;
-    var isoMins = (opts && Array.isArray(opts.isochroneMin) && opts.isochroneMin.length) ? opts.isochroneMin : [5, 10, 15];
-
-    var bg = isDark ? '#0B1324' : '#FFFFFF';
-    var panel = isDark ? '#111C33' : '#F8FAFC';
-    var border = isDark ? 'rgba(148,163,184,0.24)' : '#CBD5E1';
-    var ink = isDark ? '#F8FAFC' : '#0F172A';
-    var muted = isDark ? '#94A3B8' : '#475569';
-
-    var vbW = 540, vbH = 310;
-    host.innerHTML = '';
-    var svg = mk('svg', {
-      viewBox: '0 0 ' + vbW + ' ' + vbH, width: '100%', height: '100%', preserveAspectRatio: 'xMidYMid meet',
-      style: 'display:block;border-radius:12px;background:' + bg + ';border:1px solid ' + border + ';font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;',
+    var options = opts || {};
+    function number(value, field, max) {
+      if (typeof value === 'string' && /^[+-]?\d+(?:[.,]\d+)?$/.test(value.trim())) value = Number(value.trim().replace(',', '.'));
+      if (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > max) {
+        throw new RangeError('GeoViz.urbanZoning: dữ liệu không hợp lệ ở ' + field);
+      }
+      return value;
+    }
+    function optional(value, field, max) {
+      return value == null ? null : number(value, field, max);
+    }
+    var far = optional(options.far, 'FAR', Infinity);
+    var density = optional(options.densityPct ?? options.maxDensityPct, 'mật độ xây dựng', 100);
+    var speed = optional(options.walkingSpeedKmh, 'vận tốc đi bộ', Infinity);
+    if (speed === 0) throw new RangeError('GeoViz.urbanZoning: vận tốc đi bộ phải dương.');
+    var times = options.isochroneMin ?? [];
+    if (!Array.isArray(times)) throw new TypeError('GeoViz.urbanZoning: cần một danh sách thời gian.');
+    var minutes = times.map(function (value) { return number(value, 'thời gian', Infinity); });
+    var maximum = minutes.reduce(function (a,b) { return Math.max(a,b); }, 0);
+    var distances = minutes.map(function (t) {
+      return speed === null ? null : number((speed / 60) * t * 1000, 'quãng đường tính được', Infinity);
     });
 
-    var safeTitle = String(title).length > 38 ? (String(title).slice(0, 37).trim() + '…') : String(title);
-    svg.appendChild(mk('text', { x: 16, y: 22, fill: ink, 'font-size': '11', 'font-weight': '800' }, safeTitle));
-    svg.appendChild(mk('text', { x: vbW - 16, y: 22, 'text-anchor': 'end', fill: '#0284C7', 'font-size': '10', 'font-weight': '800' },
-      'FAR = ' + far.toFixed(1) + ' · MĐXD = ' + densityPct + '%'));
+    function html(tag, cls, text) {
+      var node = document.createElement(tag);
+      if (cls) node.className = cls;
+      if (text !== undefined) node.textContent = text;
+      return node;
+    }
+    function fmt(value) { return String(Number(value.toPrecision(12))).replace('.', ','); }
+    var isCinema = Boolean(typeof window !== 'undefined' && window.__CINEMA_SHELL__);
+    var root = html('section', 'zoning-view');
+    root.dataset.vendorViz = 'urban-zoning';
+    root.style.cssText = 'container-type:inline-size;width:100%;height:100%;min-width:0;min-height:0';
+    var style = html('style');
+    style.textContent = '.zoning-layout{height:100%;box-sizing:border-box;display:flex;flex-direction:column;gap:10px;padding:14px 16px;color:var(--zone-ink);background:var(--zone-bg);border-radius:16px;font:500 14.5px/1.35 "Be Vietnam Pro",Inter,system-ui,sans-serif}.zoning-layout h3,.zoning-layout p{margin:0;overflow-wrap:anywhere}.zoning-layout h3{font-size:1.15em;font-weight:800;letter-spacing:-0.01em}.zoning-main{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(0,1fr);align-items:center;gap:18px;flex:1;min-height:0}.zoning-main svg{display:block;width:100%;max-height:100%;height:auto}.zoning-facts{display:grid;align-content:center;gap:8px;min-width:0;padding:14px 16px;border-radius:14px;background:var(--zone-card);border:1px solid var(--zone-line)}.zoning-leg{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:4px 0 4px 8px;border-bottom:1px solid var(--zone-line);font-variant-numeric:tabular-nums}.zoning-legend{display:grid;gap:5px}.zoning-legend > p{font-weight:600;display:flex;align-items:center;gap:6px}.zoning-note{font-size:.82em;color:var(--zone-muted)}@container(max-width:520px){.zoning-layout{font-size:clamp(14px,3.8cqw,19px)}.zoning-main{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto;gap:8px}.zoning-main svg{height:100%}.zoning-facts{gap:4px;padding:10px}}';
+    function syncZonePalette(darkMode) {
+      isDark = darkMode;
+      root.style.setProperty('--zone-bg', isCinema ? 'transparent' : (darkMode ? '#0F172A' : '#F8FAFC'));
+      root.style.setProperty('--zone-card', darkMode ? 'rgba(18,28,46,0.92)' : 'rgba(255,255,255,0.94)');
+      root.style.setProperty('--zone-ink', darkMode ? '#F1F5F9' : '#0F172A');
+      root.style.setProperty('--zone-line', darkMode ? 'rgba(148,163,184,0.22)' : 'rgba(15,23,42,0.12)');
+      root.style.setProperty('--zone-muted', darkMode ? '#94A3B8' : '#475569');
+    }
+    syncZonePalette(isDark);
+    var layout = html('div','zoning-layout');
+    var stageHeading=host.closest('.h5-stage')?.querySelector('h1,h2,.h5-title');
+    if(!stageHeading || (options.title && stageHeading.textContent.trim()!==title.trim())) layout.appendChild(html('h3','',title));
+    var main = html('div','zoning-main');
+    var svg = mk('svg',{viewBox:'0 0 344 260',role:'img','aria-label':'Sơ đồ phân khu đô thị nén TOD',
+      style:'width:100%!important;height:100%!important;min-height:0!important;max-height:100%!important;align-self:stretch'});
+    var mapBgRect = mk('rect',{width:344,height:260,rx:14,fill:isDark?'#0F1D32':'#EEF4F7',stroke:isDark?'rgba(148,163,184,0.24)':'rgba(15,23,42,0.14)','stroke-width':1.2});
+    svg.appendChild(mapBgRect);
 
-    // Urban zoning blocks (x: 20..356, y: 40..286) using authentic QCVN 01:2021 land-use palette
-    var mapX = 20, mapY = 40, mapW = 336, mapH = 246;
-    svg.appendChild(mk('rect', { x: mapX, y: mapY, width: mapW, height: mapH, rx: 10, fill: isDark ? '#162033' : '#F1F5F9', stroke: border, 'stroke-width': '1.2' }));
-
-    var blocks = [
-      { x: 28, y: 48, w: 96, h: 72, fill: '#F59E0B', code: 'Ở-01', name: 'Đất ở hỗn hợp' },
-      { x: 132, y: 48, w: 98, h: 72, fill: '#DC2626', code: 'TM-DV', name: 'Trung tâm TOD' },
-      { x: 238, y: 48, w: 110, h: 72, fill: '#10B981', code: 'CX-01', name: 'Công viên Đô thị' },
-      { x: 28, y: 128, w: 96, h: 68, fill: '#FB923C', code: 'Ở-02', name: 'Khu dân cư mới' },
-      { x: 132, y: 128, w: 98, h: 68, fill: '#EF4444', code: 'CC-01', name: 'Công cộng · Y tế' },
-      { x: 238, y: 128, w: 110, h: 68, fill: '#0EA5E9', code: 'MN-01', name: 'Hồ điều hòa' },
-      { x: 28, y: 204, w: 146, h: 74, fill: '#8B5CF6', code: 'CN-KT', name: 'Hạ tầng · Logistics' },
-      { x: 182, y: 204, w: 166, h: 74, fill: '#22C55E', code: 'CX-02', name: 'Hành lang Xanh' },
-    ];
-    var blockEls = [];
-    blocks.forEach(function (bl, i) {
-      var g = mk('g', { opacity: '1' });
-      g.appendChild(mk('rect', { x: bl.x, y: bl.y, width: bl.w, height: bl.h, rx: 5, fill: bl.fill, opacity: isDark ? '0.68' : '0.78', stroke: bg, 'stroke-width': '1.2' }));
-      g.appendChild(mk('text', { x: bl.x + bl.w / 2, y: bl.y + bl.h / 2 - 2, 'text-anchor': 'middle', fill: '#FFFFFF', 'font-size': '9.6', 'font-weight': '900' }, bl.code));
-      g.appendChild(mk('text', { x: bl.x + bl.w / 2, y: bl.y + bl.h / 2 + 11, 'text-anchor': 'middle', fill: '#FFFFFF', 'font-size': '7.6', 'font-weight': '700', opacity: '0.92' }, bl.name));
-      svg.appendChild(g);
-      blockEls.push({ el: g, idx: i });
+    var rawZones=options.zones ?? [];
+    if (!Array.isArray(rawZones)) throw new TypeError('GeoViz.urbanZoning: cần danh sách phân khu.');
+    var zones=rawZones.map(function(zone){
+      var name=typeof zone==='string' ? zone : zone && zone.name;
+      if(typeof name!=='string' || !name.trim()) throw new TypeError('GeoViz.urbanZoning: phân khu thiếu tên.');
+      return name.trim();
     });
 
-    // Main Transit Corridor + TOD Hub + Concentric Isochrone Rings (5 / 10 / 15 min walk — strictly contained inside mapY=40..286!)
-    var hubX = 186, hubY = 162;
-    var isoG = mk('g', { opacity: '1' });
-    isoG.appendChild(mk('line', { x1: 24, y1: hubY, x2: 352, y2: hubY, stroke: '#1E293B', 'stroke-width': '3.5', 'stroke-dasharray': '6 3' }));
-    var radii = [36, 72, 108];
-    isoMins.slice(0, 3).forEach(function (mins, idx) {
-      var r = radii[idx] || (42 + idx * 40);
-      isoG.appendChild(mk('circle', { cx: hubX, cy: hubY, r: r, fill: 'none', stroke: '#0F172A', 'stroke-width': '1.5', 'stroke-dasharray': '5 3', opacity: '0.82' }));
-      isoG.appendChild(mk('rect', { x: hubX + r - 18, y: hubY - 14, width: 34, height: 14, rx: 4, fill: '#0F172A' }));
-      isoG.appendChild(mk('text', { x: hubX + r - 1, y: hubY - 4, 'text-anchor': 'middle', fill: '#FFFFFF', 'font-size': '7.8', 'font-weight': '800' }, mins + ' phút'));
-    });
-    isoG.appendChild(mk('circle', { cx: hubX, cy: hubY, r: 9, fill: '#0F172A', stroke: '#FACC15', 'stroke-width': '2.5' }));
-    isoG.appendChild(mk('text', { x: hubX, y: hubY + 2.8, 'text-anchor': 'middle', fill: '#FACC15', 'font-size': '7.2', 'font-weight': '900' }, 'M'));
-    svg.appendChild(isoG);
+    var cx = 172, cy = 130, rMax = 112;
+    var ringColors = isDark ? ['#2DD4BF','#FBBF24','#60A5FA','#C084FC'] : ['#0D9488','#D97706','#2563EB','#7C3AED'];
+    var hasConcentric = minutes.length >= 1 && maximum > 0;
 
-    // Right QCVN 01:2021 Zoning Legend & Indicators
-    svg.appendChild(mk('rect', { x: 368, y: 40, width: 156, height: 246, rx: 10, fill: panel, stroke: border, 'stroke-width': '1' }));
-    svg.appendChild(mk('text', { x: 380, y: 60, fill: '#0284C7', 'font-size': '9.6', 'font-weight': '800' }, 'PHÂN KHU QCVN 01:2021'));
-    var leg = [
-      ['#F59E0B', 'Đất ở Đô thị (Ở-01/02)'],
-      ['#DC2626', 'Công cộng · Thương mại'],
-      ['#10B981', 'Cây xanh · Công viên'],
-      ['#0EA5E9', 'Mặt nước · Hồ điều hòa'],
-      ['#8B5CF6', 'Công nghiệp · Logistics'],
-    ];
-    leg.forEach(function (it, i) {
-      var ly = 80 + i * 24;
-      svg.appendChild(mk('rect', { x: 380, y: ly - 8, width: 11, height: 11, rx: 3, fill: it[0] }));
-      svg.appendChild(mk('text', { x: 396, y: ly + 1, fill: ink, 'font-size': '8.8', 'font-weight': '700' }, it[1]));
-    });
+    // Subtle urban street grid clipped inside map
+    var defs = mk('defs');
+    var clip = mk('clipPath',{id:'uz-clip'});
+    clip.appendChild(mk('rect',{x:2,y:2,width:340,height:256,rx:12}));
+    defs.appendChild(clip);
+    svg.appendChild(defs);
 
-    svg.appendChild(mk('line', { x1: 380, y1: 204, x2: 512, y2: 204, stroke: border, 'stroke-width': '1' }));
-    svg.appendChild(mk('text', { x: 380, y: 222, fill: muted, 'font-size': '8.6', 'font-weight': '700' }, 'Hệ số sử dụng đất (FAR):'));
-    svg.appendChild(mk('text', { x: 380, y: 238, fill: ink, 'font-size': '12', 'font-weight': '900' }, far.toFixed(1) + ' lần  ·  MĐXD ' + densityPct + '%'));
-    svg.appendChild(mk('text', { x: 380, y: 258, fill: '#059669', 'font-size': '8.4', 'font-weight': '800' }, '● Ga Metro TOD: Vòng 5–15p'));
-    svg.appendChild(mk('text', { x: 380, y: 273, fill: muted, 'font-size': '8', 'font-weight': '600' }, 'Bán kính đi bộ: 400m – 800m'));
+    var mapLayer = mk('g',{'clip-path':'url(#uz-clip)'});
+    for (var gx = 20; gx < 344; gx += 22) {
+      mapLayer.appendChild(mk('line',{x1:gx,y1:0,x2:gx,y2:260,stroke:isDark?'rgba(148,163,184,0.08)':'rgba(15,23,42,0.06)','stroke-width':0.8}));
+    }
+    for (var gy = 20; gy < 260; gy += 22) {
+      mapLayer.appendChild(mk('line',{x1:0,y1:gy,x2:344,y2:gy,stroke:isDark?'rgba(148,163,184,0.08)':'rgba(15,23,42,0.06)','stroke-width':0.8}));
+    }
 
-    host.appendChild(svg);
+    if (hasConcentric) {
+      // TRUE CONCENTRIC TOD URBAN STRUCTURE (outer greenbelt -> mid mixed residential -> inner high-density core)
+      var sortedR = minutes.map(function(t){ return (t / maximum) * rMax; }).sort(function(a,b){ return a - b; });
+      var rInner = sortedR[0] || 56;
+      var rOuter = sortedR[sortedR.length - 1] || rMax;
 
-    function setProgressZ(p) {
-      var cl = Math.max(0, Math.min(1, Number(p) || 0));
-      blockEls.forEach(function (b) {
-        b.el.setAttribute('opacity', Math.max(0.25, Math.min(1, (cl + 0.18 - b.idx * 0.06) / 0.24)).toFixed(2));
+      // Zone 3: Outer Ecological Greenbelt Park & Retention Water surrounding rOuter
+      mapLayer.appendChild(mk('rect',{x:4,y:4,width:336,height:252,rx:12,fill:isDark?'rgba(16,185,129,0.12)':'rgba(16,185,129,0.14)'}));
+      // Stylized greenbelt tree clusters & retention pond in outer corners
+      [[34,36,11],[52,44,8],[308,38,12],[292,48,8],[38,220,12],[58,214,9],[306,218,11],[288,224,8]].forEach(function(tr){
+        mapLayer.appendChild(mk('ellipse',{cx:tr[0],cy:tr[1],rx:tr[2],ry:tr[2],fill:isDark?'rgba(52,211,153,0.22)':'rgba(16,185,129,0.26)',stroke:isDark?'rgba(52,211,153,0.45)':'rgba(5,150,105,0.4)','stroke-width':0.9}));
       });
-      isoG.setAttribute('opacity', Math.max(0.25, Math.min(1, (cl - 0.25) / 0.32)).toFixed(2));
+      mapLayer.appendChild(mk('ellipse',{cx:54,cy:176,rx:22,ry:11,fill:isDark?'rgba(56,189,248,0.24)':'rgba(14,165,233,0.22)',stroke:isDark?'#38BDF8':'#0284C7','stroke-width':0.9}));
+
+      // Zone 2: Mid Mixed-Residential Ring (rInner .. rOuter)
+      mapLayer.appendChild(mk('ellipse',{cx:cx,cy:cy,rx:rOuter,ry:rOuter,fill:isDark?'rgba(59,130,246,0.18)':'rgba(59,130,246,0.15)'}));
+      // Medium-density residential neighborhood footprints around middle ring
+      for (var ai = 0; ai < 12; ai++) {
+        var ang = (ai / 12) * Math.PI * 2 + 0.22;
+        if (Math.abs(Math.sin(ang)) < 0.16) continue; // Keep metro corridor clean
+        var rm = (rInner + rOuter) * 0.52;
+        var bx = cx + Math.cos(ang) * rm;
+        var by = cy + Math.sin(ang) * rm;
+        mapLayer.appendChild(mk('rect',{x:(bx - 7).toFixed(1),y:(by - 5).toFixed(1),width:14,height:10,rx:2,fill:isDark?'rgba(147,197,253,0.34)':'rgba(59,130,246,0.28)',stroke:isDark?'rgba(147,197,253,0.55)':'rgba(37,99,235,0.45)','stroke-width':0.8}));
+      }
+
+      // Zone 1: Inner High-Density Mixed-Use Commercial Core (0 .. rInner)
+      mapLayer.appendChild(mk('ellipse',{cx:cx,cy:cy,rx:rInner,ry:rInner,fill:isDark?'rgba(20,184,166,0.26)':'rgba(13,148,136,0.20)'}));
+      // Dense high-rise commercial podium footprints surrounding station plaza
+      [[-24,-22,15,12],[10,-24,16,12],[-26,12,16,11],[12,12,15,11],[-6,-36,12,9],[-6,27,12,9]].forEach(function(bl){
+        mapLayer.appendChild(mk('rect',{x:cx+bl[0],y:cy+bl[1],width:bl[2],height:bl[3],rx:2,fill:isDark?'rgba(45,212,191,0.45)':'rgba(13,148,136,0.38)',stroke:isDark?'#5EEAD4':'#0F766E','stroke-width':1}));
+      });
+
+      // Radial pedestrian greenways (45° axes)
+      [Math.PI/4, 3*Math.PI/4, 5*Math.PI/4, 7*Math.PI/4].forEach(function(a){
+        mapLayer.appendChild(mk('line',{x1:cx,y1:cy,x2:(cx+Math.cos(a)*rOuter).toFixed(1),y2:(cy+Math.sin(a)*rOuter).toFixed(1),stroke:isDark?'rgba(226,232,240,0.16)':'rgba(15,23,42,0.12)','stroke-width':1,'stroke-dasharray':'3 3'}));
+      });
+
+      // Horizontal Metro Rail Corridor passing straight through central station (cx, cy)!
+      mapLayer.appendChild(mk('line',{x1:6,y1:cy-3,x2:338,y2:cy-3,stroke:isDark?'#F59E0B':'#B45309','stroke-width':2,'opacity':0.8}));
+      mapLayer.appendChild(mk('line',{x1:6,y1:cy+3,x2:338,y2:cy+3,stroke:isDark?'#F59E0B':'#B45309','stroke-width':2,'opacity':0.8}));
+      mapLayer.appendChild(mk('text',{x:28,y:cy-8,fill:isDark?'#FCD34D':'#B45309','font-size':7.5,'font-weight':800,'letter-spacing':'0.06em'},'METRO'));
+
+      // Crisp Zone Number Badges placed accurately inside their REAL concentric TOD zones!
+      var badgeSpots = [
+        { x: cx - rInner * 0.56, y: cy - rInner * 0.54, col: isDark ? '#14B8A6' : '#0D9488' },
+        { x: cx + (rInner + rOuter) * 0.38, y: cy - (rInner + rOuter) * 0.36, col: isDark ? '#3B82F6' : '#2563EB' },
+        { x: 44, y: 214, col: isDark ? '#10B981' : '#059669' },
+        { x: 300, y: 214, col: isDark ? '#A855F7' : '#7C3AED' },
+      ];
+      zones.forEach(function(_, zi){
+        var sp = badgeSpots[zi % badgeSpots.length];
+        mapLayer.appendChild(mk('ellipse',{cx:sp.x.toFixed(1),cy:sp.y.toFixed(1),rx:10,ry:10,fill:sp.col,stroke:'#FFFFFF','stroke-width':1.6}));
+        mapLayer.appendChild(mk('text',{x:sp.x.toFixed(1),y:(sp.y+0.5).toFixed(1),'text-anchor':'middle','dominant-baseline':'middle','font-size':10.5,'font-weight':800,fill:'#FFFFFF'},zi+1));
+      });
+    } else {
+      // Non-TOD generic zoning category grid
+      var colors=isDark?['#2DD4BF','#60A5FA','#FBBF24','#C084FC']:['#99F6E4','#BFDBFE','#FDE68A','#DDD6FE'];
+      var cellCount=zones.length || 12;
+      var columns=Math.ceil(Math.sqrt(cellCount*1.3)), rows=Math.ceil(cellCount/columns);
+      var cellW=324/columns,cellH=240/rows;
+      for(var cell=0;cell<cellCount;cell++){
+        var x=10+(cell%columns)*cellW,y=10+Math.floor(cell/columns)*cellH;
+        mapLayer.appendChild(mk('rect',{x:x+cellW*.04,y:y+cellH*.04,width:cellW*.92,height:cellH*.92,rx:6,
+          fill:zones.length?colors[cell%colors.length]:(isDark?'#1E293B':'#CBD5E1'),opacity:isDark?0.8:0.88}));
+        if(zones.length) mapLayer.appendChild(mk('text',{x:x+cellW/2,y:y+cellH/2,'text-anchor':'middle',
+          'dominant-baseline':'middle','font-size':Math.min(16,cellW*.42,cellH*.42),'font-weight':800,fill:'#0F172A'},cell+1));
+      }
     }
-    setProgressZ(0.92);
-    return { setProgress: setProgressZ, update: setProgressZ };
+    svg.appendChild(mapLayer);
+
+    // Exact proportional walking isochrone rings (preserves zoning-proof.ts contract 100%!)
+    var ringPillTexts = [];
+    var rings=minutes.map(function(t,i){
+      var radius=maximum>0 ? (t/maximum)*rMax : 0;
+      var circle=mk('circle',{cx:cx,cy:cy,r:radius,fill:'none',stroke:ringColors[i%ringColors.length],'stroke-width':2.2,'stroke-dasharray':i===0?'none':'5 3','data-zoning-ring':t});
+      svg.appendChild(circle);
+      if (radius >= 24) {
+        var rLbl = distances[i] !== null ? (fmt(distances[i]) + 'm') : (fmt(t) + 'p');
+        svg.appendChild(mk('rect',{x:(cx-20).toFixed(1),y:(cy-radius-8).toFixed(1),width:40,height:13,rx:6.5,fill:isDark?'#0F172A':'#FFFFFF',stroke:ringColors[i%ringColors.length],'stroke-width':1}));
+        var pTxt = mk('text',{x:cx,y:(cy-radius-1).toFixed(1),'text-anchor':'middle','dominant-baseline':'middle','font-size':7.5,'font-weight':800,fill:ringColors[i%ringColors.length]},rLbl);
+        svg.appendChild(pTxt);
+        ringPillTexts.push({ idx: i, el: pTxt });
+      }
+      return circle;
+    });
+    // Live 60fps TOD Urban Motion Layer (Metro train, expanding radar isochrones, pedestrian streams!)
+    var motionLayerZ = mk('g', { 'data-zoning-motion': '1', 'clip-path': 'url(#uz-clip)' });
+    svg.appendChild(motionLayerZ);
+
+    var cursor;
+    if (rings.length) {
+      // Radial distance scale line along traveler path (eastward from Metro station)
+      svg.appendChild(mk('line',{x1:cx,y1:cy,x2:cx+rMax,y2:cy,stroke:isDark?'rgba(255,255,255,0.45)':'rgba(15,23,42,0.35)','stroke-width':1.2,'stroke-dasharray':'2 2'}));
+      cursor=mk('circle',{cx:cx,cy:cy,r:4.2,fill:isDark?'#FFFFFF':'#0F172A',stroke:ringColors[0],'stroke-width':1.8,'data-zoning-traveler':''});
+      svg.appendChild(cursor);
+      // Central Metro Hub badge
+      svg.appendChild(mk('circle',{cx:cx,cy:cy,r:8.5,fill:'#F59E0B',stroke:'#FFFFFF','stroke-width':1.8}));
+      svg.appendChild(mk('text',{x:cx,y:cy+0.5,'text-anchor':'middle','dominant-baseline':'middle','font-size':8.5,'font-weight':900,fill:'#FFFFFF'},'M'));
+    }
+    main.appendChild(svg);
+    var facts=html('div','zoning-facts');
+    if(far!==null) facts.appendChild(html('p','', 'Hệ số sử dụng đất (FAR) · '+fmt(far)));
+    if(density!==null) facts.appendChild(html('p','', (options.densityPct==null && options.maxDensityPct!=null?'Mật độ tối đa':'Mật độ xây dựng')+' · '+fmt(density)+'%'));
+    var speedFactEl = null;
+    if(speed!==null) {
+      speedFactEl = html('p','', 'Vận tốc giả định · '+fmt(speed)+' km/h');
+      facts.appendChild(speedFactEl);
+    }
+    var zoneLegend=html('div','zoning-legend');
+    var zoneDotCols = ['#0D9488','#2563EB','#059669','#7C3AED'];
+    var zoneEntries=zones.map(function(name,i){
+      var label=html('p','', (i+1)+'. '+name);
+      label.style.borderLeft = '3px solid ' + zoneDotCols[i % zoneDotCols.length];
+      label.style.paddingLeft = '8px';
+      zoneLegend.appendChild(label);
+      return label;
+    });
+    facts.appendChild(zoneLegend);
+    var legend=html('div','zoning-legend');
+    var entries=minutes.map(function(t,i){
+      var item=html('div','zoning-leg');
+      item.dataset.zoningMinutes=String(t);
+      item.style.borderLeft='3px solid '+ringColors[i%ringColors.length];
+      item.style.paddingLeft='8px';
+      item.appendChild(html('span','',fmt(t)+' phút'));
+      if(distances[i]!==null) item.appendChild(html('strong','',fmt(distances[i])+' m'));
+      legend.appendChild(item);
+      return item;
+    });
+    facts.appendChild(legend);
+    if(far===null && density===null && !minutes.length && !zones.length && speed===null) facts.appendChild(html('p','','Học liệu chưa cung cấp chỉ tiêu định lượng.'));
+    main.appendChild(facts);
+    layout.appendChild(main);
+    layout.appendChild(html('p','zoning-note',minutes.length ?
+      'Mô hình TOD đồng tâm quanh Ga Metro (M). Vòng đẳng thời đi bộ giả thiết vận tốc đều; mạng đường thực tế ảnh hưởng quãng đường.' :
+      'Mặt bằng minh họa. Các ô biểu diễn phân khu chức năng đô thị.'));
+    root.append(style,layout);
+    host.replaceChildren(root);
+
+    var SMz = global.SimMotion || {
+      clamp01: function (v) { var n = Number(v); return !Number.isFinite(n) ? 0 : n < 0 ? 0 : n > 1 ? 1 : n; },
+      easeInOutCubic: function (t) { return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2; },
+      resolveActiveStep: function (p) { return { index: Math.min(3, Math.floor(p * 4)), local: (p * 4) % 1 }; },
+      renderRadarPulse: function () {},
+      renderStreamParticles: function () {},
+      renderImpactSpark: function () {},
+      isHeadlessCapture: function () { return Boolean(typeof window !== 'undefined' && window.__STUDIO_MP4_CAPTURE__); },
+      createRafLoop: function () { return { stop: function () {}, getClock: function () { return 0; } }; },
+      emitMeta: function () {},
+    };
+    var lastProgZ = 1;
+    var curSpeedKmh = speed !== null ? speed : 4.8;
+    var isHeadlessZ = SMz.isHeadlessCapture();
+
+    function applyInteractiveSpeed(nextSpeed) {
+      if (!minutes.length) return;
+      curSpeedKmh = Math.max(3.0, Math.min(6.5, Number(nextSpeed) || 4.8));
+      if (speedFactEl) speedFactEl.textContent = 'Vận tốc giả định · ' + fmt(curSpeedKmh) + ' km/h';
+      minutes.forEach(function (t, i) {
+        var distM = Math.round((curSpeedKmh / 60) * t * 1000);
+        var strongEl = entries[i] && entries[i].querySelector('strong');
+        if (strongEl) {
+          strongEl.textContent = fmt(distM) + ' m';
+        } else if (entries[i]) {
+          entries[i].appendChild(html('strong', '', fmt(distM) + ' m'));
+        }
+        ringPillTexts.forEach(function (rp) {
+          if (rp.idx === i) rp.el.textContent = fmt(distM) + 'm';
+        });
+      });
+    }
+
+    function renderZoningMotion(p, clockSec) {
+      while (motionLayerZ.firstChild) motionLayerZ.removeChild(motionLayerZ.firstChild);
+      if (!hasConcentric) return;
+      var effClock = isHeadlessZ ? p * 6.0 : clockSec;
+      var stepInfo = SMz.resolveActiveStep(p, 4);
+      var activeStep = stepInfo.index;
+
+      // 1. Expanding Radar Isochrone Waves pulsing out from Metro Station M!
+      SMz.renderRadarPulse(motionLayerZ, cx, cy, 10, rMax, effClock, isDark ? '#2DD4BF' : '#0D9488', 2);
+
+      // 2. Smooth Metro Train gliding along horizontal corridor (brief station stop at M!)
+      var cycle = (effClock * 0.22) % 1;
+      var trainFrac;
+      if (cycle < 0.42) {
+        trainFrac = SMz.easeInOutCubic(cycle / 0.42) * 0.5;
+      } else if (cycle < 0.58) {
+        trainFrac = 0.5; // Smooth dwell pause at Metro Station M!
+      } else {
+        trainFrac = 0.5 + SMz.easeInOutCubic((cycle - 0.58) / 0.42) * 0.5;
+      }
+      var trainX = 12 + trainFrac * 320;
+      var trainCol = isDark ? '#FBBF24' : '#D97706';
+      for (var car = -1; car <= 1; car++) {
+        motionLayerZ.appendChild(mk('rect', {
+          x: (trainX + car * 13 - 5.5).toFixed(1),
+          y: (cy - 3.6).toFixed(1),
+          width: 11, height: 7.2, rx: 2.2,
+          fill: car === 1 ? '#F59E0B' : trainCol,
+          stroke: '#FFFFFF', 'stroke-width': '0.9',
+        }));
+      }
+      // Subtle station arrival ripple when train dwells at M
+      if (cycle >= 0.40 && cycle <= 0.62) {
+        SMz.renderImpactSpark(motionLayerZ, cx, cy, effClock, '#F59E0B', { maxR: 20, period: 1.1 });
+      }
+
+      // 3. Pedestrian greenway dot streams radiating outward from Station M along 45° axes!
+      var walkSpeedScale = curSpeedKmh ? (curSpeedKmh / 4.8) : 1;
+      [Math.PI / 4, 3 * Math.PI / 4, 5 * Math.PI / 4, 7 * Math.PI / 4].forEach(function (ang, ai) {
+        var ex = cx + Math.cos(ang) * rMax * 0.96;
+        var ey = cy + Math.sin(ang) * rMax * 0.96;
+        SMz.renderStreamParticles(motionLayerZ, [[cx, cy], [ex, ey]], effClock + ai * 0.35, {
+          count: 3, speed: 0.26 * walkSpeedScale, radius: 2.2,
+          colorStart: isDark ? '#5EEAD4' : '#0D9488',
+          colorEnd: isDark ? '#60A5FA' : '#2563EB',
+          trailSteps: 2, opacity: 0.85,
+        });
+      });
+
+      // 4. Step-focused zone emphasis glow ring (Dim & Illuminate per beat)
+      var sortedR = minutes.map(function (t) { return (t / maximum) * rMax; }).sort(function (a, b) { return a - b; });
+      var rInner = sortedR[0] || 56;
+      var rOuter = sortedR[sortedR.length - 1] || rMax;
+      if (activeStep === 1) {
+        motionLayerZ.appendChild(mk('circle', {
+          cx: cx, cy: cy, r: rInner, fill: 'none',
+          stroke: isDark ? '#5EEAD4' : '#0D9488', 'stroke-width': '3.5',
+          opacity: (0.45 + Math.sin(effClock * 4.5) * 0.2).toFixed(2),
+        }));
+      } else if (activeStep === 2) {
+        motionLayerZ.appendChild(mk('circle', {
+          cx: cx, cy: cy, r: rOuter, fill: 'none',
+          stroke: isDark ? '#60A5FA' : '#2563EB', 'stroke-width': '3.5',
+          opacity: (0.45 + Math.sin(effClock * 4.5) * 0.2).toFixed(2),
+        }));
+      } else if (activeStep >= 3) {
+        // Gentle ripple on outer retention pond (ecological greenbelt focus)
+        SMz.renderImpactSpark(motionLayerZ, 54, 176, effClock, isDark ? '#38BDF8' : '#0284C7', { maxR: 15, period: 2.0 });
+      }
+
+      // Sync subtle visual emphasis on legend entries
+      zoneEntries.forEach(function (el, idx) {
+        var focusIdx = activeStep === 0 ? -1 : activeStep - 1;
+        el.style.opacity = (focusIdx === -1 || idx === focusIdx) ? '1' : '0.58';
+      });
+    }
+
+    var zoningRaf = SMz.createRafLoop(function (_dt, clk) {
+      renderZoningMotion(lastProgZ, clk);
+    });
+
+    function setProgressZ(progress) {
+      var p=Math.max(0,Math.min(1,Number(progress)||0));
+      lastProgZ = p;
+      var zonePage=Math.min(Math.ceil(zones.length/4)-1, Math.floor(p*Math.ceil(zones.length/4)));
+      zoneEntries.forEach(function(label,i){label.hidden=Math.floor(i/4)!==zonePage;});
+      var page=Math.min(Math.ceil(entries.length/5)-1,Math.floor(p*Math.ceil(entries.length/5)));
+      if(cursor) cursor.setAttribute('cx',String(cx+(maximum>0?rMax*p:0)));
+      rings.forEach(function(circle,i){
+        var reached=maximum===0 || p>=minutes[i]/maximum;
+        circle.setAttribute('opacity',reached?'1':'.48');
+        entries[i].style.display=Math.floor(i/5)===page?'':'none';
+      });
+      renderZoningMotion(p, zoningRaf.getClock());
+    }
+    if (typeof window !== 'undefined') {
+      var applyThemeZ = function(surface) {
+        var nowDark = surface === 'dark' || surface === 'navy';
+        syncZonePalette(nowDark);
+        mapBgRect.setAttribute('fill', nowDark ? '#0F1D32' : '#EEF4F7');
+        mapBgRect.setAttribute('stroke', nowDark ? 'rgba(148,163,184,0.24)' : 'rgba(15,23,42,0.14)');
+      };
+      var zoningCtrl = {
+        setTheme: applyThemeZ,
+        setParam: function(id, val){
+          if (id === 'walkSpeed') applyInteractiveSpeed(val);
+        },
+        resetCamera: function(){
+          if (hasConcentric) applyInteractiveSpeed(speed !== null ? speed : 4.8);
+        },
+        getMeta: function(){
+          return {
+            is3d: false,
+            title: title,
+            theme: isDark ? 'dark' : 'light',
+            variants: [],
+            controls: (hasConcentric && minutes.length)
+              ? [{ id: 'walkSpeed', label: 'Vận tốc đi bộ', min: 3.5, max: 6.0, step: 0.1, value: Number(curSpeedKmh.toFixed(1)), unit: 'km/h' }]
+              : [],
+          };
+        },
+      };
+      window.__SIM_CTRL__ = zoningCtrl;
+      SMz.emitMeta(zoningCtrl);
+      window.addEventListener('message', function(ev) {
+        var m = ev && ev.data;
+        if (!m) return;
+        if (m.type === 'sim:requestMeta') SMz.emitMeta(zoningCtrl);
+        if (m.type === 'sim:setTheme' && m.theme) applyThemeZ(m.theme);
+        if (m.type === 'sim:setParam' && m.id === 'walkSpeed') { applyInteractiveSpeed(m.value); SMz.emitMeta(zoningCtrl); }
+      });
+    }
+    setProgressZ(1);
+    return {svg:svg,setProgress:setProgressZ,update:setProgressZ,destroy:function(){zoningRaf.stop();}};
   }
 
   global.GeoViz = {

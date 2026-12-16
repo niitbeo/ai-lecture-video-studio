@@ -181,16 +181,16 @@
     if (!host) return { setProgress: function () {}, update: function () {} };
     opts = opts || {};
     var dark = detectDark(opts.dark);
-    var rawComps = Array.isArray(opts.components) && opts.components.length
-      ? opts.components
-      : (Array.isArray(opts.elements) && opts.elements.length
-        ? opts.elements
-        : [
-            { type: 'source', label: 'E = 12V' },
-            { type: 'resistor', label: 'R = 100Ω' },
-            { type: 'inductor', label: 'L = 10mH' },
-            { type: 'capacitor', label: 'C = 47μF' },
-          ]);
+    function invalidCircuit(message) {
+      host.textContent = message;
+      var error = new RangeError('PhysicsViz.circuit: ' + message);
+      (global.__H5_CONTRACT_ERRORS__ || (global.__H5_CONTRACT_ERRORS__ = [])).push(error.message);
+      throw error;
+    }
+    var comps = Array.isArray(opts.components) && opts.components.length ? opts.components : opts.elements;
+    if (!Array.isArray(comps) || !comps.length || comps.length > 6) {
+      invalidCircuit('Sơ đồ một vòng cần từ 1 đến 6 linh kiện được nêu trong học liệu.');
+    }
 
     var W = 640;
     var H = 340;
@@ -217,7 +217,6 @@
 
     // Generous left/right margins (162px each side) so Vietnamese labels never clip viewBox!
     var L = 162, R = 478, T = 92, B = 256;
-    var comps = rawComps.slice(0, 6);
     var n = comps.length;
 
     // Distribute 2..6 components cleanly around the 4 sides of the orthogonal loop
@@ -279,7 +278,7 @@
       if (/Ω|ohm|^r[_0-9\s=]/i.test(lbl)) return 'resistor';
       if (/mh\b|μh\b|^l[_0-9\s=]/i.test(lbl)) return 'inductor';
       if (/μf\b|uf\b|nf\b|^c[_0-9\s=]/i.test(lbl)) return 'capacitor';
-      return 'resistor';
+      invalidCircuit('Kiểu linh kiện chưa có ký hiệu trong sơ đồ một vòng.');
     }
 
     function compHalfSpan(typ) {
@@ -496,256 +495,214 @@
     if (!host) return { setProgress: function () {}, update: function () {} };
     opts = opts || {};
     var dark = detectDark(opts.dark);
-    var rawChannels = Array.isArray(opts.channels) && opts.channels.length
-      ? opts.channels
-      : (Array.isArray(opts.waves) && opts.waves.length
-        ? opts.waves
-        : (Array.isArray(opts.signals) && opts.signals.length
-          ? opts.signals
-          : [
-              { type: 'sin', freq: 2, amp: 0.78, phase: 0, color: '#38BDF8', label: 'Điện áp u(t)' },
-              { type: 'sin', freq: 2, amp: 0.55, phase: -0.65, color: '#34D399', label: 'Dòng điện i(t)' },
-            ]));
-    var defaultColors = ['#38BDF8', '#F59E0B', '#34D399', '#A78BFA'];
-    var channels = rawChannels.slice(0, 3).map(function (c, i) {
-      return Object.assign({ color: defaultColors[i % defaultColors.length] }, c || {});
-    });
-
-    var W = 640, H = 342;
-    var hasOscTitle = Boolean(opts.title && String(opts.title).trim());
-    var padL = 48, padR = 24, padT = hasOscTitle ? 54 : 42, padB = 44;
-    var plotW = W - padL - padR;
-    var plotH = H - padT - padB;
-    var midY = padT + plotH / 2;
-
-    var screenBg = dark ? '#07131F' : '#F8FAFC';
-    var gridCol = dark ? 'rgba(56,189,248,0.14)' : 'rgba(15,23,42,0.10)';
-    var axisCol = dark ? 'rgba(148,163,184,0.48)' : '#64748B';
+    var colors = dark ? ['#38BDF8','#FBBF24','#34D399','#C4B5FD'] : ['#0369A1','#A34407','#047857','#6D28D9'];
     var ink = dark ? '#F8FAFC' : '#0F172A';
-
-    host.innerHTML = '';
-    if (host.clientHeight < 110) host.style.minHeight = '210px';
-    var svg = svgEl('svg', { viewBox: '0 0 ' + W + ' ' + H, style: 'width:100%;height:100%;display:block;' });
-
-    // Screen frame
-    svg.appendChild(svgEl('rect', {
-      x: padL, y: padT, width: plotW, height: plotH, rx: 10,
-      fill: screenBg, stroke: axisCol, 'stroke-width': 1.5,
-    }));
-
-    // Graticule grid
-    for (var gx = 1; gx < 8; gx++) {
-      var x = padL + (plotW * gx) / 8;
-      svg.appendChild(svgEl('line', { x1: x, y1: padT, x2: x, y2: padT + plotH, stroke: gridCol, 'stroke-width': 1 }));
+    var axis = dark ? '#94A3B8' : '#475569';
+    var paper = dark ? '#07131F' : '#F8FAFC';
+    var grid = dark ? '#203447' : '#D5DFEA';
+    var TAU = 2 * Math.PI;
+    var aliases = {sine:'sin',cosine:'cos',pulse:'pwm',sawtooth:'saw',decay:'damped',rlc:'damped','full-wave':'rectified',bridge:'rectified','rc-charge':'charge'};
+    var supported = ['sin','cos','pwm','square','triangle','saw','damped','rectified','half-wave','charge'];
+    function number(value, label) {
+      if((typeof value!=='number' && typeof value!=='string') || String(value).trim()==='' || !Number.isFinite(Number(value)))
+        throw new RangeError('PhysicsViz.oscilloscope: '+label+' phải là số hữu hạn.');
+      return Number(value);
     }
-    for (var gy = 1; gy < 4; gy++) {
-      var y = padT + (plotH * gy) / 4;
-      svg.appendChild(svgEl('line', { x1: padL, y1: y, x2: padL + plotW, y2: y, stroke: gridCol, 'stroke-width': 1 }));
-    }
-    svg.appendChild(svgEl('line', { x1: padL, y1: midY, x2: padL + plotW, y2: midY, stroke: axisCol, 'stroke-width': 1.4, 'stroke-dasharray': '5 4' }));
-
-    // Dedicated row 1 for Title (y=19) and row 2 for Channel Legends (y=40) so neither ever squeezes or truncates!
-    if (hasOscTitle) {
-      var cleanTtl = _clipLabel(opts.title, 68);
-      var ttl = svgEl('text', {
-        x: padL, y: 19, fill: ink, 'font-size': _titleFontSize(cleanTtl, 12.6), 'font-weight': 800,
-        'font-family': 'Be Vietnam Pro, system-ui, sans-serif',
-      });
-      ttl.textContent = cleanTtl;
-      svg.appendChild(ttl);
-    }
-
-    var legendY = hasOscTitle ? 40 : 24;
-    var curLegendX = W - padR;
-    channels.forEach(function (ch, idx) {
-      var rawChLbl = String(ch.label || ch.name || ('CH' + (idx + 1))).trim();
-      var shortChLbl = _clipLabel(rawChLbl, channels.length >= 3 ? 22 : 30);
-      var fullBadge = '● ' + shortChLbl;
-      var lb = svgEl('text', {
-        x: curLegendX, y: legendY, 'text-anchor': 'end', fill: ch.color || '#38BDF8',
-        'font-size': 10.8, 'font-weight': 800, 'font-family': 'Be Vietnam Pro, system-ui, sans-serif',
-      });
-      lb.textContent = fullBadge;
-      svg.appendChild(lb);
-      curLegendX -= Math.round(fullBadge.length * 6.7 + 18);
-    });
-
-    function resolveDuty(ch) {
-      var raw = ch.duty !== undefined ? Number(ch.duty)
-        : (ch.dutyCycle !== undefined ? Number(ch.dutyCycle)
-          : (ch.dutyPct !== undefined ? Number(ch.dutyPct) : 0.5));
-      if (!Number.isFinite(raw)) return 0.5;
-      if (raw > 1) raw = raw / 100;
-      return Math.max(0.05, Math.min(0.95, raw));
-    }
-
-    function resolvePhaseRad(ch) {
-      if (ch.phaseDeg !== undefined && Number.isFinite(Number(ch.phaseDeg))) {
-        return (Number(ch.phaseDeg) * Math.PI) / 180;
+    var seconds = opts.windowSeconds === undefined ? null : number(opts.windowSeconds,'windowSeconds');
+    if(seconds!==null && seconds<=0) throw new RangeError('PhysicsViz.oscilloscope: windowSeconds phải dương.');
+    function model(raw,index) {
+      if(!raw || typeof raw!=='object') throw new TypeError('PhysicsViz.oscilloscope: kênh không hợp lệ.');
+      var shape=String(raw.type || raw.waveform || raw.wave || 'sin').toLowerCase();
+      shape=aliases[shape] || shape;
+      if(typeof raw.fn!=='function' && supported.indexOf(shape)<0) throw new RangeError('PhysicsViz.oscilloscope: dạng tín hiệu chưa hỗ trợ: '+shape);
+      if(raw.freqHz!==undefined && seconds===null) throw new RangeError('PhysicsViz.oscilloscope: freqHz cần windowSeconds.');
+      var cycles=raw.freqHz===undefined?number(raw.freq===undefined?1:raw.freq,'freq'):number(raw.freqHz,'freqHz')*seconds;
+      // Report an unsupported resolution instead of silently substituting another frequency.
+      if(cycles<0 || cycles>1024) throw new RangeError('PhysicsViz.oscilloscope: cần từ 0 đến 1024 chu kỳ trong khung.');
+      var amplitude=number(raw.amp ?? raw.amplitude ?? 1,'amp');
+      var decay=number(raw.decay ?? 2.8,'decay');
+      if(amplitude<0 || decay<0) throw new RangeError('PhysicsViz.oscilloscope: biên độ và hệ số suy giảm phải không âm.');
+      var offset=number(raw.offset ?? 0,'offset');
+      var tau=1/4.5;
+      if(shape==='charge'){
+        if(raw.tauSeconds!==undefined && seconds===null)throw new RangeError('PhysicsViz.oscilloscope: tauSeconds cần windowSeconds.');
+        tau=raw.tauSeconds===undefined?number(raw.tau ?? tau,'tau'):number(raw.tauSeconds,'tauSeconds')/seconds;
+        if(tau<=0)throw new RangeError('PhysicsViz.oscilloscope: hằng số thời gian phải dương.');
       }
-      var ph = Number(ch.phase) || 0;
-      if (Math.abs(ph) > Math.PI * 2 + 0.15) return (ph * Math.PI) / 180;
-      return ph;
+      var phase=number(raw.phaseDeg ?? raw.phaseRad ?? raw.phase ?? 0,'phase');
+      if(raw.phaseDeg!==undefined || (raw.phaseRad===undefined && Math.abs(phase)>TAU+.15)) phase=phase*Math.PI/180;
+      var duty=number(raw.dutyPct ?? raw.duty ?? raw.dutyCycle ?? .5,'duty');
+      if(raw.dutyPct!==undefined || duty>1) duty/=100;
+      if(duty<0 || duty>1) throw new RangeError('PhysicsViz.oscilloscope: hệ số lấp đầy nằm ngoài 0–100%.');
+      return {shape:shape,cycles:cycles,amp:amplitude,offset:offset,phase:phase,decay:decay,duty:duty,tau:tau,
+        bipolar:raw.bipolar===true,fn:raw.fn,envelope:raw.showEnvelope!==false,
+        label:String(raw.label || raw.name || ('CH'+(index+1))),color:raw.color || colors[index%colors.length],
+        illustrative:typeof raw.fn!=='function' && (raw.amp===undefined && raw.amplitude===undefined || (shape!=='charge' && raw.freq===undefined && raw.freqHz===undefined) || shape==='pwm' && raw.dutyPct===undefined && raw.duty===undefined && raw.dutyCycle===undefined || shape==='damped' && raw.decay===undefined || shape==='charge' && raw.tau===undefined && raw.tauSeconds===undefined)};
     }
-
-    function evalWave(ch, u) {
-      if (typeof ch.fn === 'function') return ch.fn(u);
-      var freq = Math.max(0.5, Math.min(10, Number(ch.freq) || 2.5));
-      var amp = ch.amp !== undefined ? Number(ch.amp) : (ch.amplitude !== undefined ? Number(ch.amplitude) : 0.72);
-      if (!Number.isFinite(amp) || amp <= 0) amp = 0.72;
-      if (amp > 1.2) amp = Math.min(0.88, amp / (amp > 10 ? 240 : 12));
-      var offset = Number(ch.offset) || 0;
-      var ph = resolvePhaseRad(ch);
-      var typ = String(ch.type || ch.waveform || ch.wave || 'sin').toLowerCase();
-      var arg = u * Math.PI * 2 * freq + ph;
-      var v;
-      if (typ === 'cos' || typ === 'cosine') {
-        v = amp * Math.cos(arg);
-      } else if (typ === 'pwm' || typ === 'pulse') {
-        var duty = resolveDuty(ch);
-        var cyc = ((u * freq + ph / (Math.PI * 2)) % 1 + 1) % 1;
-        var baseLo = ch.bipolar ? -amp : -amp * 0.12;
-        v = cyc < duty ? amp : baseLo;
-      } else if (typ === 'square') {
-        v = Math.sin(arg) >= 0 ? amp : -amp;
-      } else if (typ === 'triangle') {
-        v = ((2 * amp) / Math.PI) * Math.asin(Math.sin(arg));
-      } else if (typ === 'sawtooth' || typ === 'saw') {
-        var sc = ((u * freq + ph / (Math.PI * 2)) % 1 + 1) % 1;
-        v = amp * (2 * sc - 1);
-      } else if (typ === 'damped' || typ === 'decay' || typ === 'rlc') {
-        var decay = Number(ch.decay) > 0 ? Number(ch.decay) : 2.8;
-        v = amp * Math.exp(-u * decay) * Math.sin(arg);
-      } else if (typ === 'rectified' || typ === 'full-wave' || typ === 'bridge') {
-        v = Math.abs(amp * Math.sin(arg));
-      } else if (typ === 'half-wave') {
-        v = Math.max(0, amp * Math.sin(arg));
-      } else if (typ === 'rc-charge' || typ === 'charge') {
-        v = amp * (1 - 2 * Math.exp(-u * 4.5));
-      } else {
-        v = amp * Math.sin(arg);
+    function value(ch,u) {
+      if(typeof ch.fn==='function') return number(ch.fn(u),'fn(t)');
+      var angle=TAU*u*ch.cycles+ch.phase,cycle=u*ch.cycles+ch.phase/TAU;
+      var part=cycle-Math.floor(cycle),s=Math.sin(angle);
+      switch(ch.shape) {
+        case 'cos': s=Math.cos(angle);break;
+        case 'pwm': s=part<ch.duty?1:(ch.bipolar?-1:0);break;
+        case 'square': s=part<.5?1:-1;break;
+        case 'triangle': s=2*Math.asin(s)/Math.PI;break;
+        case 'saw': s=2*part-1;break;
+        case 'damped': s*=Math.exp(-u*ch.decay);break;
+        case 'rectified': s=Math.abs(s);break;
+        case 'half-wave': s=Math.max(0,s);break;
+        case 'charge': s=-Math.expm1(-u/ch.tau);break;
       }
-      return v + offset;
+      return ch.offset+ch.amp*s;
     }
-
-    var waveLayer = svgEl('g');
-    svg.appendChild(waveLayer);
-
-    // Optional measurement summary on bottom-right & time axis on bottom-left/center
-    var autoReadout = opts.readout || opts.measurement || '';
-    if (!autoReadout) {
-      var pwmChs = channels.filter(function (c) { return /pwm|pulse/i.test(String(c.type || c.waveform || '')); });
-      if (pwmChs.length > 0) {
-        autoReadout = pwmChs.map(function (c, idx) {
-          return 'D' + (pwmChs.length > 1 ? (idx + 1) : '') + ' = ' + Math.round(resolveDuty(c) * 100) + '%';
-        }).join(' · ');
-      }
-    }
-
-    var xLblText = autoReadout ? _clipLabel(opts.xLabel || 't (ms/div)', 22) : _clipLabel(opts.xLabel || 'Trục thời gian t (ms/div)', 36);
-    var xLbl = svgEl('text', {
-      x: autoReadout ? padL : (padL + plotW / 2), y: H - 14,
-      'text-anchor': autoReadout ? 'start' : 'middle', fill: axisCol,
-      'font-size': 10.8, 'font-weight': 700, 'font-family': 'Be Vietnam Pro, system-ui, sans-serif',
-    });
-    xLbl.textContent = xLblText;
-    svg.appendChild(xLbl);
-
-    var readoutEl = null;
-    if (autoReadout) {
-      var maxRoChars = Math.max(28, Math.floor((plotW - xLblText.length * 6.8 - 20) / 6.6));
-      readoutEl = svgEl('text', {
-        x: W - padR, y: H - 14, 'text-anchor': 'end', fill: dark ? '#34D399' : '#047857',
-        'font-size': 10.6, 'font-weight': 800, 'font-family': 'ui-monospace, monospace',
-      });
-      readoutEl.textContent = _clipLabel(autoReadout, Math.min(54, maxRoChars));
-      svg.appendChild(readoutEl);
-    }
-
-    host.appendChild(svg);
-
-    var lastProg = 0.85;
-    function setProgress(p) {
-      lastProg = Math.max(0.08, clamp01(p));
-      var prog = lastProg;
-      waveLayer.innerHTML = '';
-      var steps = 220; // high resolution for crisp vertical PWM edges!
-      var maxIdx = Math.max(3, Math.floor(steps * prog));
-
-      // Vertical sweep trigger cursor
-      var curSweepX = padL + (maxIdx / steps) * plotW;
-      waveLayer.appendChild(svgEl('line', {
-        x1: curSweepX.toFixed(1), y1: padT + 2, x2: curSweepX.toFixed(1), y2: padT + plotH - 2,
-        stroke: dark ? 'rgba(56,189,248,0.28)' : 'rgba(2,132,199,0.24)', 'stroke-width': 1.2, 'stroke-dasharray': '3 3',
-      }));
-
-      // Auto vertical separation when multiple PWM channels would completely overlap at +amp/-amp
-      var multiPwm = channels.length >= 2 && channels.every(function (c) {
-        return /pwm|pulse|square/i.test(String(c.type || c.waveform || ''));
-      });
-
-      channels.forEach(function (ch, chIdx) {
-        var laneMidY = multiPwm
-          ? (padT + plotH * (chIdx === 0 ? 0.30 : chIdx === 1 ? 0.72 : 0.5))
-          : midY;
-        var laneScale = multiPwm ? (plotH * 0.17) : (plotH * 0.43);
-
-        // Optional dashed exponential envelope for damped RLC oscillation
-        var typ = String(ch.type || ch.waveform || '').toLowerCase();
-        if ((typ === 'damped' || typ === 'decay' || typ === 'rlc') && ch.showEnvelope !== false) {
-          var decay = Number(ch.decay) > 0 ? Number(ch.decay) : 2.8;
-          var ampEnv = Math.min(0.92, Number(ch.amp) || 0.78);
-          var envTop = [], envBot = [];
-          for (var ei = 0; ei <= maxIdx; ei += 2) {
-            var eu = ei / steps;
-            var ex = padL + eu * plotW;
-            var ev = ampEnv * Math.exp(-eu * decay);
-            envTop.push((ei === 0 ? 'M ' : 'L ') + ex.toFixed(1) + ' ' + (laneMidY - ev * laneScale).toFixed(1));
-            envBot.push((ei === 0 ? 'M ' : 'L ') + ex.toFixed(1) + ' ' + (laneMidY + ev * laneScale).toFixed(1));
+    function sweepPoints(ch) {
+      if((ch.shape==='pwm' || ch.shape==='square') && !ch.fn && ch.cycles>0){
+        var duty=ch.shape==='square'?.5:ch.duty,phase=ch.phase/TAU;
+        var low=ch.offset+(ch.shape==='square'||ch.bipolar?-ch.amp:0), high=ch.offset+ch.amp;
+        var points=[[0,value(ch,0)]];
+        if(duty>0 && duty<1){
+          for(var i=Math.floor(phase);i<=Math.ceil(phase+ch.cycles);i++){
+            var rising=(i-phase)/ch.cycles,falling=(i+duty-phase)/ch.cycles;
+            if(rising>0 && rising<=1)points.push([rising,low],[rising,high]);
+            if(falling>0 && falling<=1)points.push([falling,high],[falling,low]);
           }
-          waveLayer.appendChild(svgEl('path', { d: envTop.join(' '), fill: 'none', stroke: '#F43F5E', 'stroke-width': 1.4, 'stroke-dasharray': '4 3', opacity: 0.72 }));
-          waveLayer.appendChild(svgEl('path', { d: envBot.join(' '), fill: 'none', stroke: '#F43F5E', 'stroke-width': 1.4, 'stroke-dasharray': '4 3', opacity: 0.72 }));
         }
-
-        var pts = [];
-        for (var i = 0; i <= maxIdx; i++) {
-          var u = i / steps;
-          var x = padL + u * plotW;
-          var val = evalWave(ch, u);
-          var y = laneMidY - Math.max(-0.96, Math.min(0.96, val)) * laneScale;
-          pts.push((i === 0 ? 'M ' : 'L ') + x.toFixed(1) + ' ' + y.toFixed(1));
+        if(points[points.length-1][0]<1)points.push([1,points[points.length-1][1]]);
+        return points;
+      }
+      var count=Math.max(220,Math.ceil(ch.cycles)*32);
+      return Array.from({length:count+1},function(_,i){var u=i/count;return [u,value(ch,u)];});
+    }
+    function format(n){return String(Number(n.toPrecision(7)));}
+    function prepare(list){
+      if(!Array.isArray(list))throw new TypeError('PhysicsViz.oscilloscope: channels phải là một danh sách.');
+      return list.map(function(raw,index){var ch=model(raw,index);ch.points=sweepPoints(ch);return ch;});
+    }
+    if(host.matches('.h5-stage[data-shell="frameless-canvas"] .h5-body > .st-canvas:first-child')) {
+      host.classList.add('physics-scope-stage');
+      var doc=host.ownerDocument;
+      if(!doc.getElementById('physics-scope-layout')) {
+        var style=doc.createElement('style');
+        style.id='physics-scope-layout';
+        style.textContent='@media (orientation:portrait){.h5-stage[data-shell="frameless-canvas"] .h5-body > .physics-scope-stage,.physics-scope-stage > svg{height:62vh;min-height:62vh!important}}';
+        doc.head.appendChild(style);
+      }
+    }
+    var rawChannels=opts.channels ?? opts.waves ?? opts.signals ?? [];
+    var channels=prepare(rawChannels);
+    var progress=.85, svg, layer, layout, lastWidth=0, lastHeight=0;
+    function label(x,y,text,size,color,anchor){
+      var t=svgEl('text',{x:x,y:y,fill:color,'font-size':size,'text-anchor':anchor || 'start','font-family':'system-ui,sans-serif','font-weight':600});
+      t.textContent=text;svg.appendChild(t);
+    }
+    function render() {
+      var box=host.getBoundingClientRect();
+      lastWidth=box.width;lastHeight=box.height;
+      var portrait=box.height>box.width && box.width>0;
+      var w=portrait?360:640,left=50,right=w-16;
+      var y=18, font=portrait?13:14;
+      var context=document.createElement('canvas').getContext('2d');
+      context.font='600 '+font+'px system-ui';
+      function lines(text,color){
+        var line='';
+        for(var word of String(text).split(/\s+/)){
+          if(line && context.measureText(line+' '+word).width>w-26){label(12,y,line,font,color);y+=19;line='';}
+          for(var ch of ((line?' ':'')+word)){
+            if(line && context.measureText(line+ch).width>w-26){label(12,y,line,font,color);y+=19;line='';}
+            line+=ch;
+          }
         }
-        waveLayer.appendChild(svgEl('path', {
-          d: pts.join(' '), fill: 'none', stroke: ch.color || '#38BDF8',
-          'stroke-width': 2.6, 'stroke-linecap': 'round', 'stroke-linejoin': 'round',
-        }));
-        var lastU = maxIdx / steps;
-        var lastX = padL + lastU * plotW;
-        var lastY = laneMidY - Math.max(-0.96, Math.min(0.96, evalWave(ch, lastU))) * laneScale;
-        waveLayer.appendChild(svgEl('circle', {
-          cx: lastX.toFixed(1), cy: lastY.toFixed(1), r: 4.5,
-          fill: ch.color || '#38BDF8', stroke: dark ? '#0F172A' : '#FFFFFF', 'stroke-width': 1.5,
-        }));
+        if(line){label(12,y,line,font,color);y+=19;}
+      }
+      svg=svgEl('svg',{width:'100%',height:'100%',role:'img','aria-label':'Máy hiện sóng',style:'display:block;background:'+paper});
+      if(opts.title)lines(opts.title,ink);
+      channels.forEach(function(ch){
+        var description=ch.label;
+        if(ch.shape==='pwm')description+=' · D = '+format(100*ch.duty)+'%';
+        if(ch.illustrative)description+=' · minh họa';
+        lines('● '+description,ch.color);
       });
-    }
-
-    function updateChannel(idx, patch) {
-      var i = Number(idx);
-      if (Number.isFinite(i) && i >= 0 && i < channels.length && patch && typeof patch === 'object') {
-        channels[i] = Object.assign({}, channels[i], patch);
-        setProgress(lastProg);
+      if(!channels.length){
+        lines('Chưa có dữ liệu tín hiệu',ink);
+        svg.setAttribute('viewBox','0 0 '+w+' '+(y+8));
+        layer=null;host.replaceChildren(svg);return;
       }
+      var top=y+5,h=portrait?Math.max(215,Math.min(380,box.height*.49)):182,bottom=top+h;
+      var peak=0;
+      channels.forEach(function(ch){
+        if(!ch.fn)peak=Math.max(peak,Math.abs(ch.offset)+ch.amp);
+        ch.points.forEach(function(pt){peak=Math.max(peak,Math.abs(pt[1]));});
+      });
+      peak=peak||1;
+      layout={left:left,right:right,top:top,bottom:bottom,peak:peak};
+      svg.setAttribute('data-scope-scale',String(peak));
+      if(seconds!==null)svg.setAttribute('data-window-seconds',String(seconds));
+      if(opts.unit){svg.setAttribute('data-scope-unit',String(opts.unit));label(5,top+10,String(opts.unit),11,axis);}
+      svg.appendChild(svgEl('rect',{'data-scope-grid':'',x:left,y:top,width:right-left,height:h,stroke:axis,fill:paper}));
+      [0,.25,.5,.75,1].forEach(function(u){
+        var x=left+(right-left)*u;
+        svg.appendChild(svgEl('line',{x1:x,x2:x,y1:top,y2:bottom,stroke:grid}));
+        label(x,bottom+16,format(seconds===null?u:seconds*u),11,axis,'middle');
+      });
+      [-1,0,1].forEach(function(v){
+        var yy=top+h*(1-v*.88)/2;
+        svg.appendChild(svgEl('line',{x1:left,x2:right,y1:yy,y2:yy,stroke:v?grid:axis}));
+        label(left-4,yy+4,format(v*peak),11,axis,'end');
+      });
+      y=bottom+36;
+      var axisLabel=seconds===null?'Phần thời gian đã quét':'Thời gian t (s)';
+      if(opts.xLabel && seconds===null && !/(?:\b(?:ms|ns|us|s)\b|µs|μs|giây|div)/i.test(opts.xLabel))axisLabel=opts.xLabel;
+      lines(axisLabel,axis);
+      if(opts.readout || opts.measurement)lines(opts.readout || opts.measurement,ink);
+      svg.setAttribute('viewBox','0 0 '+w+' '+(y+3));
+      layer=svgEl('g');svg.appendChild(layer);host.replaceChildren(svg);setProgress(progress);
     }
-
-    function setChannels(nextChannels) {
-      if (Array.isArray(nextChannels) && nextChannels.length) {
-        channels = nextChannels.slice(0, 3);
-        setProgress(lastProg);
+    function setProgress(p) {
+      progress=clamp01(p);if(!layer)return;layer.replaceChildren();
+      var l=layout, mid=(l.top+l.bottom)/2,scale=(l.bottom-l.top)*.44/l.peak;
+      function xy(u,v){return [(l.left+u*(l.right-l.left)).toFixed(3),(mid-v*scale).toFixed(3)];}
+      function draw(points,color,width,dash,channel){
+        var attrs={d:points.map(function(pt,i){return (i?'L ':'M ')+xy(pt[0],pt[1]).join(' ');}).join(' '),fill:'none',stroke:color,'stroke-width':width};
+        if(dash)attrs['stroke-dasharray']=dash;
+        if(channel)attrs['data-scope-channel']=channel.label;
+        layer.appendChild(svgEl('path',attrs));
       }
+      channels.forEach(function(ch){
+        var points=[];
+        for(var pt of ch.points){if(pt[0]>progress)break;points.push(pt);}
+        if(points[points.length-1][0]<progress)points.push([progress,value(ch,progress)]);
+        if(ch.shape==='damped' && ch.envelope && !ch.fn){
+          [-1,1].forEach(function(sign){
+            draw(points.map(function(pt){return [pt[0],ch.offset+sign*ch.amp*Math.exp(-pt[0]*ch.decay)];}),'#BE4662',1.4,'4 3');
+          });
+        }
+        draw(points,ch.color,2.6,null,ch);
+        var end=points[points.length-1], at=xy(end[0],end[1]);
+        layer.appendChild(svgEl('circle',{cx:at[0],cy:at[1],r:3.5,fill:ch.color}));
+      });
+      var x=xy(progress,0)[0];layer.appendChild(svgEl('line',{x1:x,x2:x,y1:l.top,y2:l.bottom,stroke:axis,'stroke-dasharray':'3 4',opacity:.65}));
     }
-
-    setProgress(0.85);
-    return { setProgress: setProgress, update: setProgress, updateChannel: updateChannel, setChannel: updateChannel, setChannels: setChannels };
+    function setChannels(list) {
+      var next=prepare(list);
+      rawChannels=list.map(function(ch){return Object.assign({},ch);});channels=next;render();
+    }
+    function updateChannel(index,patch){
+      if(!Number.isInteger(Number(index)) || !rawChannels[index] || !patch || typeof patch!=='object')return;
+      var next=rawChannels.slice(), merged=Object.assign({},next[index],patch);
+      [['amp','amplitude'],['dutyPct','duty','dutyCycle'],['phaseDeg','phaseRad','phase'],['freqHz','freq'],['tauSeconds','tau'],['type','wave','waveform']].forEach(function(keys){
+        if(keys.some(function(k){return k in patch;}))keys.forEach(function(k){if(!(k in patch))delete merged[k];});
+      });
+      next[index]=merged;setChannels(next);
+    }
+    render();
+    if(typeof ResizeObserver!=='undefined'){
+      var observer=new ResizeObserver(function(){
+        if(!host.isConnected || !host.contains(svg)){observer.disconnect();return;}
+        var rect=host.getBoundingClientRect();if(Math.abs(rect.width-lastWidth)>1 || Math.abs(rect.height-lastHeight)>1)render();
+      });observer.observe(host);
+    }
+    return {setProgress:setProgress,update:setProgress,updateChannel:updateChannel,setChannel:updateChannel,setChannels:setChannels};
   }
 
   /**
@@ -1093,13 +1050,27 @@
     if (!host) return { setProgress: function () {} };
     opts = opts || {};
     var dark = detectDark(opts.dark);
-    var spanNum = Number(opts.span) > 0 ? Number(opts.span) : 12;
-    var spanText = typeof opts.span === 'string' && /[a-zA-Z]/.test(opts.span) && !/\d/.test(opts.span)
-      ? ('Nhịp dầm ' + opts.span.trim() + ' (L = ' + spanNum + ' m)')
-      : ('Nhịp dầm L = ' + spanNum + ' m');
-    var loadKn = Number(opts.loadKn) || 120;
+    var spanInput = opts.span == null ? '12' : String(opts.span).trim();
+    var spanLiteral = spanInput.match(/^(\d+(?:[.,]\d+)?)\s*(?:m)?$/i);
+    var spanNum = spanLiteral ? Number(spanLiteral[1].replace(',', '.')) : null;
+    if (spanNum === null ? !/^[\p{L}][\p{L}–-]*$/u.test(spanInput) : !Number.isFinite(spanNum) || spanNum <= 0) {
+      throw new RangeError('Nhịp dầm phải là số dương theo mét hoặc ký hiệu như L.');
+    }
+    var loadKn = opts.loadKn == null ? 120 : Number(opts.loadKn);
+    if (!Number.isFinite(loadKn) || loadKn < 0 || typeof opts.loadKn === 'boolean' || opts.loadKn === '') {
+      throw new RangeError('Tải tập trung phải là số không âm theo kN.');
+    }
     var unit = opts.unit || 'kN·m';
-    var maxM = Number(opts.maxMoment) || Math.round((loadKn * spanNum) / 4);
+    var momentUnit = String(unit).replace(/[\s.*·×]/g, '').toLowerCase();
+    if (momentUnit !== 'knm' && momentUnit !== 'nm') throw new RangeError('Đơn vị mômen phải là kN·m hoặc N·m.');
+    var fullMoment = spanNum === null ? null : (loadKn * spanNum / 4) * (momentUnit === 'nm' ? 1000 : 1);
+    if (fullMoment !== null && !Number.isFinite(fullMoment)) throw new RangeError('Mômen vượt phạm vi biểu diễn.');
+    if (opts.maxMoment != null && (fullMoment === null || !Number.isFinite(Number(opts.maxMoment)) || Math.abs(Number(opts.maxMoment) - fullMoment) > 1e-8 * Math.max(1, fullMoment))) {
+      throw new RangeError('Mômen nguồn chưa khớp với P × L / 4 của dầm đơn giản chịu tải tại giữa nhịp.');
+    }
+    unit = momentUnit === 'nm' ? 'N·m' : 'kN·m';
+    var spanText = spanNum === null ? 'Nhịp dầm ' + spanInput : 'Nhịp dầm L = ' + spanNum + ' m';
+    function displayValue(n) { return String(Number(n.toPrecision(7))); }
 
     var W = 640, H = 340;
     var bx1 = 90, bx2 = 550;
@@ -1153,21 +1124,26 @@
       var prog = clamp01(p);
       dynLayer.innerHTML = '';
 
-      // True elastic beam deflection sag (f_max grows smoothly across p = 0.08 -> 0.72)
-      var loadP = Math.min(1, Math.max(0.08, prog / 0.72));
-      var sag = 24 * loadP;
+      // All drawings follow the same applied load. The normalized elastic
+      // shape is drawn in pixels because no E or I is supplied to this visual.
+      var loadP = Math.min(1, prog / 0.72);
+      var appliedLoad = loadKn * loadP;
+      var sag = loadKn > 0 ? 24 * loadP : 0;
       var cx = (bx1 + bx2) / 2;
       var hHalf = 8.5;
-      // Quadratic Bezier control point at midspan has y_ctrl = beamY + 2 * sag so midpoint sag = sag!
-      var ctrlYTop = beamY - hHalf + 2 * sag;
-      var ctrlYBot = beamY + hHalf + 2 * sag;
-      var ctrlYMid = beamY + 2 * sag;
+      // Left half: w/w_mid = (3u - u³)/2 for u = 2x/L. Mirror on the right.
+      function elasticPath(y, start, end) {
+        var third = (end - start) / 6;
+        var midY = y + sag;
+        return 'C ' + (start + third) + ' ' + (y + sag / 2) + ' ' + (cx - third) + ' ' + midY + ' ' + cx + ' ' + midY +
+          ' C ' + (cx + third) + ' ' + midY + ' ' + (end - third) + ' ' + (y + sag / 2) + ' ' + end + ' ' + y;
+      }
 
       var beamRibbonD = [
         'M', bx1, (beamY - hHalf),
-        'Q', cx, ctrlYTop.toFixed(1), bx2, (beamY - hHalf),
+        elasticPath(beamY - hHalf, bx1, bx2),
         'L', bx2, (beamY + hHalf),
-        'Q', cx, ctrlYBot.toFixed(1), bx1, (beamY + hHalf),
+        elasticPath(beamY + hHalf, bx2, bx1),
         'Z',
       ].join(' ');
       dynLayer.appendChild(svgEl('path', {
@@ -1178,17 +1154,17 @@
       }));
       // Top fiber in compression (blue) & bottom fiber in tension (coral-red)
       dynLayer.appendChild(svgEl('path', {
-        d: 'M ' + bx1 + ' ' + (beamY - hHalf) + ' Q ' + cx + ' ' + ctrlYTop.toFixed(1) + ' ' + bx2 + ' ' + (beamY - hHalf),
+        d: 'M ' + bx1 + ' ' + (beamY - hHalf) + ' ' + elasticPath(beamY - hHalf, bx1, bx2),
         fill: 'none', stroke: '#0284C7', 'stroke-width': 2.6,
       }));
       dynLayer.appendChild(svgEl('path', {
-        d: 'M ' + bx1 + ' ' + (beamY + hHalf) + ' Q ' + cx + ' ' + ctrlYBot.toFixed(1) + ' ' + bx2 + ' ' + (beamY + hHalf),
+        d: 'M ' + bx1 + ' ' + (beamY + hHalf) + ' ' + elasticPath(beamY + hHalf, bx1, bx2),
         fill: 'none', stroke: '#EF4444', 'stroke-width': 2.6,
       }));
       // Elastic neutral curve
       dynLayer.appendChild(svgEl('path', {
-        d: 'M ' + bx1 + ' ' + beamY + ' Q ' + cx + ' ' + ctrlYMid.toFixed(1) + ' ' + bx2 + ' ' + beamY,
-        fill: 'none', stroke: dark ? '#38BDF8' : '#1D4ED8', 'stroke-width': 1.6, 'stroke-dasharray': '4 3',
+        d: 'M ' + bx1 + ' ' + beamY + ' ' + elasticPath(beamY, bx1, bx2),
+        fill: 'none', stroke: dark ? '#38BDF8' : '#1D4ED8', 'stroke-width': 1.6, 'stroke-dasharray': '4 3', 'data-beam-axis': '1',
       }));
 
       // Deflection indicator f_max at midspan
@@ -1198,54 +1174,55 @@
           stroke: '#10B981', 'stroke-width': 2,
         }));
         var fBadgeBg = svgEl('rect', {
-          x: cx + 10, y: beamY + sag * 0.5 - 8, width: 64, height: 17, rx: 4,
+          x: cx + 10, y: beamY + sag * 0.5 - 8, width: 86, height: 17, rx: 4,
           fill: dark ? 'rgba(15,23,42,0.9)' : 'rgba(255,255,255,0.92)', stroke: '#10B981', 'stroke-width': 1,
         });
         dynLayer.appendChild(fBadgeBg);
         var fLbl = svgEl('text', {
-          x: cx + 42, y: beamY + sag * 0.5 + 4, 'text-anchor': 'middle', fill: dark ? '#34D399' : '#047857',
+          x: cx + 53, y: beamY + sag * 0.5 + 4, 'text-anchor': 'middle', fill: dark ? '#34D399' : '#047857',
           'font-size': 10.2, 'font-weight': 800, 'font-family': 'Be Vietnam Pro, system-ui, sans-serif',
         });
-        fLbl.textContent = 'f_max ↓';
+        fLbl.textContent = 'Võng minh họa';
         dynLayer.appendChild(fLbl);
       }
 
       // Center downward load arrow P tracking deflected top surface!
       var arrTop = 46;
       var arrBot = beamY - hHalf + sag - 4;
-      var curBot = arrTop + (arrBot - arrTop) * Math.min(1, prog / 0.42);
-      dynLayer.appendChild(svgEl('line', { x1: cx, y1: arrTop, x2: cx, y2: curBot.toFixed(1), stroke: '#EF4444', 'stroke-width': 3.8 }));
-      if (prog > 0.14) {
+      var curBot = arrTop + (arrBot - arrTop) * loadP;
+      if (appliedLoad > 0) {
+        dynLayer.appendChild(svgEl('line', { x1: cx, y1: arrTop, x2: cx, y2: curBot.toFixed(1), stroke: '#EF4444', 'stroke-width': 3.8 }));
         dynLayer.appendChild(svgEl('polygon', {
           points: cx + ',' + (curBot + 4).toFixed(1) + ' ' + (cx - 8) + ',' + (curBot - 10).toFixed(1) + ' ' + (cx + 8) + ',' + (curBot - 10).toFixed(1),
           fill: '#EF4444',
         }));
-        var pLbl = svgEl('text', {
+      }
+      var pLbl = svgEl('text', {
           x: cx + 14, y: 68, fill: '#EF4444', 'font-size': 12.5, 'font-weight': 900,
           'font-family': 'Be Vietnam Pro, system-ui, sans-serif',
         });
-        pLbl.textContent = 'P = ' + loadKn + ' kN';
-        dynLayer.appendChild(pLbl);
-      }
+      pLbl.textContent = 'P = ' + displayValue(appliedLoad) + ' kN';
+      dynLayer.appendChild(pLbl);
 
       // Moment diagram M(x) below beam
-      var mProg = Math.max(0, Math.min(1, (prog - 0.22) / 0.56));
-      var depth = 82 * mProg;
+      var depth = loadKn > 0 ? 82 * loadP : 0;
       dynLayer.appendChild(svgEl('line', {
         x1: bx1, y1: mBaseY, x2: bx2, y2: mBaseY, stroke: muted, 'stroke-width': 1.4, 'stroke-dasharray': '4 4',
       }));
-      if (mProg > 0.04) {
+      if (depth > 0) {
         dynLayer.appendChild(svgEl('polygon', {
           points: bx1 + ',' + mBaseY + ' ' + cx + ',' + (mBaseY + depth).toFixed(1) + ' ' + bx2 + ',' + mBaseY,
           fill: 'rgba(245,158,11,0.25)', stroke: '#D97706', 'stroke-width': 2.6,
         }));
-        var mLbl = svgEl('text', {
+      }
+      var mLbl = svgEl('text', {
           x: cx, y: (mBaseY + depth + 19).toFixed(1), 'text-anchor': 'middle', fill: dark ? '#FBBF24' : '#B45309',
           'font-size': 12.5, 'font-weight': 900, 'font-family': 'Be Vietnam Pro, system-ui, sans-serif',
         });
-        mLbl.textContent = 'M_max = ' + Math.round(maxM * mProg) + ' ' + unit;
-        dynLayer.appendChild(mLbl);
-      }
+      mLbl.textContent = appliedLoad === 0 ? 'M_max = 0 ' + unit : fullMoment === null
+        ? 'M_max = P × ' + spanInput + ' / 4'
+        : 'M_max = ' + displayValue(fullMoment * loadP) + ' ' + unit;
+      dynLayer.appendChild(mLbl);
     }
 
     setProgress(0.85);
@@ -2160,73 +2137,99 @@
     return cut.trim() + '…';
   }
 
-  // ---- 10. Automatic Control: Exact PID / 2nd-Order Step Response Solver ----
+  // ---- 10. Unit-step response for the PID loop or canonical second-order system ----
+  var pidClipSerial = 0;
+  var stepObservers = new WeakMap();
   function pidStepResponse(target, opts) {
     var host = typeof target === 'string' ? document.querySelector(target) : target;
     if (!host) return { setProgress: function () {}, update: function () {} };
     var isDark = _pDark(opts);
-    var kp = opts && opts.kp !== undefined ? Number(opts.kp) : 4.2;
-    var ki = opts && opts.ki !== undefined ? Number(opts.ki) : 2.0;
-    var kd = opts && opts.kd !== undefined ? Number(opts.kd) : 0.8;
-    var useSecondOrder = Boolean(opts && (opts.zeta !== undefined || opts.wn !== undefined) && opts.kp === undefined);
-    var zeta = Math.max(0.05, Number(opts && opts.zeta) || 0.35);
-    var wn = Math.max(0.4, Number(opts && opts.wn) || 2.5);
-    var tMax = Math.max(4, Number(opts && opts.tMax) || 10);
-    var title = (opts && opts.title) || (useSecondOrder
-      ? ('Đáp ứng Bước Hệ bậc 2 (ζ = ' + zeta.toFixed(2) + ', ωn = ' + wn.toFixed(1) + ' rad/s)')
-      : ('Đáp ứng Quá độ Bộ điều khiển PID (Kp=' + kp + ', Ki=' + ki + ', Kd=' + kd + ')'));
-
-    // Deterministic numerical simulation (200 points)
-    var pts = [];
-    var peak = 0;
-    var steps = 200;
-    var dt = tMax / steps;
+    opts = opts || {};
+    var defaults = [];
+    function parameter(key, fallback) {
+      if (opts[key] === undefined) { defaults.push(key); return fallback; }
+      var raw = opts[key];
+      if ((typeof raw !== 'number' && typeof raw !== 'string') || String(raw).trim() === '' || !Number.isFinite(Number(raw))) {
+        throw new RangeError('Tham số không hợp lệ: ' + key);
+      }
+      return Number(raw);
+    }
+    var useSecondOrder = opts.zeta !== undefined || opts.wn !== undefined;
+    if (useSecondOrder && [opts.kp, opts.ki, opts.kd].some(function (v) { return v !== undefined; })) {
+      throw new RangeError('Chọn một mô hình: hệ bậc hai chuẩn hoặc bộ điều khiển PID.');
+    }
+    var tMax = parameter('tMax', 10);
+    var kp, ki, kd, zeta, wn, rate, ess;
     if (useSecondOrder) {
-      for (var i = 0; i <= steps; i++) {
-        var t = i * dt;
-        var y = 1;
-        if (zeta < 0.999) {
-          var wd = wn * Math.sqrt(1 - zeta * zeta);
-          var phi = Math.acos(zeta);
-          y = 1 - (Math.exp(-zeta * wn * t) / Math.sqrt(1 - zeta * zeta)) * Math.sin(wd * t + phi);
-        } else {
-          y = 1 - Math.exp(-wn * t) * (1 + wn * t);
-        }
-        if (y > peak) peak = y;
-        pts.push({ t: t, y: y });
-      }
+      zeta = parameter('zeta', 0.35);
+      wn = parameter('wn', 2.5);
+      if (wn <= 0 || zeta < 0) throw new RangeError('Cần ωn > 0 và ζ ≥ 0.');
+      rate = wn * (zeta > 1 ? zeta + Math.sqrt(zeta*zeta-1) : 1);
+      ess = zeta > 0 ? 0 : null;
     } else {
-      // Closed-loop PID controlling 2nd-order plant: y'' + 1.6 y' + 1.0 y = u(t)
-      var yv = 0, dyv = 0, integ = 0, prevErr = 1;
-      var subSteps = 4;
-      var h = dt / subSteps;
-      for (var s = 0; s <= steps; s++) {
-        var tm = s * dt;
-        if (yv > peak) peak = yv;
-        pts.push({ t: tm, y: yv });
-        for (var k = 0; k < subSteps; k++) {
-          var err = 1 - yv;
-          integ += err * h;
-          var deriv = (err - prevErr) / h;
-          prevErr = err;
-          var u = kp * err + ki * integ + kd * deriv;
-          var ddy = u - 1.6 * dyv - 1.0 * yv;
-          dyv += ddy * h;
-          yv += dyv * h;
+      kp = parameter('kp', 4.2);
+      ki = parameter('ki', 2);
+      kd = parameter('kd', 0.8);
+      var damping = 1.6 + kd, stiffness = 1 + kp;
+      // Cubic closed-loop denominator s³ + damping*s² + stiffness*s + Ki.
+      // For Ki = 0 the unused integrator cancels.
+      var stable = damping > 0 && stiffness > 0 && (ki === 0 || (ki > 0 && damping * stiffness > ki));
+      ess = stable ? (ki === 0 ? 100 / stiffness : 0) : null;
+      rate = Math.max(1, Math.abs(damping), Math.sqrt(Math.abs(stiffness)), Math.cbrt(Math.abs(ki)));
+    }
+    var steps = Math.max(200, Math.ceil(tMax * rate * 12));
+    if (!(tMax > 0) || !Number.isFinite(steps) || steps > 12000) {
+      throw new RangeError('Khoảng quan sát phải dương và đủ ngắn để phân giải đường đáp ứng.');
+    }
+    var title = opts.title || (useSecondOrder ? 'Đáp ứng bước của hệ bậc hai' : 'Đáp ứng bước của vòng điều khiển PID');
+    var model = useSecondOrder ? 'ζ = ' + zeta + ' · ωn = ' + wn + ' rad/s' :
+      'P(s) = 1/(s² + 1,6s + 1) · D trên đầu ra · Kp = ' + kp + ' · Ki = ' + ki + ' · Kd = ' + kd;
+    var modelDefaults = defaults.filter(function(key) { return key !== 'tMax'; });
+    if (modelDefaults.length) model += ' · Minh họa: ' + modelDefaults.join(', ');
+    var pts = [], peak = 0, trough = 0;
+    var dt = tMax / steps;
+    var yv = 0, velocity = 0, integral = 0;
+    function accel(y, v, eInt) { return kp - stiffness*y - damping*v + ki*eInt; }
+    for (var i = 0; i <= steps; i++) {
+      var t = i * dt;
+      if (useSecondOrder) {
+        var x = wn*t;
+        if (zeta < 1) {
+          var q = Math.sqrt((1-zeta)*(1+zeta));
+          yv = 1 - Math.exp(-zeta*x) * (Math.cos(q*x) + zeta*Math.sin(q*x)/q);
+        } else if (zeta === 1) {
+          yv = 1 - Math.exp(-x)*(1+x);
+        } else {
+          var gap = Math.sqrt((zeta-1)*(zeta+1));
+          var slow = 1/(zeta+gap);
+          yv = 1 - Math.exp(-slow*x)*(1 - slow*Math.expm1(-2*gap*x)/(2*gap));
         }
       }
-    }
-
-    var finalY = pts[pts.length - 1].y;
-    var overshootPct = Math.max(0, Math.round(((peak - 1) / 1) * 1000) / 10);
-    var settlingT = tMax;
-    for (var j = pts.length - 1; j >= 0; j--) {
-      if (Math.abs(pts[j].y - 1) > 0.02) {
-        settlingT = pts[Math.min(pts.length - 1, j + 1)].t;
-        break;
+      if (!Number.isFinite(yv) || Math.abs(yv) > 1e100) throw new RangeError('Đáp ứng vượt miền biểu diễn.');
+      peak = Math.max(peak, yv);
+      trough = Math.min(trough, yv);
+      pts.push({t:t,y:yv});
+      if (!useSecondOrder && i < steps) {
+        // RK4 for y, its velocity and the integral of the unit-step error.
+        var a1 = accel(yv,velocity,integral), e1 = 1-yv;
+        var v2 = velocity + dt*a1/2, y2 = yv + dt*velocity/2;
+        var a2 = accel(y2,v2,integral+dt*e1/2), e2 = 1-y2;
+        var v3 = velocity + dt*a2/2, y3 = yv + dt*v2/2;
+        var a3 = accel(y3,v3,integral+dt*e2/2), e3 = 1-y3;
+        var v4 = velocity + dt*a3, y4 = yv + dt*v3;
+        var a4 = accel(y4,v4,integral+dt*e3);
+        yv += dt*(velocity+2*v2+2*v3+v4)/6;
+        velocity += dt*(a1+2*a2+2*a3+a4)/6;
+        integral += dt*(e1+2*e2+2*e3+1-y4)/6;
       }
     }
-    var ess = Math.round(Math.abs(1 - finalY) * 1000) / 10;
+    var overshootPct = Math.max(0, Math.round((peak-1)*1000)/10);
+    var settlingT = null;
+    if (ess !== null && ess <= 2 && Math.abs(pts[steps].y-1) <= 0.02) {
+      for (var j = steps-1; j >= 0; j--) {
+        if (Math.abs(pts[j].y-1) > 0.02) { settlingT = pts[j+1].t; break; }
+      }
+    }
 
     var bg = isDark ? '#0B1324' : '#FFFFFF';
     var panel = isDark ? '#111C33' : '#F8FAFC';
@@ -2235,227 +2238,319 @@
     var muted = isDark ? '#94A3B8' : '#475569';
     var grid = isDark ? 'rgba(148,163,184,0.14)' : 'rgba(15,23,42,0.08)';
 
-    var vbW = 540, vbH = 310;
-    var padL = 46, padR = 20, padT = 46, padB = 64;
-    var plotW = vbW - padL - padR, plotH = vbH - padT - padB;
-    var maxY = Math.max(1.45, peak * 1.12);
-    function px(t) { return padL + (t / tMax) * plotW; }
-    function py(y) { return padT + plotH - (Math.max(-0.1, y) / maxY) * plotH; }
+    function isPortrait() { return window.innerHeight > window.innerWidth; }
+    function render(portrait) {
+      var vbW = portrait ? 360 : 540, vbH = portrait ? 446 : 310;
+      var padL = 46, padR = 20, padT = portrait ? 100 : 46, padB = portrait ? 142 : 64;
+      var plotW = vbW - padL - padR, plotH = vbH - padT - padB;
+      var maxY = Math.max(1.45, peak * 1.12), minY = Math.min(0, trough * 1.12);
+      function px(t) { return padL + t / tMax * plotW; }
+      function py(y) { return padT + plotH * (maxY-y) / (maxY-minY); }
 
-    host.innerHTML = '';
-    var svg = _pEl('svg', {
-      viewBox: '0 0 ' + vbW + ' ' + vbH, width: '100%', height: '100%', preserveAspectRatio: 'xMidYMid meet',
-      style: 'display:block;border-radius:12px;background:' + bg + ';border:1px solid ' + border + ';font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;',
-    });
+      host.innerHTML = '';
+      var svg = _pEl('svg', {
+        viewBox: '0 0 ' + vbW + ' ' + vbH, width: '100%', height: '100%', preserveAspectRatio: 'xMidYMid meet',
+        style: 'display:block;border-radius:12px;background:' + bg + ';border:1px solid ' + border + ';font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;',
+      });
 
-    svg.appendChild(_pEl('text', { x: 16, y: 22, fill: ink, 'font-size': '11.2', 'font-weight': '800' }, _pTrunc(title, 38)));
-    svg.appendChild(_pEl('text', { x: vbW - 16, y: 22, 'text-anchor': 'end', fill: overshootPct <= 25 ? '#059669' : '#DC2626', 'font-size': '10', 'font-weight': '800' },
-      'Vọt lố Mp = ' + overshootPct.toFixed(1) + '% · Ts = ' + settlingT.toFixed(2) + 's'));
+      svg.setAttribute('data-step-response','1');
+      if (portrait) svg.setAttribute('data-studio-portrait-layout','1');
+      host.appendChild(svg);
+      var nextY = 18;
+      function header(value, size, fill, weight) {
+        var words = String(value).split(/\s+/);
+        function newLine(text) {
+          var element = _pEl('text', {x:16,y:nextY,fill:fill,'font-size':size,'font-weight':weight},text);
+          svg.appendChild(element);
+          return element;
+        }
+        var line = newLine('');
+        for (var word of words) {
+          var previous = line.textContent;
+          line.textContent = previous ? previous + ' ' + word : word;
+          if (line.getComputedTextLength() <= vbW-32) continue;
+          line.textContent = previous;
+          if (previous) { nextY += size+3; line = newLine(''); }
+          for (var ch of word) {
+            var prefix = line.textContent;
+            line.textContent = prefix+ch;
+            if (prefix && line.getComputedTextLength() > vbW-32) {
+              line.textContent = prefix;
+              nextY += size+3;
+              line = newLine(ch);
+            }
+          }
+        }
+        nextY += size+5;
+      }
+      header(title, portrait ? 15 : 13, ink, '800');
+      header(model, portrait ? 12 : 10, muted, '600');
+      padT = nextY+8;
+      vbH = Math.max(vbH,padT+padB+(portrait ? 238 : 160));
+      plotH = vbH-padT-padB;
+      svg.setAttribute('viewBox','0 0 '+vbW+' '+vbH);
+      // ±2% settling tolerance band around y = 1.0
+      var bandTop = py(1.02), bandBot = py(0.98);
+      svg.appendChild(_pEl('rect', { x: padL, y: bandTop.toFixed(1), width: plotW, height: (bandBot - bandTop).toFixed(2), fill: 'rgba(5,150,105,0.14)' }));
 
-    // ±2% settling tolerance band around y = 1.0
-    var bandTop = py(1.02), bandBot = py(0.98);
-    svg.appendChild(_pEl('rect', { x: padL, y: bandTop.toFixed(1), width: plotW, height: Math.max(3, bandBot - bandTop).toFixed(1), fill: 'rgba(5,150,105,0.14)' }));
+      // Grid & axes
+      var ticks = [0, 0.5, 1.0, 1.4];
+      if (trough < -0.1) ticks.push(trough);
+      if (peak > 1.6) ticks.push(peak);
+      ticks.forEach(function (v) {
+        if (v > maxY) return;
+        var gy = py(v);
+        svg.appendChild(_pEl('line', { x1: padL, y1: gy.toFixed(1), x2: vbW - padR, y2: gy.toFixed(1), stroke: v === 1 ? '#059669' : grid, 'stroke-width': v === 1 ? '1.5' : '1', 'stroke-dasharray': v === 1 ? '6 4' : '' }));
+        svg.appendChild(_pEl('text', { 'data-step-axis':'y', x: padL - 6, y: (gy + 3).toFixed(1), 'text-anchor': 'end', fill: v === 1 ? '#059669' : muted, 'font-size': '8.8', 'font-weight': '700' }, v.toFixed(1)));
+      });
+      for (var tk = 0; tk <= 5; tk++) {
+        var tv = (tMax / 5) * tk;
+        svg.appendChild(_pEl('text', { 'data-step-axis':'x', x: px(tv).toFixed(1), y: padT + plotH + 15, 'text-anchor': 'middle', fill: muted, 'font-size': '8.8', 'font-weight': '700' }, Number(tv.toPrecision(4)) + 's'));
+      }
 
-    // Grid & axes
-    [0, 0.5, 1.0, 1.4].forEach(function (v) {
-      if (v > maxY) return;
-      var gy = py(v);
-      svg.appendChild(_pEl('line', { x1: padL, y1: gy.toFixed(1), x2: vbW - padR, y2: gy.toFixed(1), stroke: v === 1 ? '#059669' : grid, 'stroke-width': v === 1 ? '1.5' : '1', 'stroke-dasharray': v === 1 ? '6 4' : '' }));
-      svg.appendChild(_pEl('text', { x: padL - 6, y: (gy + 3).toFixed(1), 'text-anchor': 'end', fill: v === 1 ? '#059669' : muted, 'font-size': '8.8', 'font-weight': '700' }, v.toFixed(1)));
-    });
-    for (var tk = 0; tk <= 5; tk++) {
-      var tv = (tMax / 5) * tk;
-      svg.appendChild(_pEl('text', { x: px(tv).toFixed(1), y: padT + plotH + 15, 'text-anchor': 'middle', fill: muted, 'font-size': '8.8', 'font-weight': '700' }, tv.toFixed(0) + 's'));
+      var dStr = pts.map(function (pt, idx) {
+        return (idx === 0 ? 'M ' : ' L ') + px(pt.t).toFixed(1) + ' ' + py(pt.y).toFixed(1);
+      }).join('');
+      var curve = _pEl('path', { 'data-step-curve':'', d: dStr, fill: 'none', stroke: '#38BDF8', 'stroke-width': '3', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' });
+      svg.appendChild(curve);
+
+      // Live sweep vertical guide + glowing tracking dot + dynamic y(t) readout pill
+      var sweepLine = _pEl('line', {
+        x1: px(0).toFixed(1), y1: padT, x2: px(0).toFixed(1), y2: padT + plotH,
+        stroke: isDark ? 'rgba(56,189,248,0.38)' : 'rgba(37,99,235,0.32)', 'stroke-width': '1.2', 'stroke-dasharray': '3 3',
+      });
+      var sweepHalo = _pEl('circle', { cx: px(0).toFixed(1), cy: py(0).toFixed(1), r: '8', fill: 'rgba(56,189,248,0.24)' });
+      var sweepDot = _pEl('circle', { cx: px(0).toFixed(1), cy: py(0).toFixed(1), r: '4.5', fill: '#38BDF8', stroke: bg, 'stroke-width': '1.6' });
+      var readoutG = _pEl('g');
+      var readoutRect = _pEl('rect', { x: -75, y: -30, width: 150, height: 24, rx: 5, fill: panel, stroke: '#38BDF8', 'stroke-width': '1.1' });
+      var readoutTxt = _pEl('text', { 'data-step-readout':'', x: 0, y: -11, 'text-anchor': 'middle', fill: ink, 'font-size': portrait ? '18' : '16', 'font-weight': '800' }, 'y(0s) = 0.00');
+      readoutG.appendChild(readoutRect);
+      readoutG.appendChild(readoutTxt);
+      svg.appendChild(sweepLine);
+      svg.appendChild(sweepHalo);
+      svg.appendChild(sweepDot);
+      svg.appendChild(readoutG);
+
+      // Bottom 3 KPI chips
+      var chips = [
+        ['Vượt mức đặt trong khoảng vẽ', overshootPct.toFixed(1) + '%', overshootPct <= 25 ? '#10B981' : '#EF4444'],
+        ['Vào dải ±2% đến cuối đồ thị', settlingT === null ? 'Chưa ghi nhận' : '≈ ' + settlingT.toFixed(2) + ' giây', '#38BDF8'],
+        ['Sai số xác lập (e_ss)', ess === null ? 'Không xác định' : ess.toFixed(1) + '%', ess !== null && ess <= 2 ? '#10B981' : '#F59E0B'],
+      ];
+      chips.forEach(function (ch, idx) {
+        var cx = portrait ? 12 : 16 + idx*172;
+        var top = portrait ? vbH-115+idx*36 : vbH-44;
+        svg.appendChild(_pEl('rect', { x: cx, y: top, width: portrait ? vbW-24 : 162, height: 34, rx: 7, fill: panel, stroke: border, 'stroke-width': '1' }));
+        svg.appendChild(_pEl('text', { x: cx + 10, y: top+(portrait ? 21 : 13), fill: muted, 'font-size': portrait ? '12' : '8.5', 'font-weight': '700' }, ch[0]));
+        svg.appendChild(_pEl('text', { x: portrait ? vbW-24 : cx+10, y: top+(portrait ? 21 : 28), 'text-anchor':portrait ? 'end' : 'start', fill: adaptTextFill(ch[2],isDark), 'font-size': '11', 'font-weight': '900' }, ch[1]));
+      });
+
+      // Clip by time so the revealed trace ends exactly at the tracking dot.
+      var clipId = 'pid-trace-' + (++pidClipSerial);
+      var clip = _pEl('clipPath', {id:clipId});
+      var reveal = _pEl('rect', {x:padL-2,y:padT-2,width:0,height:plotH+4});
+      clip.appendChild(reveal);
+      svg.appendChild(clip);
+      curve.setAttribute('clip-path', 'url(#' + clipId + ')');
+
+      function setProgressP(p) {
+        var g = clamp01(p);
+        var index = g*steps, lo = Math.floor(index), hi = Math.min(steps,lo+1);
+        var curPt = {t:g*tMax, y:pts[lo].y+(pts[hi].y-pts[lo].y)*(index-lo)};
+        reveal.setAttribute('width', String(px(curPt.t)-padL+2));
+        var cx = px(curPt.t);
+        var cy = py(curPt.y);
+        sweepLine.setAttribute('x1', cx.toFixed(1));
+        sweepLine.setAttribute('x2', cx.toFixed(1));
+        sweepHalo.setAttribute('cx', cx.toFixed(1));
+        sweepHalo.setAttribute('cy', cy.toFixed(1));
+        sweepDot.setAttribute('cx', cx.toFixed(1));
+        sweepDot.setAttribute('cy', cy.toFixed(1));
+        var rx = Math.max(padL + 75, Math.min(vbW - padR - 75, cx));
+        var ry = cy < padT + 34 ? cy + 38 : cy;
+        readoutG.setAttribute('transform', 'translate(' + rx.toFixed(1) + ',' + ry.toFixed(1) + ')');
+        readoutTxt.textContent = 't=' + Number(curPt.t.toPrecision(4)) + 's · y=' + curPt.y.toFixed(2);
+      }
+      return setProgressP;
     }
-
-    var dStr = pts.map(function (pt, idx) {
-      return (idx === 0 ? 'M ' : ' L ') + px(pt.t).toFixed(1) + ' ' + py(pt.y).toFixed(1);
-    }).join('');
-    var curve = _pEl('path', { d: dStr, fill: 'none', stroke: '#38BDF8', 'stroke-width': '3', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' });
-    svg.appendChild(curve);
-
-    // Live sweep vertical guide + glowing tracking dot + dynamic y(t) readout pill
-    var sweepLine = _pEl('line', {
-      x1: px(0).toFixed(1), y1: padT, x2: px(0).toFixed(1), y2: padT + plotH,
-      stroke: isDark ? 'rgba(56,189,248,0.38)' : 'rgba(37,99,235,0.32)', 'stroke-width': '1.2', 'stroke-dasharray': '3 3',
-    });
-    var sweepHalo = _pEl('circle', { cx: px(0).toFixed(1), cy: py(0).toFixed(1), r: '8', fill: 'rgba(56,189,248,0.24)' });
-    var sweepDot = _pEl('circle', { cx: px(0).toFixed(1), cy: py(0).toFixed(1), r: '4.5', fill: '#38BDF8', stroke: bg, 'stroke-width': '1.6' });
-    var readoutG = _pEl('g');
-    var readoutRect = _pEl('rect', { x: -46, y: -26, width: 92, height: 19, rx: 5, fill: panel, stroke: '#38BDF8', 'stroke-width': '1.1' });
-    var readoutTxt = _pEl('text', { x: 0, y: -13, 'text-anchor': 'middle', fill: ink, 'font-size': '9.2', 'font-weight': '800' }, 'y(0s) = 0.00');
-    readoutG.appendChild(readoutRect);
-    readoutG.appendChild(readoutTxt);
-    svg.appendChild(sweepLine);
-    svg.appendChild(sweepHalo);
-    svg.appendChild(sweepDot);
-    svg.appendChild(readoutG);
-
-    // Bottom 3 KPI chips
-    var chips = [
-      ['Độ vọt lố (Overshoot Mp)', overshootPct.toFixed(1) + '%', overshootPct <= 25 ? '#10B981' : '#EF4444'],
-      ['Thời gian xác lập (±2% Ts)', settlingT.toFixed(2) + ' giây', '#38BDF8'],
-      ['Sai số xác lập (e_ss)', ess.toFixed(1) + '%', ess <= 2 ? '#10B981' : '#F59E0B'],
-    ];
-    chips.forEach(function (ch, idx) {
-      var cx = 16 + idx * 172;
-      svg.appendChild(_pEl('rect', { x: cx, y: 266, width: 162, height: 34, rx: 7, fill: panel, stroke: border, 'stroke-width': '1' }));
-      svg.appendChild(_pEl('text', { x: cx + 10, y: 279, fill: muted, 'font-size': '8.5', 'font-weight': '700' }, ch[0]));
-      svg.appendChild(_pEl('text', { x: cx + 10, y: 294, fill: ch[2], 'font-size': '11', 'font-weight': '900' }, ch[1]));
-    });
-
-    // CRITICAL: Append <svg> into DOM BEFORE calling getTotalLength() so Blink computes true path length (~540px, never 0)!
-    host.appendChild(svg);
-    var cLen = 700;
-    try { cLen = Math.max(220, curve.getTotalLength() || 620); } catch (_) {}
-    curve.setAttribute('stroke-dasharray', String(cLen));
-
-    function setProgressP(p) {
-      var cl = Math.max(0.06, Math.min(1, Number(p) || 0));
-      var g = Math.min(1, cl / 0.82);
-      curve.setAttribute('stroke-dashoffset', (cLen * (1 - g)).toFixed(1));
-      var ptIdx = Math.min(pts.length - 1, Math.max(0, Math.round(g * (pts.length - 1))));
-      var curPt = pts[ptIdx] || { t: 0, y: 0 };
-      var cx = px(curPt.t);
-      var cy = py(curPt.y);
-      sweepLine.setAttribute('x1', cx.toFixed(1));
-      sweepLine.setAttribute('x2', cx.toFixed(1));
-      sweepHalo.setAttribute('cx', cx.toFixed(1));
-      sweepHalo.setAttribute('cy', cy.toFixed(1));
-      sweepDot.setAttribute('cx', cx.toFixed(1));
-      sweepDot.setAttribute('cy', cy.toFixed(1));
-      var rx = Math.max(padL + 48, Math.min(vbW - padR - 48, cx));
-      var ry = cy < padT + 34 ? cy + 38 : cy;
-      readoutG.setAttribute('transform', 'translate(' + rx.toFixed(1) + ',' + ry.toFixed(1) + ')');
-      readoutTxt.textContent = 't=' + curPt.t.toFixed(1) + 's · y=' + curPt.y.toFixed(2);
+    var portrait = isPortrait(), progress = 0.92, draw = render(portrait);
+    function update(value) {
+      progress = clamp01(value);
+      if (isPortrait() !== portrait) { portrait = !portrait; draw = render(portrait); }
+      draw(progress);
     }
-    setProgressP(0.92);
-    return { setProgress: setProgressP, update: setProgressP, metrics: { overshootPct: overshootPct, settlingT: settlingT, essPct: ess } };
+    var previous = stepObservers.get(host);
+    if (previous) previous.disconnect();
+    if (typeof ResizeObserver !== 'undefined') {
+      var observer = new ResizeObserver(function() { if (isPortrait() !== portrait) update(progress); });
+      stepObservers.set(host,observer);
+      observer.observe(host);
+    }
+    update(progress);
+    return { setProgress: update, update: update, metrics: { overshootPct: overshootPct, settlingT: settlingT, essPct: ess } };
   }
 
   // ---- 11. Control / DSP: True Logarithmic Bode Plot (Magnitude dB + Phase deg) ----
+  var bodeObservers = new WeakMap();
   function bodePlot(target, opts) {
     var host = typeof target === 'string' ? document.querySelector(target) : target;
     if (!host) return { setProgress: function () {}, update: function () {} };
-    var isDark = _pDark(opts);
-    var wn = Math.max(0.5, Number(opts && opts.wn) || 10);
-    var zeta = Math.max(0.08, Number(opts && opts.zeta) || 0.35);
-    var kGain = Number(opts && opts.k) || 1;
-    var title = (opts && opts.title) || ('Biểu đồ Bode Biên độ & Pha · ωn = ' + wn + ' rad/s, ζ = ' + zeta.toFixed(2));
-
-    var bg = isDark ? '#0B1324' : '#FFFFFF';
-    var border = isDark ? 'rgba(148,163,184,0.24)' : '#CBD5E1';
-    var ink = isDark ? '#F8FAFC' : '#0F172A';
-    var muted = isDark ? '#94A3B8' : '#475569';
-    var grid = isDark ? 'rgba(148,163,184,0.14)' : 'rgba(15,23,42,0.08)';
-
-    var vbW = 540, vbH = 310;
-    var padL = 50, padR = 20;
-    var plotW = vbW - padL - padR;
-    var logMin = Math.log10(wn / 10), logMax = Math.log10(wn * 10);
-    function pxLog(w) { return padL + ((Math.log10(w) - logMin) / (logMax - logMin)) * plotW; }
-
-    var magTop = 42, magH = 104;
-    var phTop = 172, phH = 104;
-    function pyMag(db) { return magTop + magH - ((Math.max(-45, Math.min(18, db)) + 45) / 63) * magH; }
-    function pyPh(deg) { return phTop + phH - ((Math.max(-185, Math.min(5, deg)) + 185) / 190) * phH; }
-
-    host.innerHTML = '';
-    var svg = _pEl('svg', {
-      viewBox: '0 0 ' + vbW + ' ' + vbH, width: '100%', height: '100%', preserveAspectRatio: 'xMidYMid meet',
-      style: 'display:block;border-radius:12px;background:' + bg + ';border:1px solid ' + border + ';font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;',
-    });
-
-    svg.appendChild(_pEl('text', { x: 16, y: 22, fill: ink, 'font-size': '11.2', 'font-weight': '800' }, _pTrunc(title, 38)));
-
-    // Decade gridlines & corner frequency wn line
-    [wn / 10, wn, wn * 10].forEach(function (w, i) {
-      var x = pxLog(w);
-      svg.appendChild(_pEl('line', { x1: x.toFixed(1), y1: magTop, x2: x.toFixed(1), y2: magTop + magH, stroke: i === 1 ? '#D97706' : grid, 'stroke-width': i === 1 ? '1.3' : '1', 'stroke-dasharray': i === 1 ? '4 3' : '' }));
-      svg.appendChild(_pEl('line', { x1: x.toFixed(1), y1: phTop, x2: x.toFixed(1), y2: phTop + phH, stroke: i === 1 ? '#D97706' : grid, 'stroke-width': i === 1 ? '1.3' : '1', 'stroke-dasharray': i === 1 ? '4 3' : '' }));
-      svg.appendChild(_pEl('text', { x: i === 2 ? (vbW - padR) : x.toFixed(1), y: phTop + phH + 16, 'text-anchor': i === 2 ? 'end' : 'middle', fill: i === 1 ? '#D97706' : muted, 'font-size': '8.8', 'font-weight': '800' },
-        i === 1 ? ('ωn=' + wn) : (w + ' rad/s')));
-    });
-
-    // Magnitude grid
-    [10, 0, -20, -40].forEach(function (db) {
-      var y = pyMag(db);
-      svg.appendChild(_pEl('line', { x1: padL, y1: y.toFixed(1), x2: vbW - padR, y2: y.toFixed(1), stroke: db === 0 ? muted : grid, 'stroke-width': db === 0 ? '1.2' : '0.9' }));
-      svg.appendChild(_pEl('text', { x: padL - 6, y: (y + 3).toFixed(1), 'text-anchor': 'end', fill: muted, 'font-size': '8.4', 'font-weight': '700' }, db + 'dB'));
-    });
-    svg.appendChild(_pEl('text', { x: padL + 6, y: magTop + 12, fill: '#2563EB', 'font-size': '9', 'font-weight': '800' }, 'Biên độ 20·log₁₀|G(jω)| (dB)'));
-
-    // Phase grid
-    [0, -90, -180].forEach(function (dg) {
-      var y = pyPh(dg);
-      svg.appendChild(_pEl('line', { x1: padL, y1: y.toFixed(1), x2: vbW - padR, y2: y.toFixed(1), stroke: dg === -180 ? '#DC2626' : grid, 'stroke-width': dg === -180 ? '1.2' : '0.9', 'stroke-dasharray': dg === -180 ? '4 3' : '' }));
-      svg.appendChild(_pEl('text', { x: padL - 6, y: (y + 3).toFixed(1), 'text-anchor': 'end', fill: dg === -180 ? '#DC2626' : muted, 'font-size': '8.4', 'font-weight': '700' }, dg + '°'));
-    });
-    svg.appendChild(_pEl('text', { x: padL + 4, y: phTop - 6, fill: '#7C3AED', 'font-size': '9', 'font-weight': '800' }, 'Góc pha ∠G(jω) (độ) · Giới hạn ổn định -180°'));
-
-    var magPts = [], phPts = [], samples = [];
+    opts = opts || {};
+    var defaults = [];
+    function parameter(key, fallback, label) {
+      if (opts[key] === undefined) {
+        defaults.push(label);
+        return fallback;
+      }
+      var raw = opts[key];
+      if ((typeof raw !== 'number' && typeof raw !== 'string') ||
+          String(raw).trim() === '' || !Number.isFinite(Number(raw))) {
+        throw new Error('PhysicsViz.bodePlot: ' + label + ' phải là số hữu hạn.');
+      }
+      return Number(raw);
+    }
+    var wn = parameter('wn',10,'ωn'), zeta = parameter('zeta',0.35,'ζ'), k = parameter('k',1,'K');
+    if (wn <= 0 || !Number.isFinite(wn*10) || wn/10 === 0 || zeta < 0) {
+      throw new Error('PhysicsViz.bodePlot: cần ωn > 0 với hai đầu dải tần hữu hạn và ζ ≥ 0.');
+    }
+    var samples = [];
     for (var i = 0; i <= 120; i++) {
-      var frac = i / 120;
-      var w = Math.pow(10, logMin + frac * (logMax - logMin));
-      var u = w / wn;
-      var re = 1 - u * u;
-      var im = 2 * zeta * u;
-      var mag = kGain / Math.hypot(re, im);
-      var db = 20 * Math.log10(Math.max(1e-5, mag));
-      var ph = -(Math.atan2(im, re) * 180) / Math.PI;
-      if (ph > 0) ph -= 360;
-      var sx = pxLog(w);
-      var syM = pyMag(db);
-      var syP = pyPh(ph);
-      samples.push({ w: w, db: db, ph: ph, x: sx, yMag: syM, yPh: syP });
-      magPts.push((i === 0 ? 'M ' : ' L ') + sx.toFixed(1) + ' ' + syM.toFixed(1));
-      phPts.push((i === 0 ? 'M ' : ' L ') + sx.toFixed(1) + ' ' + syP.toFixed(1));
+      var ratio = Math.pow(10,(i-60)/60);
+      var re = 1-ratio*ratio, im = 2*ratio*zeta;
+      if (!Number.isFinite(im)) throw new Error('PhysicsViz.bodePlot: ζ vượt phạm vi tính số.');
+      var pole = re === 0 && im === 0;
+      var db = k === 0 ? -Infinity : pole ? Infinity :
+        20*(Math.log10(Math.abs(k))-Math.log10(Math.hypot(re,im)));
+      var phase = !k || pole ? null : (k < 0 ? 180 : 0)-Math.atan2(im,re)*180/Math.PI;
+      samples.push({w:wn*ratio,db:db,phase:phase});
     }
 
-    var magCol = isDark ? '#38BDF8' : '#2563EB';
-    var phCol = isDark ? '#A78BFA' : '#7C3AED';
-    var magCurve = _pEl('path', { d: magPts.join(''), fill: 'none', stroke: magCol, 'stroke-width': '2.8', 'stroke-linecap': 'round' });
-    var phCurve = _pEl('path', { d: phPts.join(''), fill: 'none', stroke: phCol, 'stroke-width': '2.8', 'stroke-linecap': 'round' });
-    svg.appendChild(magCurve);
-    svg.appendChild(phCurve);
-
-    // Synchronized dual-plot frequency sweep cursor + live ω / dB / phase readout
-    var sweepMagLine = _pEl('line', { x1: padL, y1: magTop, x2: padL, y2: magTop + magH, stroke: 'rgba(56,189,248,0.38)', 'stroke-width': '1.2', 'stroke-dasharray': '3 3' });
-    var sweepPhLine = _pEl('line', { x1: padL, y1: phTop, x2: padL, y2: phTop + phH, stroke: 'rgba(167,139,250,0.38)', 'stroke-width': '1.2', 'stroke-dasharray': '3 3' });
-    var magDot = _pEl('circle', { cx: padL, cy: pyMag(0), r: '4.5', fill: magCol, stroke: bg, 'stroke-width': '1.6' });
-    var phDot = _pEl('circle', { cx: padL, cy: pyPh(0), r: '4.5', fill: phCol, stroke: bg, 'stroke-width': '1.6' });
-    var readoutTxt = _pEl('text', { x: vbW - padR, y: 22, 'text-anchor': 'end', fill: isDark ? '#34D399' : '#047857', 'font-size': '9.6', 'font-weight': '800' }, '');
-    svg.appendChild(sweepMagLine);
-    svg.appendChild(sweepPhLine);
-    svg.appendChild(magDot);
-    svg.appendChild(phDot);
-    svg.appendChild(readoutTxt);
-
-    host.appendChild(svg);
-    var mLen = 600, pLen = 600;
-    try { mLen = Math.max(220, magCurve.getTotalLength() || 540); pLen = Math.max(220, phCurve.getTotalLength() || 540); } catch (_) {}
-    magCurve.setAttribute('stroke-dasharray', String(mLen));
-    phCurve.setAttribute('stroke-dasharray', String(pLen));
-
-    function setProgressB(p) {
-      var cl = Math.max(0.12, Math.min(1, Number(p) || 0));
-      var g = Math.min(1, cl / 0.82);
-      magCurve.setAttribute('stroke-dashoffset', (mLen * (1 - g)).toFixed(1));
-      phCurve.setAttribute('stroke-dashoffset', (pLen * (1 - g)).toFixed(1));
-      var idx = Math.min(samples.length - 1, Math.max(0, Math.round(g * (samples.length - 1))));
-      var sp = samples[idx] || samples[0];
-      sweepMagLine.setAttribute('x1', sp.x.toFixed(1));
-      sweepMagLine.setAttribute('x2', sp.x.toFixed(1));
-      sweepPhLine.setAttribute('x1', sp.x.toFixed(1));
-      sweepPhLine.setAttribute('x2', sp.x.toFixed(1));
-      magDot.setAttribute('cx', sp.x.toFixed(1));
-      magDot.setAttribute('cy', sp.yMag.toFixed(1));
-      phDot.setAttribute('cx', sp.x.toFixed(1));
-      phDot.setAttribute('cy', sp.yPh.toFixed(1));
-      readoutTxt.textContent = 'ω=' + (sp.w >= 10 ? sp.w.toFixed(0) : sp.w.toFixed(1)) + ' · ' + sp.db.toFixed(1) + 'dB · ' + sp.ph.toFixed(0) + '°';
+    var dark = _pDark(opts);
+    var ink = dark ? '#f1f5f9' : '#162337', muted = dark ? '#cbd5e1' : '#40546a';
+    var bg = dark ? '#101c2e' : '#ffffff', grid = dark ? '#34465b' : '#d9e2ea';
+    var blue = dark ? '#7dd3fc' : '#0369a1', purple = dark ? '#d8b4fe' : '#753797';
+    function layout(width) {
+      var svg = _pEl('svg', {width:'100%',height:'100%',role:'img','data-bode-plot':'',
+        'aria-label':opts.title || 'Giản đồ Bode', style:'display:block;background:'+bg+';font-family:system-ui,sans-serif'});
+      function add(tag,attrs,value) {
+        var node = _pEl(tag,attrs,value);
+        svg.appendChild(node);
+        return node;
+      }
+      function textAt(x,y,value,size,color,attrs) {
+        return add('text',Object.assign({x:x,y:y,fill:color,'font-size':size,'font-weight':600},attrs),value);
+      }
+      function fmt(v) { return String(Number(v.toPrecision(5))); }
+      var left = 52, right = width-15;
+      var measure = document.createElement('canvas').getContext('2d');
+      measure.font = '600 16px system-ui';
+      var lines = [''];
+      // Wrap by character only when a single word is wider than the diagram.
+      String(opts.title || 'Đáp ứng tần số của hệ bậc hai').split(/\s+/).forEach(function(word) {
+        var last = lines.length-1;
+        var joined = lines[last] ? lines[last]+' '+word : word;
+        if (measure.measureText(joined).width <= width-24) { lines[last]=joined; return; }
+        if (lines[last]) lines.push('');
+        Array.from(word).forEach(function(ch) {
+          var at=lines.length-1;
+          if (measure.measureText(lines[at]+ch).width>width-24) lines.push(ch);
+          else lines[at]+=ch;
+        });
+      });
+      var y = 21;
+      lines.forEach(function(line) { textAt(12,y,line,16,ink); y+=21; });
+      textAt(12,y,'K = '+fmt(k)+'   ·   ωn = '+fmt(wn)+' rad/s   ·   ζ = '+fmt(zeta),13,muted);
+      if (defaults.length) { y+=18; textAt(12,y,'Giá trị minh họa: '+defaults.join(', '),12,muted); }
+      var magTop = y+36, plotH = width===360 ? 138 : 80, phaseTop = magTop+plotH+46;
+      var end = phaseTop+plotH;
+      if(width===360) svg.setAttribute('data-studio-portrait-layout','1');
+      svg.setAttribute('viewBox','0 0 '+width+' '+(end+55));
+      function px(i) { return left+(right-left)*i/120; }
+      var finite = samples.map(function(s){return s.db;}).filter(Number.isFinite);
+      var bottom = finite.length ? 10*Math.floor(Math.min.apply(null,finite)/10) : -20;
+      var top = finite.length ? 10*Math.ceil(Math.max.apply(null,finite)/10) : 0;
+      if (top === bottom) top+=10;
+      var phaseMin=k<0 ? 0 : -180;
+      function pyDb(v) { return magTop + (top-v)/(top-bottom)*plotH; }
+      function pyPhase(v) { return phaseTop + (phaseMin+180-v)/180*plotH; }
+      function axis(value,axisY,unit,kind) {
+        add('line',{x1:left,x2:right,y1:axisY,y2:axisY,stroke:grid});
+        textAt(left-5,axisY,String(value)+unit,14,muted,{'text-anchor':'end','dominant-baseline':'middle','data-bode-tick':kind});
+      }
+      axis(bottom,pyDb(bottom),'','db');axis((bottom+top)/2,pyDb((bottom+top)/2),'','db');axis(top,pyDb(top),'','db');
+      [phaseMin,phaseMin+90,phaseMin+180].forEach(function(v){axis(v,pyPhase(v),'°','phase');});
+      textAt(12,magTop-11,'Biên độ (dB)',13,blue);textAt(12,phaseTop-11,'Pha (độ)',13,purple);
+      [0,60,120].forEach(function(i) {
+        var x=px(i);
+        [magTop,phaseTop].forEach(function(y) { add('line',{x1:x,x2:x,y1:y,y2:y+plotH,stroke:grid,'stroke-dasharray':'4 3'}); });
+        textAt(x,end+17,fmt(samples[i].w),14,muted,{'text-anchor':i===120?'end':i===0?'start':'middle','data-bode-frequency':i});
+      });
+      function curve(key,scale,color) {
+        var parts=[], move=true;
+        samples.forEach(function(s,i) {
+          if (!Number.isFinite(s[key])) {move=true;return;}
+          parts.push((move?'M':'L')+px(i).toFixed(3)+' '+scale(s[key]).toFixed(3));
+          move=false;
+        });
+        if(parts.length) add('path',{'data-bode-curve':key,d:parts.join(' '),fill:'none',stroke:color,'stroke-width':2.3});
+      }
+      curve('db',pyDb,blue);curve('phase',pyPhase,purple);
+      if (!k) {
+        textAt(left+8,magTop+plotH/2-9,'−∞ dB',14,blue);
+        textAt(left+8,phaseTop+plotH/2-9,'Pha không xác định',14,purple);
+      } else if (!zeta) {
+        textAt(px(60),magTop-11,'ωn: cực, +∞ dB',12,ink,{'text-anchor':'middle'});
+      }
+      function cursor(y,color) {
+        return {line:add('line',{'data-bode-cursor':'',y1:y,y2:y+plotH,stroke:color,'stroke-dasharray':'3 3'}),
+          dot:add('circle',{r:3.5,fill:color})};
+      }
+      var mag=cursor(magTop,blue), ph=cursor(phaseTop,purple);
+      function reading(s) {
+        var db=Number.isFinite(s.db)?s.db.toFixed(1):s.db>0?'+∞':'−∞';
+        return ['ω='+fmt(s.w)+' rad/s', db+' dB · '+(s.phase===null?'pha không xác định':s.phase.toFixed(1)+'°')];
+      }
+      measure.font='600 17px system-ui';
+      var wrapReading=samples.some(function(s){return measure.measureText(reading(s).join(' · ')).width>width-24;});
+      if(wrapReading) svg.setAttribute('viewBox','0 0 '+width+' '+(end+78));
+      var readout=textAt(12,end+42,'',17,ink,{'data-bode-readout':''});
+      var frequencyLabel=_pEl('tspan',{}), responseLabel=_pEl('tspan',wrapReading?{x:12,dy:20}:{});
+      readout.appendChild(frequencyLabel);readout.appendChild(responseLabel);
+      function position(cursor,x,y) {
+        cursor.line.setAttribute('x1',x);cursor.line.setAttribute('x2',x);
+        cursor.dot.setAttribute('visibility',y===null?'hidden':'visible');
+        cursor.dot.setAttribute('cx',x);
+        if (y===null) cursor.dot.removeAttribute('cy');
+        else cursor.dot.setAttribute('cy',y);
+      }
+      function seek(p) {
+        var i=Math.round(Math.max(0,Math.min(1,Number(p)||0))*120), s=samples[i];
+        var parts=reading(s);
+        position(mag,px(i),Number.isFinite(s.db)?pyDb(s.db):null);
+        position(ph,px(i),s.phase===null?null:pyPhase(s.phase));
+        frequencyLabel.textContent=parts[0]+' · ';
+        responseLabel.textContent=parts[1];
+      }
+      host.replaceChildren(svg);
+      return {svg:svg,seek:seek};
     }
-    setProgressB(0.92);
-    return { setProgress: setProgressB, update: setProgressB };
+    function logicalWidth() { return window.innerHeight > window.innerWidth ? 360 : 540; }
+    var width=logicalWidth(), progress=0, view=layout(width);
+    var previous=bodeObservers.get(host);
+    if(previous) previous.disconnect();
+    function update(p) {
+      if(!host.contains(view.svg)) return;
+      progress=p;
+      if(width!==logicalWidth()) { width=logicalWidth();view=layout(width); }
+      view.seek(p);
+    }
+    if(typeof ResizeObserver!=='undefined'){
+      var observer=new ResizeObserver(function(){ if(width!==logicalWidth())update(progress); });
+      observer.observe(host);
+      bodeObservers.set(host,observer);
+    }
+    update(0);
+    return {setProgress:update,update:update};
   }
 
   // ---- 12. Electrical Power Systems: Single-Line Diagram & Power Flow ----

@@ -1,12 +1,17 @@
 'use client';
 
+import { requestH5Frame } from '@/core/h5-frame-bridge';
+
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   applyThemeToH5Html,
   computeSceneTransitionState,
+  computeSimulationPhaseStarts,
   formatLayerTransformCss,
+  isSingleStageSimulation,
   resolveActiveCaption,
   resolveEffectiveVideoTheme,
+  resolveSimulationGlobalFrac,
   type LectureVideoProject,
   type SubtitleLanguageMode,
   type SubtitlePreset,
@@ -79,9 +84,10 @@ function drawOverlaySubtitleAndProgress(
 
   const minSide = Math.min(width, height);
   const isVertical = height > width;
-  const fontSize = Math.round(minSide * (isVertical ? 0.030 : 0.033));
+  const isBilingualLandscape = Boolean(resolved.secondary) && !isVertical;
+  const fontSize = Math.round(minSide * (isVertical ? 0.030 : isBilingualLandscape ? 0.029 : 0.033));
   const secFontSize = Math.round(fontSize * 0.72);
-  const maxTextW = width * (isVertical ? 0.86 : 0.82);
+  const maxTextW = width * (isVertical ? 0.86 : 0.84);
 
   const primaryText = preset === 'bold-pop' ? resolved.primary.toUpperCase() : resolved.primary;
   ctx.font = `${preset === 'bold-pop' ? 800 : 700} ${fontSize}px "Be Vietnam Pro", system-ui, sans-serif`;
@@ -98,12 +104,13 @@ function drawOverlaySubtitleAndProgress(
 
   const lineH = fontSize * 1.24;
   const secLineH = secFontSize * 1.26;
-  const padY = fontSize * (isVertical ? 0.28 : 0.34);
+  const padY = fontSize * (isVertical ? 0.28 : isBilingualLandscape ? 0.25 : 0.34);
   const gapSec = secLines.length > 0 ? fontSize * 0.14 : 0;
 
   const boxW = Math.min(width * 0.92, Math.max(primaryMaxW, secMaxW) + fontSize * (isVertical ? 1.05 : 1.25));
   const boxH = lines.length * lineH + gapSec + secLines.length * secLineH + padY * 2;
-  const clampedBottom = Math.max(1.5, Math.min(24, subtitleBottomPct));
+  const effectiveBottomPct = isBilingualLandscape && subtitleBottomPct <= 4 ? Math.min(subtitleBottomPct, 2.0) : subtitleBottomPct;
+  const clampedBottom = Math.max(1.5, Math.min(24, effectiveBottomPct));
   const boxY = height * (1 - clampedBottom / 100) - boxH;
   const boxX = (width - boxW) / 2;
   const r = preset === 'karaoke-gold' ? 14 : 10;
@@ -186,12 +193,12 @@ function drawOverlaySubtitleAndProgress(
   }
 }
 
-export function HeadlessRenderStage({ project }: { project: LectureVideoProject }) {
+export function HeadlessRenderStage({ project, hideSubtitles = false }: { project: LectureVideoProject; hideSubtitles?: boolean }) {
   const logicalW = project.aspectRatio === '9:16' ? 540 : 960;
   const logicalH = project.aspectRatio === '9:16' ? 960 : 540;
   const width = project.aspectRatio === '9:16' ? 1080 : 1920;
   const height = project.aspectRatio === '9:16' ? 1920 : 1080;
-  const theme = resolveEffectiveVideoTheme(project.themeId, project.brandPaletteId);
+  const theme = resolveEffectiveVideoTheme(project.themeId, project.brandPaletteId, project.artStyleId);
   const subtitleMode = project.subtitleMode ?? 'vi';
   const subtitleBottomPct = project.subtitleBottomPct ?? 3;
 
@@ -207,10 +214,25 @@ export function HeadlessRenderStage({ project }: { project: LectureVideoProject 
     setOrigin(window.location.origin);
   }, []);
 
-  const h5Beats = useMemo(
-    () => project.beats.filter((b) => b.visualMode === 'h5-scene' && Boolean(b.h5Html)),
-    [project.beats],
+  const singleStageSim = isSingleStageSimulation(project);
+  const simPhaseStarts = useMemo(
+    () => (singleStageSim ? computeSimulationPhaseStarts(project.beats) : undefined),
+    [singleStageSim, project.beats],
   );
+
+  const h5Beats = useMemo(() => {
+    if (singleStageSim && project.sharedStageHtml) {
+      return [
+        {
+          ...(project.beats[0] || { id: '__sim_stage__', title: project.title, narration: '', durationMs: 10000 }),
+          id: '__sim_stage__',
+          visualMode: 'h5-scene' as const,
+          h5Html: project.sharedStageHtml,
+        } as VideoBeat,
+      ];
+    }
+    return project.beats.filter((b) => b.visualMode === 'h5-scene' && Boolean(b.h5Html));
+  }, [singleStageSim, project.sharedStageHtml, project.beats, project.title]);
 
   // Memoize themed srcDoc strings ONCE client origin is known so EVERY iframe receives http://.../vendor/gsap.min.js!
   const themedH5Docs = useMemo(() => {
@@ -224,7 +246,7 @@ export function HeadlessRenderStage({ project }: { project: LectureVideoProject 
     const isStandaloneProject = !project.seriesId;
     for (const b of h5Beats) {
       let rawHtml = b.h5Html!;
-      if (isStandaloneProject && b.id === lastBeatId) {
+      if (!singleStageSim && isStandaloneProject && b.id === lastBeatId) {
         rawHtml = rawHtml.replace(
           /<div[^>]*class=["'][^"']*\btb-bridge\b[^"']*["'][^>]*>[\s\S]*?<\/div>\s*<\/div>/gi,
           '',
@@ -233,6 +255,8 @@ export function HeadlessRenderStage({ project }: { project: LectureVideoProject 
       map.set(
         b.id,
         applyThemeToH5Html(rawHtml, project.themeId, {
+          narration: b.narration,
+          beatDurationMs: b.durationMs,
           gsapUrl,
           mathVendorBaseUrl,
           aspectRatio: project.aspectRatio,
@@ -240,11 +264,12 @@ export function HeadlessRenderStage({ project }: { project: LectureVideoProject 
           brandPaletteId: project.brandPaletteId,
           channelDnaId: resolvedDnaId,
           artStyleId: project.artStyleId,
+          simPhaseStarts: singleStageSim ? simPhaseStarts : undefined,
         }),
       );
     }
     return map;
-  }, [h5Beats, project.beats, project.seriesId, project.themeId, project.brandPaletteId, project.artStyleId, project.domain, project.title, project.aspectRatio, subtitleBottomPct, origin]);
+  }, [h5Beats, singleStageSim, simPhaseStarts, project.beats, project.seriesId, project.themeId, project.brandPaletteId, project.artStyleId, project.domain, project.title, project.aspectRatio, subtitleBottomPct, origin]);
 
   useEffect(() => {
     if (!origin) return;
@@ -290,8 +315,8 @@ export function HeadlessRenderStage({ project }: { project: LectureVideoProject 
           ms,
           project.transitionStyle ?? 'crossfade',
         );
-        const isH5 = resolved.beat.visualMode === 'h5-scene' && Boolean(resolved.beat.h5Html);
-        const outgoingBeatObj = trans?.outgoing ? project.beats[trans.outgoing.beatIndex] : null;
+        const isH5 = singleStageSim || (resolved.beat.visualMode === 'h5-scene' && Boolean(resolved.beat.h5Html));
+        const outgoingBeatObj = !singleStageSim && trans?.outgoing ? project.beats[trans.outgoing.beatIndex] : null;
         const isOutgoingH5 =
           Boolean(outgoingBeatObj) &&
           outgoingBeatObj!.visualMode === 'h5-scene' &&
@@ -299,19 +324,10 @@ export function HeadlessRenderStage({ project }: { project: LectureVideoProject 
         const beatChanged = lastActiveBeatIdRef.current !== resolved.beat.id;
         lastActiveBeatIdRef.current = resolved.beat.id;
 
+        const seekTasks: Promise<unknown>[] = [];
         const seekIframe = (beatId: string, frac: number) => {
           const iframe = iframeMapRef.current.get(beatId);
-          if (!iframe?.contentWindow) return;
-          try {
-            const cw = iframe.contentWindow as unknown as { __seek?: (p: number) => void };
-            if (typeof cw.__seek === 'function') {
-              cw.__seek(frac);
-            } else {
-              iframe.contentWindow.postMessage({ type: 'seek', progress: frac }, '*');
-            }
-          } catch {
-            iframe.contentWindow.postMessage({ type: 'seek', progress: frac }, '*');
-          }
+          if (iframe) seekTasks.push(requestH5Frame(iframe, 'seek', {progress:frac}));
         };
 
         // True dual-layer overlapping cinema transition (ZERO dip-to-blank flicker in MP4 export!)
@@ -337,30 +353,41 @@ export function HeadlessRenderStage({ project }: { project: LectureVideoProject 
         if (overlayCanvasRef.current) {
           overlayCanvasRef.current.style.visibility = isH5 ? 'visible' : 'hidden';
         }
-        for (const [bId, iframeEl] of iframeMapRef.current.entries()) {
-          if (isH5 && trans && bId === trans.active.beatId) {
+        if (singleStageSim) {
+          const globalFrac = resolveSimulationGlobalFrac(project.beats, resolved.beatIndex, resolved.localFrac);
+          for (const [bId, iframeEl] of iframeMapRef.current.entries()) {
             iframeEl.style.visibility = 'visible';
-            iframeEl.style.opacity = String(trans.active.opacity);
-            iframeEl.style.transform = formatLayerTransformCss(trans.active);
-            iframeEl.style.zIndex = String(trans.active.zIndex);
-            seekIframe(bId, trans.active.seekFrac);
-          } else if (isOutgoingH5 && trans?.outgoing && bId === trans.outgoing.beatId) {
-            iframeEl.style.visibility = 'visible';
-            iframeEl.style.opacity = String(trans.outgoing.opacity);
-            iframeEl.style.transform = formatLayerTransformCss(trans.outgoing);
-            iframeEl.style.zIndex = String(trans.outgoing.zIndex);
-            seekIframe(bId, trans.outgoing.seekFrac);
-          } else {
-            iframeEl.style.visibility = 'hidden';
-            iframeEl.style.opacity = '0';
+            iframeEl.style.opacity = '1';
             iframeEl.style.transform = 'translate3d(0, 0, 0) scale(1)';
-            iframeEl.style.zIndex = '0';
+            iframeEl.style.zIndex = '3';
+            seekIframe(bId, globalFrac);
+          }
+        } else {
+          for (const [bId, iframeEl] of iframeMapRef.current.entries()) {
+            if (isH5 && trans && bId === trans.active.beatId) {
+              iframeEl.style.visibility = 'visible';
+              iframeEl.style.opacity = String(trans.active.opacity);
+              iframeEl.style.transform = formatLayerTransformCss(trans.active);
+              iframeEl.style.zIndex = String(trans.active.zIndex);
+              seekIframe(bId, trans.active.seekFrac);
+            } else if (isOutgoingH5 && trans?.outgoing && bId === trans.outgoing.beatId) {
+              iframeEl.style.visibility = 'visible';
+              iframeEl.style.opacity = String(trans.outgoing.opacity);
+              iframeEl.style.transform = formatLayerTransformCss(trans.outgoing);
+              iframeEl.style.zIndex = String(trans.outgoing.zIndex);
+              seekIframe(bId, trans.outgoing.seekFrac);
+            } else {
+              iframeEl.style.visibility = 'hidden';
+              iframeEl.style.opacity = '0';
+              iframeEl.style.transform = 'translate3d(0, 0, 0) scale(1)';
+              iframeEl.style.zIndex = '0';
+            }
           }
         }
 
         if (isH5) {
           const ov = overlayCanvasRef.current?.getContext('2d');
-          if (ov) {
+          if (ov && !hideSubtitles) {
             drawOverlaySubtitleAndProgress(
               ov,
               width,
@@ -396,11 +423,13 @@ export function HeadlessRenderStage({ project }: { project: LectureVideoProject 
               progress: canvasLayer.frac,
               aspectRatio: project.aspectRatio,
               themeId: project.themeId,
+      artStyleId: project.artStyleId,
               brandPaletteId: project.brandPaletteId,
               subtitlePreset: project.subtitlePreset,
               subtitleMode,
               subtitleBottomPct,
               imageElement: imgEl,
+              hideSubtitles,
               compareImageElement: compareImgEl,
               projectId: project.id,
               projectTitle: project.title,
@@ -412,6 +441,8 @@ export function HeadlessRenderStage({ project }: { project: LectureVideoProject 
             if (ov) ov.clearRect(0, 0, width, height);
           }
         }
+
+        await Promise.all(seekTasks);
 
         // Wait 1 RAF (2 RAFs on beat switch) so Chromium flushes SVG/GSAP paint before screenshot!
         await new Promise((r) => requestAnimationFrame(() => r(undefined)));
@@ -428,7 +459,7 @@ export function HeadlessRenderStage({ project }: { project: LectureVideoProject 
     return () => {
       cancelled = true;
     };
-  }, [origin, project, h5Beats.length, width, height, theme, subtitleMode, subtitleBottomPct]);
+  }, [origin, project, h5Beats.length, width, height, theme, subtitleMode, subtitleBottomPct, hideSubtitles]);
 
   return (
     <div
@@ -457,6 +488,7 @@ export function HeadlessRenderStage({ project }: { project: LectureVideoProject 
       {origin && h5Beats.map((b) => (
         <iframe
           key={b.id}
+          data-render-beat={b.id}
           ref={(el) => {
             if (el) iframeMapRef.current.set(b.id, el);
             else iframeMapRef.current.delete(b.id);
@@ -465,7 +497,7 @@ export function HeadlessRenderStage({ project }: { project: LectureVideoProject 
           onLoad={() => {
             loadedIframesRef.current.add(b.id);
           }}
-          sandbox="allow-scripts allow-same-origin"
+          sandbox="allow-scripts"
           title={b.title}
           style={{
             position: 'absolute',

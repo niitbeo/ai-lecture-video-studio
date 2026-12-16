@@ -119,20 +119,22 @@ describe('Episode Visual Variety Engine (Anti-Repetition Film Art Director)', ()
     }
   });
 
-  it('enforces 8-family simulation diversity (>= 6 unique families, 0 adjacent repeats, <= 25% flowcharts) and cross-chapter rotation', () => {
+  it('preserves subject-specific learning tasks while retaining generic variety and cross-chapter rotation', () => {
     const ch1Plans = planEpisodeVisualVariety(c34Beats, [], {
       episodeOrdinal: 0,
     });
     const h5Ch1 = ch1Plans.slice(1);
 
-    // Zero adjacent simulation family repeats
+    // Subject models may intentionally share a family; unrelated generic scenes still rotate.
     for (let i = 1; i < h5Ch1.length; i++) {
-      expect(h5Ch1[i].simulationFamily).not.toBe(h5Ch1[i - 1].simulationFamily);
+      if (!h5Ch1[i].teachingDesign?.engine && !h5Ch1[i-1].teachingDesign?.engine)
+        expect(h5Ch1[i].simulationFamily).not.toBe(h5Ch1[i - 1].simulationFamily);
     }
-
-    // At least 6 distinct simulation families across 15 beats
-    const uniqueFams = new Set(h5Ch1.map((p) => p.simulationFamily));
-    expect(uniqueFams.size).toBeGreaterThanOrEqual(6);
+    // Check actual learning representations instead of rewarding six unrelated family labels.
+    expect(new Set(h5Ch1.map(p=>p.teachingDesign?.representation)).size).toBeGreaterThanOrEqual(6);
+    expect(ch1Plans[6].teachingDesign?.operation).toBe('transaction-trace');
+    expect(ch1Plans[11].teachingDesign?.operation).toBe('transaction-nesting');
+    expect(ch1Plans[13].teachingDesign?.operation).toBe('transaction-checkpoint');
 
     // Hard Anti-Flowchart cap: live-flow-sankey <= 25% (max 3 of 15)
     const flowCount = h5Ch1.filter((p) => p.simulationFamily === 'live-flow-sankey').length;
@@ -182,7 +184,9 @@ describe('Episode Visual Variety Engine (Anti-Repetition Film Art Director)', ()
     const rNested = buildJustInTimeMicroRecipe(cbdcPlans[1], financeDna, 'm0 m1 m2');
     const rGauge = buildJustInTimeMicroRecipe(cbdcPlans[2], financeDna, 'thanh khoản');
     const rWork = buildJustInTimeMicroRecipe(cbdcPlans[3], financeDna, 'nghiệp vụ tiền gửi');
-    expect(rNested).toContain('MetaphorViz.nestedLayers');
+    expect(cbdcPlans[1].teachingDesign?.representation).toBe('parts-in-context');
+    expect(rNested).toContain('data-learning-model');
+    expect(rNested).not.toMatch(/codeWalkthrough|query\.sql/i);
     expect(rGauge).toContain('MetaphorViz.gaugeMeter');
     expect(rWork).not.toMatch(/codeWalkthrough|tableSim|query\.sql/i);
   });
@@ -242,8 +246,11 @@ describe('Episode Visual Variety Engine (Anti-Repetition Film Art Director)', ()
     expect(uniqueShells.size).toBeGreaterThanOrEqual(4);
     expect(uniqueShells.has('notes-top-sim-bottom')).toBe(true);
     for (let i = 1; i < h5Plans.length; i++) {
+      // A subject-specific working canvas can recur; the global shell quota must not
+      // turn a transaction/savepoint into an unrelated gauge or metaphor.
+      if (h5Plans[i].teachingDesign?.engine || h5Plans[i-1].teachingDesign?.engine) continue;
       expect(h5Plans[i].stageShell).not.toBe(h5Plans[i - 1].stageShell);
-      if (i >= 2 && h5Plans[i].stageShell !== 'split-contrast-arena') {
+      if (i >= 2 && !h5Plans[i-2].teachingDesign?.engine && h5Plans[i].stageShell !== 'split-contrast-arena') {
         expect(h5Plans[i].stageShell).not.toBe(h5Plans[i - 2].stageShell);
       }
     }
@@ -328,8 +335,8 @@ describe('Episode Visual Variety Engine (Anti-Repetition Film Art Director)', ()
         id: 'sim_arch',
         title: 'Bóc Tách Không Gian 3D Bốn Tầng Kết Cấu Chịu Lực Nhà Cao Tầng',
         narration: 'Tách rời 4 tầng kết cấu từ mái giàn không gian, sàn BTCT dự ứng lực nhịp 12 m, khung cột lõi vách xuống đài móng bè.',
-        visualMode: 'simulation-3d' as const,
-        sceneKind: 'cutaway-3d' as const,
+        visualMode: 'h5-scene' as const,
+        sceneKind: 'simulation-3d' as const,
         simulationFamily: 'layered-cutaway' as const,
       },
     ]);
@@ -341,8 +348,8 @@ describe('Episode Visual Variety Engine (Anti-Repetition Film Art Director)', ()
         id: 'sim_sun',
         title: 'Mô Phỏng Sa Bàn Khối Trắng 3D: Quỹ Đạo Mặt Trời & Bóng Đổ Tổ Hợp Cao Ốc',
         narration: 'Vùng bóng đổ của tháp trung tâm quét qua sân trong từ 06:30 đến 17:30 giúp tối ưu khoảng lùi đón nắng.',
-        visualMode: 'simulation-3d' as const,
-        sceneKind: 'cutaway-3d' as const,
+        visualMode: 'h5-scene' as const,
+        sceneKind: 'simulation-3d' as const,
         simulationFamily: 'layered-cutaway' as const,
       },
     ]);
@@ -354,8 +361,8 @@ describe('Episode Visual Variety Engine (Anti-Repetition Film Art Director)', ()
         id: 'sim_dna',
         title: 'Mô Phỏng Chuỗi Xoắn Kép 3D Phân Tử ADN & Cặp Bazơ A–T, G–X',
         narration: 'Phân tử ADN gồm hai mạch đường photphat xoắn kép ba chiều nối qua các bậc thang cặp bazơ A liên kết T và G liên kết X.',
-        visualMode: 'simulation-3d' as const,
-        sceneKind: 'cutaway-3d' as const,
+        visualMode: 'h5-scene' as const,
+        sceneKind: 'simulation-3d' as const,
         simulationFamily: 'causal-timeline' as const,
       },
     ]);
@@ -367,7 +374,7 @@ describe('Episode Visual Variety Engine (Anti-Repetition Film Art Director)', ()
         id: 'sim_sort',
         title: 'Mô Phỏng Từng Bước So Sánh Cặp Kề & Hoán Đổi Nghịch Thế Sắp Xếp Mảng',
         narration: 'Bật sáng hai phần tử kề nhau để so sánh và hoán đổi đưa mảng về thứ tự tăng dần.',
-        visualMode: 'code-walkthrough' as const,
+        visualMode: 'h5-scene' as const,
         sceneKind: 'algo-code' as const,
         simulationFamily: 'interactive-workbench' as const,
       },
@@ -379,7 +386,7 @@ describe('Episode Visual Variety Engine (Anti-Repetition Film Art Director)', ()
         id: 'sim_step',
         title: 'Chạy Từng Dòng binary_search & Theo Dõi Biến low, high, mid',
         narration: 'Thực thi từng dòng hàm tìm kiếm nhị phân và cập nhật bảng theo dõi biến.',
-        visualMode: 'code-walkthrough' as const,
+        visualMode: 'h5-scene' as const,
         sceneKind: 'algo-code' as const,
         simulationFamily: 'interactive-workbench' as const,
       },
@@ -556,8 +563,8 @@ describe('Episode Visual Variety Engine (Anti-Repetition Film Art Director)', ()
         title: 'Mặt Bằng Tổ Chức Không Gian Liên Hoàn Tầng 1 Nhà Phố 5m × 15m',
         narration: 'Từ sân trước đệm xanh qua phòng khách liên hoàn, lõi thang giếng trời giữa nhà tới khu bếp ăn và sân sau.',
         visualMode: 'h5-scene',
-        sceneKind: 'process-flow',
-        simulationFamily: 'spatial-architecture',
+        sceneKind: 'swimlane-process',
+        simulationFamily: 'layered-cutaway',
       },
     ]);
     expect(fpTownhouse.preferredSimEngine).toBe('InteriorViz.floorPlan');
@@ -569,8 +576,8 @@ describe('Episode Visual Variety Engine (Anti-Repetition Film Art Director)', ()
         title: 'Bố Trí Mặt Bằng Phòng Khách Tỷ Lệ 1:50 & Khoảng Cách Nhân Trắc Học Sofa – Bàn Trà',
         narration: 'Khoảng lùi ghế đơn 760 mm và hành lang giao thông chính ≥ 900 mm.',
         visualMode: 'h5-scene',
-        sceneKind: 'process-flow',
-        simulationFamily: 'spatial-architecture',
+        sceneKind: 'swimlane-process',
+        simulationFamily: 'layered-cutaway',
       },
     ]);
     expect(fpLiving.preferredSimEngine).toBe('InteriorViz.floorPlan');
@@ -582,8 +589,8 @@ describe('Episode Visual Variety Engine (Anti-Repetition Film Art Director)', ()
         title: 'Mật Độ Xây Dựng Tối Đa 80% & Khoảng Lùi Sân Thoáng Trên Lô Đất 5m × 15m = 75 m²',
         narration: 'Khối xây dựng chiếm 60 m², chừa thoáng 15 m² sân trước và sân sau.',
         visualMode: 'h5-scene',
-        sceneKind: 'comparison',
-        simulationFamily: 'spatial-architecture',
+        sceneKind: 'comparison-vs',
+        simulationFamily: 'layered-cutaway',
       },
     ]);
     expect(lotPlan.preferredSimEngine).toBe('InteriorViz.lotSetback');
@@ -595,11 +602,20 @@ describe('Episode Visual Variety Engine (Anti-Repetition Film Art Director)', ()
         title: 'Nạp Tệp Mô Hình CAD 3D Wavefront .OBJ Khung Thép Nhà Công Nghiệp Từ Revit',
         narration: 'Giữ nguyên các nhóm đối tượng hình học .OBJ để tự động chuẩn hóa tỷ lệ và bóc tách kiểm tra liên kết.',
         visualMode: 'h5-scene',
-        sceneKind: 'architecture',
-        simulationFamily: 'spatial-architecture',
+        sceneKind: 'architecture-flow',
+        simulationFamily: 'layered-cutaway',
       },
     ]);
     expect(cadPlan.preferredSimEngine).toBe('ThreeViz.loadModel');
+    for (const format of ['STL','OBJ','GLB']) {
+      const [model] = planEpisodeVisualVariety([{id:'file',title:'Thể tích khối kín từ tệp '+format,
+        narration:'Quan sát khối hộp và kiểm tra các mặt đã ghép kín.',visualMode:'h5-scene'}]);
+      expect(model.preferredSimEngine).toBe('ThreeViz.loadModel');
+    }
+    const [cpp] = planEpisodeVisualVariety([{id:'cpp',title:'Thư viện STL trong C++',
+      narration:'Duyệt vector bằng iterator.',visualMode:'h5-scene'}]);
+    expect(cpp.preferredSimEngine).not.toBe('ThreeViz.loadModel');
+
     expect(normalizeEngineHint('ThreeLoaders.parseOBJ')).toBe('ThreeViz.loadModel');
 
     // 5. Mountain highway superelevation & LRV material moodboard -> CivilViz.roadSection & InteriorViz.materialBoard
@@ -609,8 +625,8 @@ describe('Episode Visual Variety Engine (Anti-Repetition Film Art Director)', ()
         title: 'Mặt Cắt Ngang Áo Đường Ô Tô Miền Núi Bố Trí Độ Dốc Siêu Cao Một Mái e_sc = 6,0%',
         narration: 'Cân bằng lực trượt ly tâm và dẫn nước mặt bê tông nhựa về rãnh biên.',
         visualMode: 'h5-scene',
-        sceneKind: 'architecture',
-        simulationFamily: 'spatial-architecture',
+        sceneKind: 'architecture-flow',
+        simulationFamily: 'layered-cutaway',
       },
     ]);
     expect(roadPlan.preferredSimEngine).toBe('CivilViz.roadSection');
@@ -621,8 +637,8 @@ describe('Episode Visual Variety Engine (Anti-Repetition Film Art Director)', ()
         title: 'Bảng Phối Hợp Vật Liệu Nội Thất Japandi & Hệ Số Phản Xạ Sáng LRV',
         narration: 'Gỗ sồi mờ LRV 42%, đá terrazzo kem LRV 74% và vải linen thô tiêu âm.',
         visualMode: 'h5-scene',
-        sceneKind: 'concept-matrix',
-        simulationFamily: 'spatial-architecture',
+        sceneKind: 'matrix-2x2',
+        simulationFamily: 'layered-cutaway',
       },
     ]);
     expect(matPlan.preferredSimEngine).toBe('InteriorViz.materialBoard');
@@ -636,7 +652,7 @@ describe('Episode Visual Variety Engine (Anti-Repetition Film Art Director)', ()
         title: 'Quy Tắc Phối Màu 60–30–10 Trong Giao Diện UI Design System',
         narration: '60% màu nền chủ đạo, 30% khung bổ trợ và 10% nút nhấn CTA đạt độ tương phản màu WCAG AA.',
         visualMode: 'h5-scene',
-        sceneKind: 'concept-matrix',
+        sceneKind: 'matrix-2x2',
       },
     ]);
     expect(p603010.preferredSimEngine).toBe('DesignViz.palette603010');
@@ -648,7 +664,7 @@ describe('Episode Visual Variety Engine (Anti-Repetition Film Art Director)', ()
         title: 'Thang Tỷ Lệ Chữ Modular Scale (1,618 & 1,250) Và Giải Phẫu Chữ Baseline',
         narration: 'Nhân cỡ gốc 16px theo thang tỷ lệ chữ nhất quán trên lưới cột.',
         visualMode: 'h5-scene',
-        sceneKind: 'architecture',
+        sceneKind: 'architecture-flow',
       },
     ]);
     expect(pTypeGrid.preferredSimEngine).toBe('DesignViz.typeGrid');
@@ -660,7 +676,7 @@ describe('Episode Visual Variety Engine (Anti-Repetition Film Art Director)', ()
         title: 'Thước Tỷ Lệ Người Modulor Le Corbusier: Mốc Rốn 1,13 m, Đứng 1,75 m & Tầm Tay Với 2,16 m',
         narration: 'Quy chiếu cao độ mặt bàn 0,75 m và kệ tủ nhân trắc học theo tỷ lệ con người.',
         visualMode: 'h5-scene',
-        sceneKind: 'architecture',
+        sceneKind: 'architecture-flow',
       },
     ]);
     expect(pModulor.preferredSimEngine).toBe('SketchViz.drawHumanScale');
@@ -672,7 +688,7 @@ describe('Episode Visual Variety Engine (Anti-Repetition Film Art Director)', ()
         title: 'Hòa Sắc Bổ Túc Xen Kẽ Split-Complementary (150° & 210°) Trên Bánh Xe Màu 12 Cung',
         narration: 'Đối chiếu thông số RGB màn hình và mực in CMYK.',
         visualMode: 'h5-scene',
-        sceneKind: 'comparison',
+        sceneKind: 'comparison-vs',
       },
     ]);
     expect(pWheel.preferredSimEngine).toBe('DesignViz.colorWheel');
@@ -683,7 +699,7 @@ describe('Episode Visual Variety Engine (Anti-Repetition Film Art Director)', ()
         title: 'Kiểm Định Tỷ Lệ Tương Phản Màu Chữ W3C WCAG 2.1 (AAA ≥ 7,0:1 & AA ≥ 4,5:1)',
         narration: 'Loại bỏ các cặp màu dưới 3,0:1 bị lỗi FAIL trên màn hình di động.',
         visualMode: 'h5-scene',
-        sceneKind: 'comparison',
+        sceneKind: 'comparison-vs',
       },
     ]);
     expect(pWcag.preferredSimEngine).toBe('DesignViz.wcagContrast');
@@ -694,7 +710,7 @@ describe('Episode Visual Variety Engine (Anti-Repetition Film Art Director)', ()
         title: 'Phác Thảo Bố Cục Tỷ Lệ Vàng φ = 1,618 & Dãy Ô Vuông Fibonacci',
         narration: 'Đường xoắn ốc vàng dẫn ánh nhìn hội tụ vào tâm điểm nghệ thuật.',
         visualMode: 'h5-scene',
-        sceneKind: 'process-flow',
+        sceneKind: 'swimlane-process',
       },
     ]);
     expect(pGolden.preferredSimEngine).toBe('SketchViz.drawGoldenRatio');
@@ -705,7 +721,7 @@ describe('Episode Visual Variety Engine (Anti-Repetition Film Art Director)', ()
         title: 'Ký Họa Phối Cảnh Một Điểm Tụ (VP Trung Tâm Trên Đường Chân Trời HL)',
         narration: 'Toàn bộ tia gióng chiều sâu hội tụ về một điểm tụ duy nhất ngang tầm mắt.',
         visualMode: 'h5-scene',
-        sceneKind: 'architecture',
+        sceneKind: 'architecture-flow',
       },
     ]);
     expect(pPersp.preferredSimEngine).toBe('SketchViz.drawPerspectiveBox');
@@ -719,7 +735,7 @@ describe('Episode Visual Variety Engine (Anti-Repetition Film Art Director)', ()
         title: 'Đường Cong Chữ S Bézier Có Điểm Uốn & Kỹ Thuật Kéo Hai Tay Đòn Ngược Hướng Trong Thiết Kế Logo',
         narration: 'Đặt điểm neo cực trị để De Casteljau sinh điểm uốn mượt.',
         visualMode: 'h5-scene',
-        sceneKind: 'process-flow',
+        sceneKind: 'swimlane-process',
       },
     ]);
     expect(pSCurve.preferredSimEngine).toBe('DesignViz.bezierLab');
@@ -731,7 +747,7 @@ describe('Episode Visual Variety Engine (Anti-Repetition Film Art Director)', ()
         title: 'Kiểm Định Tương Phản Màu Chữ WCAG AAA Trên Nhãn Bao Bì Dược Phẩm: Chống Nhầm Lẫn Liều Dùng',
         narration: 'Đảm bảo tỷ lệ tương phản ≥ 7,0:1 cho người cao tuổi.',
         visualMode: 'h5-scene',
-        sceneKind: 'comparison',
+        sceneKind: 'comparison-vs',
       },
     ]);
     expect(pPharmaWcag.preferredSimEngine).toBe('DesignViz.wcagContrast');
@@ -743,7 +759,7 @@ describe('Episode Visual Variety Engine (Anti-Repetition Film Art Director)', ()
         title: 'Mô Phỏng 3D Nhiệt Độ Màu Chiếu Sáng Studio & Bảo Tàng (2700K ↔ 4000K ↔ 6500K · CRI ≥ 95)',
         narration: 'Quét nhiệt độ màu Kelvin và kiểm soát chỉ số hoàn màu CRI cho tranh trưng bày.',
         visualMode: 'h5-scene',
-        sceneKind: 'process-flow',
+        sceneKind: 'swimlane-process',
       },
     ]);
     expect(pKelvin.preferredSimEngine).toBe('InteriorViz.lighting3d');
@@ -755,7 +771,7 @@ describe('Episode Visual Variety Engine (Anti-Repetition Film Art Director)', ()
         title: 'Hình Họa 5 Vùng Sắc Độ Sáng Tối Chiaroscuro Trên Khối Cầu: Bóng Tối Bản Thân & Bóng Đổ',
         narration: 'Nguồn sáng 45 độ tách rõ Highlight, Halftone, Core Shadow, Reflected Light và Cast Shadow.',
         visualMode: 'h5-scene',
-        sceneKind: 'architecture',
+        sceneKind: 'architecture-flow',
       },
     ]);
     expect(pChiaro.preferredSimEngine).toBe('SketchViz.drawPerspectiveBox');
@@ -767,7 +783,7 @@ describe('Episode Visual Variety Engine (Anti-Repetition Film Art Director)', ()
         title: 'Bố Cục Quy Tắc Một Phần Ba (Lưới 3×3 Rule of Thirds) & 4 Giao Điểm Mạnh Thị Giác',
         narration: 'Đặt chủ thể tại trục 2/3 thay vì đặt cứng giữa tâm khung hình.',
         visualMode: 'h5-scene',
-        sceneKind: 'process-flow',
+        sceneKind: 'swimlane-process',
       },
     ]);
     expect(pThirds.preferredSimEngine).toBe('SketchViz.drawGoldenRatio');
@@ -778,7 +794,7 @@ describe('Episode Visual Variety Engine (Anti-Repetition Film Art Director)', ()
         title: 'Bảng Phối Chất Liệu CMF (Color · Material · Finish) & Độ Phản Xạ Sáng LRV Thiết Kế Công Nghiệp',
         narration: 'Nhôm anodize phun cát mịn kết hợp giấy cotton và da thuộc thảo mộc.',
         visualMode: 'h5-scene',
-        sceneKind: 'concept-matrix',
+        sceneKind: 'matrix-2x2',
       },
     ]);
     expect(pCmf.preferredSimEngine).toBe('InteriorViz.materialBoard');
@@ -792,7 +808,7 @@ describe('Episode Visual Variety Engine (Anti-Repetition Film Art Director)', ()
         title: 'Chiết Tính Giá Thành Tour Đà Nẵng – Hội An 3N2Đ Đoàn 20 PAX + 1 FOC & Điểm Hòa Vốn',
         narration: 'Phân bổ định phí xe 29 chỗ, hướng dẫn viên và biến phí 1 suất FOC trước khi cộng lãi 15%.',
         visualMode: 'h5-scene',
-        sceneKind: 'data-table',
+        sceneKind: 'data-chart',
       },
     ]);
     expect(pTour.preferredSimEngine).toBe('HospitalityViz.tourCosting');
@@ -804,7 +820,7 @@ describe('Episode Visual Variety Engine (Anti-Repetition Film Art Director)', ()
         title: 'Sơ Đồ Bài Trí Bàn Tiệc Á Đông 5 Sao: Chén Cơm Bên Trái, Đũa Trên Gác Đũa & Cụm Ly',
         narration: 'Đĩa định vị cách mép bàn 2,0 cm, chén cơm bên trái, đũa và muỗng sứ bên phải.',
         visualMode: 'h5-scene',
-        sceneKind: 'architecture',
+        sceneKind: 'architecture-flow',
       },
     ]);
     expect(pTable.preferredSimEngine).toBe('HospitalityViz.tableSetting');
@@ -816,7 +832,7 @@ describe('Episode Visual Variety Engine (Anti-Repetition Film Art Director)', ()
         title: 'Quản Trị Doanh Thu Khách Sạn 5 Sao: Occupancy 82%, ADR 2.500.000 đ & RevPAR',
         narration: 'RevPAR bằng ADR nhân công suất buồng phòng khai thác.',
         visualMode: 'h5-scene',
-        sceneKind: 'chart',
+        sceneKind: 'data-chart',
       },
     ]);
     expect(pRevpar.preferredSimEngine).toBe('HospitalityViz.revparKpi');
@@ -828,7 +844,7 @@ describe('Episode Visual Variety Engine (Anti-Repetition Film Art Director)', ()
         title: 'Bản Đồ Tuyến Du Lịch Con Đường Di Sản Miền Trung (Phong Nha → Huế → Đà Nẵng → Hội An)',
         narration: 'Kết nối chuỗi di sản thế giới gắn liền Biển Đông, Hoàng Sa và Trường Sa.',
         visualMode: 'h5-scene',
-        sceneKind: 'architecture',
+        sceneKind: 'architecture-flow',
       },
     ]);
     expect(pGeo.preferredSimEngine).toBe('GeoViz.mount');
@@ -840,7 +856,7 @@ describe('Episode Visual Variety Engine (Anti-Repetition Film Art Director)', ()
         title: 'Quy Tắc Bút Thuận Tập Viết Chữ Hán Trên Ô Điền Tự: 合作 (hé zuò)',
         narration: 'Viết từng nét theo quy tắc trên trước dưới sau, trái trước phải sau.',
         visualMode: 'h5-scene',
-        sceneKind: 'process',
+        sceneKind: 'swimlane-process',
       },
     ]);
     expect(pHanzi.preferredSimEngine).toBe('HanziViz.mount');
@@ -851,7 +867,7 @@ describe('Episode Visual Variety Engine (Anti-Repetition Film Art Director)', ()
         title: 'Quy Tắc Biến Điệu Thanh 3 Tiếng Trung Trên Thang Cao Độ 5 Bậc: 你好 (214+214 → 35+214)',
         narration: 'Âm tiết đầu biến điệu vút lên theo đường cong 35 của thanh hai.',
         visualMode: 'h5-scene',
-        sceneKind: 'comparison',
+        sceneKind: 'comparison-vs',
       },
     ]);
     expect(pTone.preferredSimEngine).toBe('HanziViz.toneCurve');
@@ -862,7 +878,7 @@ describe('Episode Visual Variety Engine (Anti-Repetition Film Art Director)', ()
         title: 'Cấu Trúc Ngữ Pháp Câu Tiếng Trung HSK Gắn Phiên Âm Ruby Pinyin: 我 明天 在 图书馆 学习 汉语',
         narration: 'Trạng ngữ thời gian và địa điểm đứng trước động từ chính.',
         visualMode: 'h5-scene',
-        sceneKind: 'process',
+        sceneKind: 'swimlane-process',
       },
     ]);
     expect(pRuby.preferredSimEngine).toBe('HanziViz.rubySentence');
@@ -874,7 +890,7 @@ describe('Episode Visual Variety Engine (Anti-Repetition Film Art Director)', ()
         title: 'Ngữ Điệu Tiếng Anh Lên Giọng (Rising Intonation ↗) & Trọng Âm IPA Trong Câu Hỏi Yes/No',
         narration: 'Nhấn trọng âm từ nội dung và vút cao giọng ở âm tiết cuối câu.',
         visualMode: 'h5-scene',
-        sceneKind: 'chart',
+        sceneKind: 'data-chart',
       },
     ]);
     expect(pInton.preferredSimEngine).toBe('EditorialViz.englishIntonation');
@@ -885,7 +901,7 @@ describe('Episode Visual Variety Engine (Anti-Repetition Film Art Director)', ()
         title: 'Cây Phân Tích Cú Pháp Câu Tiếng Anh (Syntax Tree S → NP + VP)',
         narration: 'Phân rã thành cụm danh từ chủ ngữ NP và cụm động từ vị ngữ VP.',
         visualMode: 'h5-scene',
-        sceneKind: 'architecture',
+        sceneKind: 'architecture-flow',
       },
     ]);
     expect(pSyntax.preferredSimEngine).toBe('EditorialViz.syntaxTree');
@@ -894,7 +910,7 @@ describe('Episode Visual Variety Engine (Anti-Repetition Film Art Director)', ()
   it('prevents parallel-wave rescue collisions (Poincaré 3x conceptPin regression), HSK1 triptych hijack, and false-positive polyfill/dasharray rejections', async () => {
     const { sanitizeH5Html } = await import('@/core/video-dsl');
 
-    // 1. Poincaré 10-beat lecture: every H5 beat gets a strictly unique reservedMotionEngine (0 duplicate conceptPin!)
+    // Scientific primitives may repeat; semantic models must not collapse into conceptPin.
     const poincareBeats = [
       { id: 'p1', title: 'Bí ẩn của Không gian 3 Chiều', narration: 'Giới thiệu giả thuyết Poincaré.', visualMode: 'title-card' as const, engineHint: 'custom-svg-metaphor' },
       { id: 'p2', title: 'Đề bài và Dữ kiện Đầu vào', narration: 'Khảo sát đồ thị hàm số và vòng dây trên mặt cầu.', visualMode: 'h5-scene' as const, sceneKind: 'simulation-math' as const, engineHint: 'MathViz.createAxes2D' },
@@ -910,9 +926,11 @@ describe('Episode Visual Variety Engine (Anti-Repetition Film Art Director)', ()
     const pPlans = planEpisodeVisualVariety(poincareBeats);
     const contentPlans = pPlans.slice(1, 9);
     const reservedMotionSet = new Set(contentPlans.map((p) => p.reservedMotionEngine).filter(Boolean));
-    expect(reservedMotionSet.size).toBe(contentPlans.length);
+    expect(reservedMotionSet.has('WhiteboardViz.conceptPin')).toBe(false);
+    expect(contentPlans.filter(p=>p.teachingDesign?.model).every(p=>p.teachingDesign?.preserveModel)).toBe(true);
     // Domain hints preserved in reservedMotionEngine instead of collapsing into conceptPin
-    expect(pPlans[4].reservedMotionEngine).toBe('SimViz.flowField');
+    expect(pPlans[4].teachingDesign?.representation).toBe('directed-flow');
+    expect(pPlans[4].preferredSimEngine).toBe('custom-svg-metaphor');
     expect(pPlans[5].reservedMotionEngine).toBe('MathViz.plotTangent');
     expect(pPlans[6].reservedMotionEngine).toBe('ThreeViz.sectionCut');
 
@@ -954,7 +972,7 @@ describe('Episode Visual Variety Engine (Anti-Repetition Film Art Director)', ()
     expect(q.ok, q.errors.join(' | ')).toBe(true);
   });
 
-  it('autonomously routes Stage 5 MetaphorViz, WhiteboardViz, SimViz 2.5D & custom-svg-metaphor beats with 0 engineHint', () => {
+  it('prioritizes semantic processes over decorative recipes while retaining applicable metaphors', () => {
     const routeSingle = (title: string, narration: string, sceneKind: any = 'concept-diagram') =>
       planEpisodeVisualVariety([
         {
@@ -972,14 +990,14 @@ describe('Episode Visual Variety Engine (Anti-Repetition Film Art Director)', ()
         'Phác Thảo Bảng Trắng Chu Trình Cải Tiến Liên Tục PDCA 4 Bước Khép Kín',
         'Trên bảng trắng tư duy, chu trình Deming vận hành qua Plan, Do, Check, Act.',
       ).preferredSimEngine,
-    ).toBe('WhiteboardViz.sketchFlow');
+    ).toBe('custom-svg-metaphor');
 
     expect(
       routeSingle(
         'Lăng Kính Sàng Lọc Hồ Sơ Tín Dụng Qua Cổng Tiêu Chí CIC & Dòng Tiền',
         'Sàng lọc đầu vào qua hai cổng tiêu chí và tách luồng hồ sơ bị loại bỏ.',
       ).preferredSimEngine,
-    ).toBe('MetaphorViz.prismFilter');
+    ).toBe('custom-svg-metaphor');
 
     expect(
       routeSingle(
@@ -1008,14 +1026,14 @@ describe('Episode Visual Variety Engine (Anti-Repetition Film Art Director)', ()
         'Ba Tập Con Lồng Nhau Của Cung Tiền Tệ Quốc Gia (M0 ⊂ M1 ⊂ M2)',
         'Cấu trúc tập con lồng nhau từ tiền mặt cơ sở M0 đến M1 và tổng phương tiện thanh toán M2.',
       ).preferredSimEngine,
-    ).toBe('MetaphorViz.nestedLayers');
+    ).toBe('custom-svg-metaphor');
 
     expect(
       routeSingle(
         'Khối Phân Tầng Isometric 2.5D Bốn Lớp Phòng Thủ Zero-Trust',
         'Bóc tách bốn tầng bảo mật Isometric 2.5D theo trục Z kèm ghim chú thích.',
       ).preferredSimEngine,
-    ).toBe('SimViz.isoStack');
+    ).toBe('custom-svg-metaphor');
 
     expect(
       routeSingle(
@@ -1029,14 +1047,14 @@ describe('Episode Visual Variety Engine (Anti-Repetition Film Art Director)', ()
         'Mặt Cắt Dây Chuyền Bốn Buồng Xử Lý Nước Sạch Đô Thị',
         'Mặt cắt dây chuyền băng chuyền bốn trạm vận hành liên hoàn có bánh răng và đồng hồ áp.',
       ).preferredSimEngine,
-    ).toBe('SimViz.cutawayLine');
+    ).toBe('custom-svg-metaphor');
 
     expect(
       routeSingle(
         'Sơ Đồ Mạng Lưới Đa Tuyến Metro Chương Trình Đào Tạo Tín Chỉ & Học Phần Giao Thoa',
         'Bản đồ đa tuyến Metro 45 độ kết nối các trạm học phần trung chuyển liên ngành.',
       ).preferredSimEngine,
-    ).toBe('SimViz.metroMap');
+    ).toBe('custom-svg-metaphor');
 
     expect(
       routeSingle(
@@ -1051,5 +1069,159 @@ describe('Episode Visual Variety Engine (Anti-Repetition Film Art Director)', ()
         'Mô hình tháp nhu cầu Maslow gồm 5 tầng động lực con người.',
       ).preferredSimEngine,
     ).toBe('custom-svg-metaphor');
+  });
+
+  it('autonomously routes all Stage 6 specialized engines (ChemViz, AlgoViz.singleNeuron, MathViz.renderTex, FinanceViz.tAccountLedger, EChartsViz.pie) with 0 engineHint', async () => {
+    const { subjectEngineAllowed } = await import('@/core/teaching-design');
+    const route0 = (title: string, narration: string, sourceExcerpt?: string) =>
+      planEpisodeVisualVariety([
+        {
+          id: 's6',
+          title,
+          narration,
+          sourceExcerpt,
+          visualMode: 'h5-scene' as const,
+        },
+      ])[0];
+
+    const benzene = route0(
+      'Cấu Tạo Phân Tử Vòng Benzen (C6H6) Lục Giác Đều Góc 120°',
+      'Phân tử Benzen C6H6 gồm 6 nguyên tử Carbon và 6 nguyên tử Hydro liên kết cộng hóa trị.',
+    );
+    expect(benzene.preferredSimEngine).toBe('ChemViz.molecule');
+
+    const dna = route0(
+      'Chuỗi Xoắn Kép Phân Tử ADN & Cặp Liên Kết Bazơ Bổ Sung A–T, G–C',
+      'Hai mạch ADN liên kết qua các cặp bazơ Adenine ghép Thymine và Guanine ghép Cytosine.',
+    );
+    expect(dna.preferredSimEngine).toBe('ChemViz.dnaHelix');
+
+    const reaction = route0(
+      'Phản Ứng Hóa Học Trung Hòa Axit – Bazơ: HCl + NaOH → NaCl + H₂O',
+      'Phản ứng hóa học giữa chất tham gia HCl và NaOH tạo sản phẩm phản ứng NaCl và H2O cân bằng pH = 7.',
+    );
+    expect(reaction.preferredSimEngine).toBe('ChemViz.reaction');
+
+    const neuron = route0(
+      'Mô Hình Nơ-ron Đơn Perceptron: Tổng Trọng Số Z & Hàm Kích Hoạt ReLU',
+      'Nơ-ron Perceptron nhân x1 = 2 với w1 = 0.5, x2 = -1 với w2 = 0.8 và bias b = 0.3 qua hàm kích hoạt ReLU.',
+    );
+    expect(neuron.preferredSimEngine).toBe('AlgoViz.singleNeuron');
+
+    const katexQuad = route0(
+      'Chứng Minh Từng Bước Công Thức Nghiệm Phương Trình Bậc Hai Bằng Hoàn Thành Bình Phương',
+      'Từ ax^2 + bx + c = 0, biến đổi hoàn thành bình phương rồi khai căn ra công thức nghiệm.',
+    );
+    expect(katexQuad.preferredSimEngine).toBe('MathViz.renderTex');
+    expect(subjectEngineAllowed('MathViz.renderTex', `${katexQuad.varietyPromptVi} phương trình bậc hai`)).toBe(true);
+
+    const katexBayes = route0(
+      'Dẫn Giải Từng Bước Công Thức Định Lý Bayes Từ Định Nghĩa Xác Suất Có Điều Kiện',
+      'Từ xác suất giao P(A giao B), biến đổi công thức từng bước suy ra định lý Bayes P(A|B).',
+    );
+    expect(katexBayes.preferredSimEngine).toBe('MathViz.renderTex');
+    expect(subjectEngineAllowed('MathViz.renderTex', 'Dẫn giải công thức Định lý Bayes và xác suất có điều kiện')).toBe(true);
+
+    const tAccount = route0(
+      'Định Khoản Bút Toán Nợ – Có Trên Tài Khoản Chữ T: TK 112 & TK 511 (800 Triệu)',
+      'Trên tài khoản chữ T, ghi Nợ TK 112 tám trăm triệu đối ứng Có TK 511 tám trăm triệu đồng.',
+    );
+    expect(tAccount.preferredSimEngine).toBe('FinanceViz.tAccountLedger');
+
+    const pie = route0(
+      'Biểu Đồ Vòng Tròn Donut Cơ Cấu Tỷ Trọng 3 Nguồn Phát Điện Quốc Gia (41% · 32% · 27%)',
+      'Biểu đồ vòng tròn donut thể hiện cơ cấu tỷ trọng 100%: Nhiệt điện 41%, Thủy điện 32%, Tái tạo 27%.',
+    );
+    expect(pie.preferredSimEngine).toBe('EChartsViz.pie');
+  });
+
+  it('routes Foreign Language beats (English · Japanese · Chinese) to LangViz pedagogy stages and bans macOS terminal MetaphorViz.xrayDiff', () => {
+    const [surgery] = planEpisodeVisualVariety([{
+      id: 'l1',
+      title: 'Lọc Cụm giới từ để tìm Chủ ngữ thật trong Tiếng Anh',
+      narration: 'Bỏ cụm giới từ with the most extra credit để nhận diện chủ ngữ thật The student.',
+      visualMode: 'h5-scene',
+    }]);
+    expect(surgery.preferredSimEngine).toBe('LangViz.sentenceSurgery');
+    expect(surgery.forbiddenSimEngines).toContain('MetaphorViz.xrayDiff');
+
+    const [lego] = planEpisodeVisualVariety([{
+      id: 'l2',
+      title: 'Sáu mẫu câu cơ bản Tiếng Anh: Ghép câu S – V – DO',
+      narration: 'Trật tự từ chuẩn Subject + Verb + Direct Object trong câu thương mại.',
+      visualMode: 'h5-scene',
+    }]);
+    expect(lego.preferredSimEngine).toBe('LangViz.legoSentence');
+
+    const [dlg] = planEpisodeVisualVariety([{
+      id: 'l3',
+      title: 'Hội thoại mẫu: Gọi món tại nhà hàng bằng Tiếng Anh',
+      narration: 'Khách và nhân viên đối thoại tự nhiên với mẫu câu Could I have...',
+      visualMode: 'h5-scene',
+    }]);
+    expect(dlg.preferredSimEngine).toBe('LangViz.dialogueStage');
+
+    const [jpPitch] = planEpisodeVisualVariety([{
+      id: 'l4',
+      title: 'Cao độ Pitch Accent Tiếng Nhật: Phân biệt 橋 (Cầu) và 箸 (Đũa)',
+      narration: 'Tiếng Nhật dùng bậc cao độ Cao-Thấp (Odaka vs Atamadaka) cho はしが.',
+      visualMode: 'h5-scene',
+    }]);
+    expect(jpPitch.preferredSimEngine).toBe('LangViz.jpPitchSkyline');
+
+    const [radical] = planEpisodeVisualVariety([{
+      id: 'l5',
+      title: 'Tách bộ thủ Kanji 働 (Làm việc) trong Tiếng Nhật',
+      narration: 'Phân tích cấu tạo chữ Kanji 働 gồm bộ Nhân 亻 và Động 動.',
+      visualMode: 'h5-scene',
+    }]);
+    expect(radical.preferredSimEngine).toBe('LangViz.radicalBreakdown');
+
+    const [tense] = planEpisodeVisualVariety([{
+      id: 'l6',
+      title: 'Phân biệt thì Past Simple và Present Perfect trong Tiếng Anh',
+      narration: 'Trên trục thời gian thì, Past Simple chấm dứt quá khứ còn Present Perfect nối tới hiện tại.',
+      visualMode: 'h5-scene',
+    }]);
+    expect(tense.preferredSimEngine).toBe('LangViz.tenseTimeline');
+
+    // Single-tense conjugation ("ở thì hiện tại") must NOT hijack to tenseTimeline!
+    const [conj] = planEpisodeVisualVariety([{
+      id: 'l7',
+      title: 'Động từ To Be ở thì hiện tại',
+      narration: 'Động từ To Be có ba dạng am, are, is ở thì hiện tại theo ngôi thứ nhất, ngôi thứ hai và ngôi thứ ba.',
+      visualMode: 'h5-scene',
+    }]);
+    expect(conj.preferredSimEngine).toBe('LangViz.conjugationBoard');
+
+    const [trapS] = planEpisodeVisualVariety([{
+      id: 'l8',
+      title: 'Giải mã cái bẫy chữ -s',
+      narration: 'Đa số động từ có quy tắc ở thì hiện tại thêm -s ở ngôi ba số ít, còn danh từ thêm -s là số nhiều.',
+      visualMode: 'h5-scene',
+    }]);
+    expect(trapS.preferredSimEngine).toBe('LangViz.sentenceSurgery');
+  });
+
+  it('caps FinanceViz.incoterms at <= 2 beats per episode and never assigns it back-to-back or on misconception/closing slides', () => {
+    const incotermsBeats = [
+      { id: 'b1', title: 'Container rơi xuống biển: Ai trả tiền?', narration: 'Mở đầu Incoterms 2020.', visualMode: 'h5-scene' as const },
+      { id: 'b2', title: 'Hành trình 5 chặng và 2 đường ranh giới', narration: 'Incoterms phân định chi phí và rủi ro qua 5 chặng.', visualMode: 'h5-scene' as const },
+      { id: 'b3', title: 'EXW và FCA: Giao hàng tại nước xuất khẩu', narration: 'So sánh EXW và FCA khi giao hàng cho hãng vận tải.', visualMode: 'h5-scene' as const },
+      { id: 'b4', title: 'FOB: Chuyển giao rủi ro trên boong tàu', narration: 'Điều kiện FOB chuyển giao rủi ro tại cảng xếp.', visualMode: 'h5-scene' as const },
+      { id: 'b5', title: 'CIF: Chi phí đi xa hơn điểm rủi ro', narration: 'Điều kiện CIF tách điểm chi phí tới cảng đến và rủi ro tại cảng xếp.', visualMode: 'h5-scene' as const },
+      { id: 'b6', title: 'DAP và DDP: Chặng cuối và thuế nhập khẩu', narration: 'So sánh DAP và DDP giao tận kho người mua.', visualMode: 'h5-scene' as const },
+      { id: 'b7', title: 'Bẫy hiểu nhầm: Hàng hỏng giữa biển theo CIF?', narration: 'Hiểu nhầm phổ biến về CIF khi hàng hỏng trên biển.', visualMode: 'h5-scene' as const },
+      { id: 'b8', title: 'Quy tắc chọn Incoterms 2020 an toàn', narration: 'Tổng kết cách chọn EXW, FCA, FOB, CIF, DAP, DDP.', visualMode: 'h5-scene' as const },
+    ];
+    const plans = planEpisodeVisualVariety(incotermsBeats, [], { domain: 'Logistics' });
+    const assigned = plans.map((p) => p.teachingDesign?.engine || p.preferredSimEngine);
+    const incotermsCount = assigned.filter((e) => e === 'FinanceViz.incoterms').length;
+    expect(incotermsCount).toBeLessThanOrEqual(2);
+    for (let i = 1; i < assigned.length; i++) {
+      expect(assigned[i] === 'FinanceViz.incoterms' && assigned[i - 1] === 'FinanceViz.incoterms').toBe(false);
+    }
+    expect(assigned[6]).not.toBe('FinanceViz.incoterms');
+    expect(assigned[7]).not.toBe('FinanceViz.incoterms');
   });
 });

@@ -1,3 +1,4 @@
+import { signResource } from '@/server/studio-access';
 import fs from 'node:fs/promises';
 import fsSync from 'node:fs';
 import path from 'node:path';
@@ -36,7 +37,7 @@ export async function GET(req: NextRequest) {
     status: 200,
     headers: {
       'Content-Type': contentTypeForExt(ext),
-      'Cache-Control': 'public, max-age=86400',
+      'Cache-Control': 'private, no-store',
       'Access-Control-Allow-Origin': '*',
       'Access-Control-Allow-Private-Network': 'true',
       'X-Content-Type-Options': 'nosniff',
@@ -79,7 +80,7 @@ export async function POST(req: NextRequest) {
       name: file.name,
       ext,
       sizeBytes: buf.byteLength,
-      url: `/api/assets-3d?id=${encodeURIComponent(id)}`,
+      url: `/api/assets-3d?id=${encodeURIComponent(id)}&mediaToken=${await signResource(`/api/assets-3d?id=${id}`)}`,
     });
   } catch (err) {
     return NextResponse.json(

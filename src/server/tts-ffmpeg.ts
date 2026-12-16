@@ -305,6 +305,23 @@ async function applyBroadcastVocalPolish(rawMp3: Buffer): Promise<Buffer> {
   }
 }
 
+// Spell out elementary coordinate equations for the Vietnamese voice only.
+// Keep the original notation in the script, source evidence and subtitles.
+export function vietnameseMathSpeech(text: string): string {
+  const variableNames: Record<string, string> = { x: 'ích', y: 'i', z: 'dét' };
+  const operators: Record<string, string> = { '=': 'bằng', '+': 'cộng', '−': 'trừ', '-': 'trừ' };
+  return text
+    .replace(/(?<![\p{L}\p{N}_/?&.])[xyz]\s*=\s*[−-]?(?:\d+(?:[.,]\d+)?[xyz]?|[xyz])(?:\s*[+−-]\s*(?:\d+(?:[.,]\d+)?[xyz]?|[xyz]))*(?![\p{L}\p{N}_])/gu, equation => {
+      const parts = equation.match(/[xyz]|\d+(?:[.,]\d+)?|[=+−-]/g) ?? [];
+      return parts.map((part, index) => {
+        if ((part === '−' || part === '-') && parts[index - 1] === '=') return 'âm';
+        if (variableNames[part] && /^\d/.test(parts[index - 1] ?? '')) return 'nhân ' + variableNames[part];
+        return variableNames[part] ?? operators[part] ?? part;
+      }).join(' ');
+    })
+    .replace(/(^\s*|[(:,;]\s*|(?<!\p{L})(?:từ|đến|bằng|là)\s+)−(?=\d)/giu, '$1âm ');
+}
+
 async function synthesizeWithStudioTtsProvider(
   settings: StudioProviderSettings,
   text: string,
@@ -331,7 +348,7 @@ async function synthesizeWithStudioTtsProvider(
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          text: text.trim(),
+          text: voiceSpec.lang === 'vi' ? vietnameseMathSpeech(text.trim()) : text.trim(),
           voice: selectedVoice,
           denoise: true,
         }),
@@ -514,7 +531,7 @@ async function executeUncachedBeatSpeech(params: {
   const hasCloudTts =
     Boolean(settings.ttsProvider && settings.ttsProvider !== 'edge-free' && !isLocalVieneu && settings.ttsApiKey);
   const activeTtsTag = isLocalVieneu
-    ? `local-vieneu:${voiceSpec.vieneuVoice || settings.ttsVoice || 'auto'}`
+    ? `local-vieneu-v3:${voiceSpec.vieneuVoice || settings.ttsVoice || 'auto'}`
     : hasCloudTts
       ? `${settings.ttsProvider}:${settings.ttsVoice || 'default'}`
       : 'msedge96_v3';
@@ -537,6 +554,9 @@ async function executeUncachedBeatSpeech(params: {
   }
 
   if (!mp3Buffer) {
+    if (isLocalVieneu) {
+      throw new Error('VieNeu cục bộ chưa tạo được âm thanh. Kiểm tra dịch vụ giọng đọc và thử lại.');
+    }
     // NEVER silently fall back to macOS 'say -v Linh' (robotic female system voice)!
     const rawEdge = await synthesizeWithEdgeTts(params.text, params.voiceId, params.rate);
     mp3Buffer = await applyBroadcastVocalPolish(rawEdge);
@@ -571,7 +591,7 @@ export async function synthesizeBeatSpeech(params: {
   const hasCloudTts =
     Boolean(settings.ttsProvider && settings.ttsProvider !== 'edge-free' && !isLocalVieneu && settings.ttsApiKey);
   const activeTtsTag = isLocalVieneu
-    ? `local-vieneu:${voiceSpec.vieneuVoice || settings.ttsVoice || 'auto'}`
+    ? `local-vieneu-v3:${voiceSpec.vieneuVoice || settings.ttsVoice || 'auto'}`
     : hasCloudTts
       ? `${settings.ttsProvider}:${settings.ttsVoice || 'default'}`
       : 'msedge96_v3';
@@ -654,3 +674,5 @@ export async function transcodeWebmToMp4(inputBuffer: Buffer): Promise<Buffer> {
     await fs.rm(tmpDir, { recursive: true, force: true }).catch(() => {});
   }
 }
+
+export function startTtsWorker(): void { registerTtsWorkerProcessor((payload) => executeUncachedBeatSpeech(payload)); }

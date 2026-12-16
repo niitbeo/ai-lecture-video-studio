@@ -229,6 +229,9 @@ export function buildAgyCliArgs(params: {
  * - When images are provided, stages them temporarily in os.tmpdir() with `--add-dir` so `agy` can inspect them via Vision, then cleans up in `finally`.
  */
 export async function callAgyCli(input: AgyCliCallInput): Promise<AgyCliCallResult> {
+  if ((input.inlineImages?.length ?? 0) > 12) {
+    throw new Error('Lượt gọi CLI vượt giới hạn 12 ảnh; cần chia học liệu, không tự bỏ ảnh nguồn.');
+  }
   const bin = await resolveAgyBinary(input.binaryPath);
   if (!bin) {
     throw new Error(
@@ -246,7 +249,7 @@ export async function callAgyCli(input: AgyCliCallInput): Promise<AgyCliCallResu
   try {
     if (input.inlineImages && input.inlineImages.length > 0) {
       tmpVisionDir = await fs.mkdtemp(path.join(os.tmpdir(), 'agy-studio-vision-'));
-      for (let i = 0; i < Math.min(6, input.inlineImages.length); i += 1) {
+      for (let i = 0; i < input.inlineImages.length; i += 1) {
         const img = input.inlineImages[i];
         const fileName = `slide_img_${i + 1}_${crypto.randomBytes(2).toString('hex')}${extFromMime(img.mimeType)}`;
         const fullPath = path.join(tmpVisionDir, fileName);
@@ -353,7 +356,7 @@ export async function callAgyCli(input: AgyCliCallInput): Promise<AgyCliCallResu
       );
     }
 
-    if (envelope.status && envelope.status !== 'SUCCESS') {
+    if (exitCode !== 0 || (envelope.status && envelope.status !== 'SUCCESS')) {
       throw new Error(
         `Antigravity CLI (agy) trả trạng thái ${envelope.status}: ${envelope.error || stderr.slice(0, 200)}`,
       );

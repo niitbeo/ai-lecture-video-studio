@@ -1,0 +1,21 @@
+import fs from 'node:fs/promises';import path from 'node:path';import sharp from 'sharp';import{chromium}from'playwright-core';import{applyThemeToH5Html}from'../../src/core/video-dsl.ts';
+const root=path.resolve(import.meta.dirname,'../..'),out=path.join(root,'docs/full-audit-2026-12-11/teaching-design-fix-2026-12-12');const browser=await chromium.launch({headless:true,executablePath:'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'});const results=[];
+try{for(const id of (process.env.AUDIT_CASES||'sql-filter,sql-join,sql-closing,physics-ohm').split(',')){
+ const refined=path.join(out,'refined');
+ const focused=path.join(out,'closing-verified');
+ const finalDir=id==='sql-closing'&&await fs.access(path.join(focused,id+'.html')).then(()=>true,()=>false)?focused:path.join(out,'final');
+ const dir=await fs.access(path.join(finalDir,id+'.html')).then(()=>true,()=>false)?finalDir:await fs.access(path.join(refined,id+'.html')).then(()=>true,()=>false)?refined:id==='sql-join'&&await fs.access(path.join(out,'followup/sql-join.html')).then(()=>true,()=>false)?path.join(out,'followup'):out;
+ const html=await fs.readFile(path.join(dir,id+'.html'),'utf8');const input=JSON.parse(await fs.readFile(path.join(dir,id+'-input.json'),'utf8'));const tiles=[];
+ for(const aspect of ['16:9','9:16'] as const){const page=await browser.newPage({viewport:aspect==='16:9'?{width:960,height:540}:{width:540,height:960}});const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message));await page.route('**/*',async r=>{const u=new URL(r.request().url());if(u.pathname.startsWith('/vendor/')){try{await r.fulfill({body:await fs.readFile(path.join(root,'public',u.pathname)),contentType:u.pathname.endsWith('.js')?'application/javascript':'text/css'});return}catch{}}await r.abort()});
+ await page.setContent(applyThemeToH5Html(html,'midnight-tech',{aspectRatio:aspect,artStyleId:'edu-dark-keynote',brandPaletteId:id==='sql-filter'?'tech-purple':'trust-blue',gsapUrl:'http://localhost:3100/vendor/gsap.min.js',mathVendorBaseUrl:'http://localhost:3100/vendor'}));await page.waitForTimeout(200);
+ const samples=[];for(const p of [.15,.5,.9]){await page.evaluate(t=>(window as any).__seek?.(t),p);await page.waitForTimeout(100);const shot=await page.screenshot();await fs.writeFile(path.join(out,`${id}-${aspect.replace(':','x')}-${p}.png`),shot);tiles.push({input:await sharp(shot).resize(320,320,{fit:'contain',background:'#e5e7eb'}).png().toBuffer(),left:(tiles.length%3)*320,top:Math.floor(tiles.length/3)*320});samples.push({p,text:await page.locator('body').innerText(),svgText:await page.locator('svg text').allTextContents()});}
+ const row:any={id,aspect,errors,samples};
+ if(id==='sql-filter'){
+  const slider=page.locator('#n-range');row.thresholds=[];await slider.focus();await slider.press('Home');for(let n=0;n<=10;n++){if(n)await slider.press('ArrowRight');const actual=await page.locator('#result-host tbody tr').evaluateAll(rs=>rs.map(r=>Array.from(r.querySelectorAll('td')).slice(0,2).map(c=>Number(c.textContent))));const expected=[[2,9],[1,8]].filter(r=>r[1]>=n);row.thresholds.push({n,actual,expected,passed:JSON.stringify(actual)===JSON.stringify(expected)});}
+  for(const p of [0,.35,.7,1]){await page.evaluate(t=>(window as any).__seek(t),p);if(await slider.inputValue()!=='10')throw new Error('User parameter overwritten');}row.seekPreserved=true;await page.locator('#btn-reset').focus();await page.locator('#btn-reset').press('Enter');row.reset=await slider.inputValue();
+ }
+ results.push(row);await page.close();}
+ await sharp({create:{width:960,height:640,channels:3,background:'#e5e7eb'}}).composite(tiles).jpeg({quality:90}).toFile(path.join(out,id+'-contact.jpg'));
+ const themed=applyThemeToH5Html(html,'midnight-tech',{artStyleId:'edu-dark-keynote',brandPaletteId:id==='sql-filter'?'tech-purple':'trust-blue',gsapUrl:'http://localhost:3100/vendor/gsap.min.js',mathVendorBaseUrl:'http://localhost:3100/vendor'});await fs.writeFile(path.join(out,id+'-preview.html'),themed);
+}}finally{await browser.close();}
+await fs.writeFile(path.join(out,'visual-results.json'),JSON.stringify(results,null,2));console.log(JSON.stringify(results.map(r=>({id:r.id,aspect:r.aspect,errors:r.errors,thresholds:r.thresholds?.filter((t:any)=>t.passed).length,seek:r.seekPreserved}))));

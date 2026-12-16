@@ -1,4 +1,16 @@
+import {STEP_TOPIC} from './step-response-source';
+import {supportsBodeModel} from './bode-source';
+import {DIGITAL_TIMING_TOPIC} from './wave-timing-source';
+import {classifyPhysicalVsConceptualTopic} from './physical-topic-router';
+import { teachingSceneContent, hasCadFileModel, namedSortAlgorithm, hasExplicitSurfaceEquation, planTeachingDesign, subjectEngineAllowed, observeTeachingOutput, type TeachingDesign } from './teaching-design';
+import { fingerprintH5Composition, compositionSimilarity, continuitySource, continuityGroup, teachingPurpose, type CompositionFingerprint } from './visual-composition';
 import type { SceneDslTemplateId } from '@/core/scene-dsl-compiler';
+import {
+  isEngineAllowedInPack,
+  resolveDomainSkillPack,
+  resolveSameFamilyFallback,
+  type DomainPackId,
+} from '@/core/skill-packs';
 import {
   CONCRETE_TITLE_MOTION_PRESETS,
   type BeatSimulationFamily,
@@ -32,7 +44,7 @@ export const SIMULATION_FAMILIES: Record<BeatSimulationFamily, SimulationFamilyS
     id: 'physical-metaphor',
     labelVi: 'Ẩn dụ trực quan & Cơ chế sống (Đồng hồ/Cán cân/Lăng kính SVG động, hoặc Lắp ráp 3D cho cơ khí)',
     defaultShell: 'sim-right-notes-left',
-    recommendedTools: ['MetaphorViz.balanceScale', 'MetaphorViz.prismFilter', 'MetaphorViz.xrayDiff', 'MetaphorViz.anchorDrift', 'ThreeViz.customAssembly', 'SimViz.cutawayLine', 'SimViz.flowField'],
+    recommendedTools: ['MetaphorViz.balanceScale', 'MetaphorViz.prismFilter', 'MetaphorViz.xrayDiff', 'MetaphorViz.anchorDrift', 'Cad3DViz.assemble', 'ThreeViz.customAssembly', 'SimViz.cutawayLine', 'SimViz.flowField'],
     directiveVi:
       'HỌ MÔ PHỎNG [ẨN DỤ TRỰC QUAN & CƠ CHẾ SỐNG]: Tự do vẽ sân khấu `<svg viewBox="...">` + GSAP mô phỏng đúng vật thể/ẩn dụ đặc trưng của bài học (VD: đồng hồ đếm ngược, pin năng lượng, nhiệt kế, phễu lọc, bánh đà...) hoặc dùng cán cân (`MetaphorViz.balanceScale`), lăng kính (`MetaphorViz.prismFilter`), máy quét (`MetaphorViz.xrayDiff`); CHỈ dùng lắp ráp 3D (`ThreeViz.customAssembly`) khi bài thực sự giảng về máy móc/động cơ/cấu kiện không gian 3D.',
   },
@@ -40,7 +52,7 @@ export const SIMULATION_FAMILIES: Record<BeatSimulationFamily, SimulationFamilyS
     id: 'layered-cutaway',
     labelVi: 'Phân tầng trực quan / Tập con lồng nhau / Mặt cắt không gian',
     defaultShell: 'sim-left-notes-right',
-    recommendedTools: ['MetaphorViz.nestedLayers', 'SimViz.isoStack', 'EditorialViz.venn', 'ThreeViz.cylinderCutaway', 'ThreeViz.explodedArch'],
+    recommendedTools: ['MetaphorViz.nestedLayers', 'SimViz.isoStack', 'EditorialViz.venn', 'Cad3DViz.assemble', 'ThreeViz.cylinderCutaway', 'ThreeViz.explodedArch'],
     directiveVi:
       'HỌ MÔ PHỎNG [PHÂN TẦNG & BÓC TÁCH LỚP]: Minh họa cấu trúc nhiều lớp bằng sơ đồ SVG+GSAP sáng tạo đúng chủ đề, vòng bao hàm (`MetaphorViz.nestedLayers`), giao thoa (`EditorialViz.venn`) hoặc khối tầng 2.5D (`SimViz.isoStack`); CHỈ dùng mặt cắt trụ/tầng 3D (`ThreeViz.cylinderCutaway` / `ThreeViz.explodedArch`) khi bài thực sự giảng về cáp quang, ống dẫn, lõi địa chất hoặc kết cấu tòa nhà 3D.',
   },
@@ -87,6 +99,7 @@ export const SIMULATION_FAMILIES: Record<BeatSimulationFamily, SimulationFamilyS
     labelVi: 'Mô phỏng thực hành / Nghiệp vụ từng bước sống',
     defaultShell: 'sim-left-notes-right',
     recommendedTools: [
+      'AlgoViz.tactileRail',
       'WhiteboardViz.sketchFlow',
       'MetaphorViz.prismFilter',
       'MetaphorViz.documentErosion',
@@ -303,6 +316,9 @@ const KNOWN_SIM_ENGINE_PATTERNS: Array<{ id: string; labelVi: string; re: RegExp
   { id: 'ThreeViz.surfacePlot3D', labelVi: 'mặt cong địa hình tối ưu 3D (ThreeViz.surfacePlot3D)', re: /\bThreeViz\.surfacePlot3D\b/ },
   { id: 'ThreeViz.customAssembly', labelVi: 'lắp ráp đa hình khối không gian 3D (ThreeViz.customAssembly)', re: /\bThreeViz\.customAssembly\b/ },
   { id: 'ThreeViz.loadModel', labelVi: 'mô hình 3D nạp riêng (ThreeViz.loadModel)', re: /\bThreeViz\.loadModel\b/ },
+  { id: 'Cad3DViz.assemble', labelVi: 'mô phỏng CAD 3D cơ khí & mặt cắt chất lưu (Cad3DViz.assemble)', re: /\bCad3DViz\.assemble\b/ },
+  { id: 'Cad3DViz.createStage', labelVi: 'sân khấu CAD 3D Studio (Cad3DViz.createStage)', re: /\bCad3DViz\.createStage\b/ },
+  { id: 'Cyber3DViz.assemble', labelVi: 'mô phỏng 3D Kính nổi & Tensor cho CNTT–Mạng–AI (Cyber3DViz.assemble)', re: /\bCyber3DViz\.assemble\b/ },
   { id: 'WhiteboardViz.sketchFlow', labelVi: 'bảng trắng vẽ tay từng bước (WhiteboardViz.sketchFlow)', re: /\bWhiteboardViz\.(?:sketchFlow|board)\b/ },
   { id: 'WhiteboardViz.conceptPin', labelVi: 'bảng trắng ghim tư duy (WhiteboardViz.conceptPin)', re: /\bWhiteboardViz\.conceptPin\b/ },
   { id: 'PhysicsViz.circuit', labelVi: 'mạch điện nguyên lý RLC/DC (PhysicsViz.circuit)', re: /\bPhysicsViz\.(?:circuit|schematic)\b/ },
@@ -353,10 +369,14 @@ const KNOWN_SIM_ENGINE_PATTERNS: Array<{ id: string; labelVi: string; re: RegExp
   { id: 'HanziViz.rubySentence', labelVi: 'câu song ngữ gắn phiên âm Ruby/Pinyin (HanziViz.rubySentence)', re: /\bHanziViz\.rubySentence\b/ },
   { id: 'AlgoViz.codeStepper', labelVi: 'trình chạy từng dòng mã & bảng biến (AlgoViz.codeStepper)', re: /\bAlgoViz\.codeStepper\b/ },
   { id: 'AlgoViz.terminal', labelVi: 'cửa sổ dòng lệnh CLI/Git/Linux (AlgoViz.terminal)', re: /\bAlgoViz\.terminal\b/ },
+  { id: 'AlgoViz.tactileRail', labelVi: 'bảng cơ chế công tắc & thanh trượt trạng thái 2D (AlgoViz.tactileRail)', re: /\bAlgoViz\.tactileRail\b/ },
   { id: 'AlgoViz.neuralNet', labelVi: 'mạng nơ-ron đa tầng lan truyền (AlgoViz.neuralNet)', re: /\bAlgoViz\.neuralNet\b/ },
   { id: 'AlgoViz.singleNeuron', labelVi: 'mô hình 1 nơ-ron trọng số & hàm kích hoạt (AlgoViz.singleNeuron)', re: /\bAlgoViz\.singleNeuron\b/ },
   { id: 'AlgoViz.arraySort', labelVi: 'mô phỏng hoán đổi & sắp xếp mảng (AlgoViz.arraySort)', re: /\bAlgoViz\.arraySort\b/ },
   { id: 'AlgoViz.treeGraph', labelVi: 'duyệt cây nhị phân / đồ thị thuật toán (AlgoViz.treeGraph)', re: /\bAlgoViz\.treeGraph\b/ },
+  { id: 'AlgoViz.gridSearch', labelVi: 'lưới mê cung tìm đường 2D BFS/DFS/A* (AlgoViz.gridSearch)', re: /\bAlgoViz\.gridSearch\b/ },
+  { id: 'AlgoViz.packetEncap', labelVi: 'đóng gói & mở gói tầng mạng OSI/TCP-IP (AlgoViz.packetEncap)', re: /\bAlgoViz\.packetEncap\b/ },
+  { id: 'AlgoViz.memoryMap', labelVi: 'bản đồ bộ nhớ Call Stack ↔ Heap & Con trỏ (AlgoViz.memoryMap)', re: /\bAlgoViz\.memoryMap\b/ },
   { id: 'SketchViz.drawGoldenRatio', labelVi: 'bố cục tỷ lệ vàng, quy tắc 1/3 & đường chéo động (SketchViz.drawGoldenRatio)', re: /\bSketchViz\.drawGoldenRatio\b/ },
   { id: 'SketchViz.drawPerspectiveBox', labelVi: 'hình họa phối cảnh điểm tụ & sắc độ Chiaroscuro (SketchViz.drawPerspectiveBox)', re: /\bSketchViz\.(?:drawPerspectiveBox|drawPerspectiveGrid|drawChiaroscuro)\b/ },
   { id: 'SketchViz.drawHumanScale', labelVi: 'thước tỷ lệ con người nhân trắc (SketchViz.drawHumanScale)', re: /\bSketchViz\.drawHumanScale\b/ },
@@ -380,6 +400,13 @@ const KNOWN_SIM_ENGINE_PATTERNS: Array<{ id: string; labelVi: string; re: RegExp
   { id: 'EditorialViz.venn', labelVi: 'sơ đồ giao thoa Venn (EditorialViz.venn)', re: /\bEditorialViz\.venn\b/ },
   { id: 'EditorialViz.syntaxTree', labelVi: 'cây cú pháp ngôn ngữ học (EditorialViz.syntaxTree)', re: /\bEditorialViz\.syntaxTree\b/ },
   { id: 'EditorialViz.englishIntonation', labelVi: 'đường cong trọng âm & ngữ điệu tiếng Anh (EditorialViz.englishIntonation)', re: /\bEditorialViz\.englishIntonation\b/ },
+  { id: 'LangViz.sentenceSurgery', labelVi: 'phẫu thuật & sửa câu trực tiếp kiểu BBC (LangViz.sentenceSurgery)', re: /\bLangViz\.sentenceSurgery\b/ },
+  { id: 'LangViz.legoSentence', labelVi: 'khối từ Lego ghép & đảo trật tự câu kiểu Duolingo (LangViz.legoSentence)', re: /\bLangViz\.legoSentence\b/ },
+  { id: 'LangViz.dialogueStage', labelVi: 'sân khấu hội thoại 2 vai kèm phiên âm (LangViz.dialogueStage)', re: /\bLangViz\.dialogueStage\b/ },
+  { id: 'LangViz.jpPitchSkyline', labelVi: 'bậc thang cao độ tiếng Nhật chuẩn OJAD/NHK (LangViz.jpPitchSkyline)', re: /\bLangViz\.jpPitchSkyline\b/ },
+  { id: 'LangViz.radicalBreakdown', labelVi: 'tách bộ thủ Kanji / chữ Hán X-Ray (LangViz.radicalBreakdown)', re: /\bLangViz\.radicalBreakdown\b/ },
+  { id: 'LangViz.tenseTimeline', labelVi: 'trục thời gian các thì động từ Past–Now–Future (LangViz.tenseTimeline)', re: /\bLangViz\.tenseTimeline\b/ },
+  { id: 'LangViz.conjugationBoard', labelVi: 'bảng chia động từ theo ngôi Subject–Verb (LangViz.conjugationBoard)', re: /\bLangViz\.conjugationBoard\b/ },
   { id: 'FinanceViz.sankey', labelVi: 'biểu đồ dòng chảy Sankey (FinanceViz.sankey)', re: /\bFinanceViz\.sankey\b/ },
   { id: 'FinanceViz.tAccountLedger', labelVi: 'tài khoản chữ T kế toán (FinanceViz.tAccountLedger)', re: /\bFinanceViz\.tAccountLedger\b/ },
   { id: 'FinanceViz.npvCashflow', labelVi: 'biểu đồ chiết khấu dòng tiền NPV/IRR (FinanceViz.npvCashflow)', re: /\bFinanceViz\.npvCashflow\b/ },
@@ -390,6 +417,10 @@ const KNOWN_SIM_ENGINE_PATTERNS: Array<{ id: string; labelVi: string; re: RegExp
   { id: 'EChartsViz.scatter', labelVi: 'biểu đồ phân tán tương quan (EChartsViz.scatter)', re: /\bEChartsViz\.scatter\b/ },
   { id: 'EChartsViz.gauge', labelVi: 'đồng hồ chỉ số KPI (EChartsViz.gauge)', re: /\bEChartsViz\.gauge\b/ },
   { id: 'EChartsViz.pie', labelVi: 'biểu đồ tròn tỷ trọng (EChartsViz.pie)', re: /\bEChartsViz\.pie\b/ },
+  { id: 'EChartsViz.donut', labelVi: 'biểu đồ vành khuyên tỷ trọng (EChartsViz.donut)', re: /\bEChartsViz\.donut\b/ },
+  { id: 'EChartsViz.waterfall', labelVi: 'biểu đồ thác nước tài chính (EChartsViz.waterfall)', re: /\bEChartsViz\.waterfall\b/ },
+  { id: 'EChartsViz.stackedBar', labelVi: 'biểu đồ cột chồng cơ cấu (EChartsViz.stackedBar)', re: /\bEChartsViz\.stackedBar\b/ },
+  { id: 'EChartsViz.horizontalBar', labelVi: 'biểu đồ thanh ngang xếp hạng (EChartsViz.horizontalBar)', re: /\bEChartsViz\.horizontalBar\b/ },
   { id: 'EChartsViz.bar', labelVi: 'biểu đồ cột số liệu (EChartsViz.bar)', re: /\bEChartsViz\.bar\b/ },
   { id: 'EChartsViz.line', labelVi: 'biểu đồ đường xu hướng (EChartsViz.line)', re: /\bEChartsViz\.line\b/ },
   { id: 'EChartsViz', labelVi: 'biểu đồ số liệu EChartsViz', re: /\bEChartsViz\.\w+/ },
@@ -409,12 +440,20 @@ const KNOWN_SIM_ENGINE_PATTERNS: Array<{ id: string; labelVi: string; re: RegExp
 export function isPhysical3dOrMechanicalBeat(beatText: string): boolean {
   const t = (beatText || '').toLowerCase();
   if (!t.trim()) return false;
+  if (hasCadFileModel(t) || hasExplicitSurfaceEquation(t)) return true;
+  const phys = classifyPhysicalVsConceptualTopic(t);
+  if (phys.route === 'cad-3d-physical') return true;
+  // Conceptual disambiguators (Pomodoro, Mutex/Deadlock, Transformer AI, Differential Equations, LRU Cache)
+  // explicitly veto accidental mechanical 3D matches on stray homonyms.
+  if (phys.conceptualScore > phys.physicalScore && phys.conceptualScore >= 5) return false;
   return /\b3d\b|ba chiều|không gian 3 chiều|\boxyz\b|hình học không gian|hình chóp|lăng trụ|đa diện|động cơ|tuabin|turbine|cơ khí|cơ cấu|máy nén|trục quay|piston|xi-?lanh|bánh răng|buồng đốt|cánh quạt|lắp ráp cơ|cáp quang|sợi quang|ống dẫn|bọc thép|đồng tâm.*(?:lõi|vỏ|cáp|ống)|lõi trái đất|địa chất|khí quyển|vệ tinh|quỹ đạo|hệ mặt trời|hành tinh|thiên văn|nguyên tử.*(?:hạt nhân|electron)|xoắn kép|\bdna\b|\barn\b|\badn\b|helix|nhiễm sắc thể|sa bàn|khối trắng|khối tích công trình|bóc tách tầng|mặt cắt.*(?:công trình|tòa nhà|kiến trúc|kết cấu|động cơ|ống)|kết cấu tầng|tòa nhà|trụ cầu|dầm cầu|khung thép|giàn mái|\.(?:obj|stl|glb)\b|wavefront|mô hình\s*(?:cad|bim)|dây chuyền sản xuất|băng chuyền|khí động|thủy lực|trường dòng|\bedfa\b|hàm hai biến|gradient descent|hàm mất mát.*bề mặt|mặt cong|z\s*=\s*f/i.test(
     t,
   );
 }
 
 export const MECHANICAL_OR_3D_ENGINES = [
+  'Cad3DViz.assemble',
+  'Cad3DViz.createStage',
   'ThreeViz.customAssembly',
   'ThreeViz.cylinderCutaway',
   'ThreeViz.explodedArch',
@@ -462,6 +501,11 @@ const ENGINE_HINT_ALIAS_MAP: Record<string, string> = {
   'ThreeLoaders.parseGLB': 'ThreeViz.loadModel',
   'ThreeLoaders.loadUrl': 'ThreeViz.loadModel',
   'ThreeViz.cadModel': 'ThreeViz.loadModel',
+  'Cad3DViz.stage': 'Cad3DViz.assemble',
+  'Cad3DViz.cutaway': 'Cad3DViz.assemble',
+  'AlgoViz.lruCache': 'AlgoViz.tactileRail',
+  'AlgoViz.cacheRail': 'AlgoViz.tactileRail',
+  'AlgoViz.recencyRail': 'AlgoViz.tactileRail',
   'PhysicsViz.fluidSim': 'SimViz.flowField',
   'PhysicsViz.schematic': 'PhysicsViz.circuit',
   'FlowLayout.erd': 'FlowLayout.erdDiagram',
@@ -501,11 +545,11 @@ const SPECIALIZED_TIER1_PREFIXES = [
   'MathViz.',
   'AlgoViz.',
   'HanziViz.',
+  'LangViz.',
   'GeoViz.',
   'HospitalityViz.',
   'FlowLayout.erdDiagram',
   'EditorialViz.syntaxTree',
-  'EditorialViz.englishIntonation',
 ];
 
 /**
@@ -532,7 +576,7 @@ export function extractUsedSimEngines(html?: string | null): string[] {
 }
 
 /**
- * Zero-Token Beat-Level Semantic Router across all 24 offline simulation libraries:
+ * Beat-level routing across the registered offline simulation libraries:
  * Inspects ONLY the beat's own content text (`title + narration + diagramLabels`) to unlock
  * specialized domain engines automatically without ANY manual faculty/UI toggle!
  */
@@ -550,10 +594,8 @@ export function detectBeatDomainSimCandidates(
   };
 
   // 0. Genuine 3D Architectural, CAD/BIM (.OBJ/.STL/.GLB), Mechanical, Surface Optimization & Aerodynamic Flow Simulations
-  const is3dCadFileModel =
-    /(?:\.(?:obj|stl|glb)\b|wavefront\s*obj|\bgltf\b|nạp\s*mô hình\s*(?:3d|cad|bim)|tệp\s*(?:3d|cad|bim)|xuất\s*mô hình\s*3d.*(?:sketchup|revit|rhino|autocad|blender)|(?:sketchup|revit|rhino|autocad\s*3d).*(?:mô hình\s*3d|obj|stl|glb))/i.test(
-      t,
-    );
+  const physClass = classifyPhysicalVsConceptualTopic(t);
+  const is3dCadFileModel = hasCadFileModel(t);
   if (is3dCadFileModel) push('ThreeViz.loadModel');
 
   const is3dExplodedBuilding =
@@ -577,7 +619,7 @@ export function detectBeatDomainSimCandidates(
     push('ThreeViz.customAssembly');
   }
   if (
-    /(?:mặt cong|bề mặt).*(?:z\s*=\s*f|hàm mất mát|gradient|cực tiểu|cực trị|hàm mục tiêu)|z\s*=\s*f\s*\(\s*x\s*,\s*y\s*\)/i.test(
+    hasExplicitSurfaceEquation(t) || /(?:mặt cong|bề mặt).*(?:z\s*=\s*f|hàm mất mát|gradient|cực tiểu|cực trị|hàm mục tiêu)|z\s*=\s*f\s*\(\s*x\s*,\s*y\s*\)/i.test(
       t,
     )
   ) {
@@ -608,7 +650,11 @@ export function detectBeatDomainSimCandidates(
   if (/mặt cắt\s*sống\s*3d|live\s*section\s*cut|mặt phẳng\s*cắt.*(?:\b3d\b|ba chiều|không gian)/i.test(t)) {
     push('ThreeViz.sectionCut');
   }
-  if (/đám đông\s*tác tử|quần thể\s*tác tử|mô phỏng\s*tác tử|agent-?based/i.test(t)) {
+  if (!is3dCadFileModel && physClass.route === 'cad-3d-physical') {
+    push('Cad3DViz.assemble');
+  }
+  const isLlmAiAgentTopic = /\b(?:ai\s*agent|agentic|llm|rag|react\s*loop|tool.?call|prompt|chatbot)\b|trợ lý ai|tác tử ai/i.test(t);
+  if (!isLlmAiAgentTopic && /đám đông\s*tác tử|quần thể\s*tác tử|mô phỏng\s*tác tử|agent-?based/i.test(t)) {
     push('SimViz.agentSim');
   }
 
@@ -623,8 +669,8 @@ export function detectBeatDomainSimCandidates(
   if (/op-?amp|khuếch đại thuật toán|khuếch đại\s*(?:đảo|không đảo|vi sai)|mạch đệm lặp điện áp|voltage follower/i.test(t)) {
     push('PhysicsViz.opAmp');
   }
-  if (/\bpid\b|đáp ứng quá độ|vọt lố|overshoot|kp\b.*ki\b|điều khiển tự động/i.test(t)) push('PhysicsViz.pidStepResponse');
-  if (/\bbode\b|đáp ứng tần số|biên độ.*pha|tần số cắt/i.test(t)) push('PhysicsViz.bodePlot');
+  if ((/\bpid\b|kp\b.*ki\b/i.test(t) || /bậc (?:hai|2)|second.order/iu.test(t)) && STEP_TOPIC.test(t)) push('PhysicsViz.pidStepResponse');
+  if (supportsBodeModel(t) && /\bbode\b|đáp ứng tần số|biên độ.*pha|tần số cắt/i.test(t)) push('PhysicsViz.bodePlot');
   if (/lưới điện|trào lưu công suất|trạm biến áp|110kv|220kv|500kv|sơ đồ đơn tuyến/i.test(t)) push('PhysicsViz.powerGrid');
   if (
     !isExplicitOscilloscope &&
@@ -633,7 +679,7 @@ export function detectBeatDomainSimCandidates(
   ) {
     push('PhysicsViz.oscilloscope');
   }
-  if (/dầm chịu|mô-?men uốn|lực cắt|độ võng|sức bền vật liệu/i.test(t)) push('PhysicsViz.beamStress');
+  if (/dầm chịu|mô-?men uốn|lực cắt|độ võng|sức bền vật liệu/i.test(t) && subjectEngineAllowed('PhysicsViz.beamStress',t)) push('PhysicsViz.beamStress');
   if (/véc-?tơ\s*lực|vectơ\s*lực|tổng hợp.*lực|lực đồng quy|quy tắc hình bình hành|hợp lực|phân tích lực|lực ma sát|mặt phẳng nghiêng|cân bằng tĩnh|lực căng dây|lực nâng.*lực cản/i.test(t)) {
     push('PhysicsViz.vectorDiagram');
   }
@@ -643,7 +689,7 @@ export function detectBeatDomainSimCandidates(
   ) {
     push('PhysicsViz.circuit');
   }
-  if (/giản đồ xung|xung số|\bi2c\b|\bspi\b|\buart\b|flip-flop|clock.*data/i.test(t)) push('WaveViz.timing');
+  if (DIGITAL_TIMING_TOPIC.test(t)) push('WaveViz.timing');
 
   // 2. Clinical Medicine, Physiology & Pharmacology (BioMedViz — evaluated BEFORE generic ChemViz.molecule "phân tử"!)
   const isBioMedPhysiology =
@@ -723,7 +769,7 @@ export function detectBeatDomainSimCandidates(
   if (isTourCostingTopic) push('HospitalityViz.tourCosting');
   if (isRevparTopic) push('HospitalityViz.revparKpi');
   if (
-    (/bản đồ\s*(?:hành trình|tuyến|địa lý|du lịch|thế giới|việt nam)|tuyến\s*(?:du lịch|hành trình|di sản|hàng không|đường bay)|hành trình\s*xuyên\s*việt|con đường\s*di sản|hành lang\s*đường bay|đường bay\s*quốc tế|hoàng\s*sa.*trường\s*sa/i.test(
+    (/bản đồ\s*(?:hành trình|địa lý|du lịch|thế giới|việt nam)|bản đồ\s*tuyến\s*(?:du lịch|di sản|hàng không|đường bay|xe buýt)|tuyến\s*(?:du lịch|hành trình|di sản|hàng không|đường bay)|hành trình\s*xuyên\s*việt|con đường\s*di sản|hành lang\s*đường bay|đường bay\s*quốc tế|hoàng\s*sa.*trường\s*sa/i.test(
       t,
     ) ||
       (!isTourCostingTopic && !isRevparTopic && !isTableSettingTopic && /hội an.*(?:huế|đà nẵng|phong nha)|hà nội.*(?:hạ long|sa pa|ninh bình).*bản đồ/i.test(t)))
@@ -732,14 +778,20 @@ export function detectBeatDomainSimCandidates(
   }
 
   // 7. Foreign Languages & Linguistics (HanziViz + EditorialViz + WhiteboardViz)
-  const isChineseTopic = /chữ hán|hán ngữ|tiếng trung|pinyin|\bhsk\b|bút thuận|ô điền tự|tianzige|[\u4e00-\u9fff]/i.test(t);
+  // Guard: Japanese lessons (Hiragana/Katakana/JLPT/Romaji/Jikoshoukai) contain Kanji [\u4e00-\u9fff] —
+  // NEVER hijack a Japanese conversation/grammar slide into Chinese HanziViz Tianzige stroke grids unless it explicitly teaches stroke order!
+  const isJapaneseLesson = /[\u3040-\u30ff]|tiếng nhật|\bjlpt\b|\bn[1-5]\b|hiragana|katakana|romaji|jikoshoukai|ojigi|keirei|yoroshiku|hajimemashite|desu\s*\/\s*masu/i.test(t);
+  const explicitStrokeStudy = /thứ tự nét|bút thuận|tập viết chữ hán|ô điền tự|tianzige|bộ thủ|nét bút|nét chữ hán|độc thể|hợp thể|chữ hội ý|chữ hình thanh|cấu tạo chữ hán/i.test(t);
+  const isChineseTopic =
+    /chữ hán|hán ngữ|tiếng trung|pinyin|\bhsk\b|ô điền tự|tianzige/i.test(t) ||
+    (!isJapaneseLesson && /bút thuận|[\u4e00-\u9fff]/i.test(t));
   const isChineseToneTopic =
     isChineseTopic &&
     /thanh điệu|4\s*thanh|bốn\s*thanh|biến điệu|thang\s*(?:cao độ\s*)?5\s*bậc|55.*35.*214.*51|\b214\b.*\b35\b|thanh\s*1.*thanh\s*2/i.test(t);
   const isChineseRubySentenceTopic =
     isChineseTopic &&
     !isChineseToneTopic &&
-    !/bút thuận|ô điền tự|tianzige|thứ tự nét|tập viết chữ hán|chữ hội ý|chữ hình thanh/i.test(t) &&
+    !explicitStrokeStudy &&
     /mẫu câu|hội thoại|ghép câu|phiên âm\s*(?:cả\s*)?câu|trật tự\s*(?:câu|từ|ngữ pháp)|cấu trúc\s*(?:câu|ngữ pháp)|giao tiếp\s*(?:đón khách|sân bay|thương mại.*câu)|ruby/i.test(
       t,
     );
@@ -749,10 +801,9 @@ export function detectBeatDomainSimCandidates(
       t,
     );
   const isChineseStrokeTopic =
-    /thứ tự nét|bút thuận|tập viết chữ hán|ô điền tự|tianzige|bộ thủ|nét bút|nét chữ hán|độc thể|hợp thể|chữ hội ý|chữ hình thanh|cấu tạo chữ hán/i.test(
-      t,
-    ) ||
+    explicitStrokeStudy ||
     (isChineseTopic &&
+      !isJapaneseLesson &&
       !isChineseToneTopic &&
       !isChineseRubySentenceTopic &&
       !isChineseGrammarComparisonOnly &&
@@ -764,21 +815,83 @@ export function detectBeatDomainSimCandidates(
   if (!isChineseToneTopic && !isChineseRubySentenceTopic && !isChineseStrokeTopic && /thanh điệu tiếng trung|4 thanh điệu|pinyin/i.test(t)) {
     push('HanziViz.toneCurve', 'HanziViz.rubySentence');
   }
-  if (
+  const negativeSentence = /(?:cấu trúc|trật tự từ|thành phần) (?:của )?(?:câu )?phủ định/i.test(t) && /tiếng anh|\b(?:not|never)\b/i.test(t);
+  if (negativeSentence ||
     /cây cú pháp|syntax\s*tree|constituency\s*tree|phân tích\s*cú pháp|\bs\s*(?:→|->)\s*np\b/i.test(t) ||
-    (!isChineseTopic && /cụm danh từ.*cụm động từ|cấu trúc ngữ pháp|ghép câu/i.test(t))
+    (!isChineseTopic && /cụm danh từ.*cụm động từ/i.test(t))
   ) {
     push('EditorialViz.syntaxTree', 'WhiteboardViz.sketchFlow');
   }
+  const headChunk = t.trim().slice(0, 120);
+  const isDialogueOrPlanTitle = /^(?:hội thoại|dialogue|kế hoạch|tổng kết|flashcard|từ vựng|thử thách|phản xạ|đối chiếu|mô hình star|tỷ lệ thời lượng)/i.test(headChunk);
   if (
     !isChineseTopic &&
-    /ngữ điệu(?:\s*tiếng anh)?|intonation|lên giọng.*(?:yes\/no|rising)|xuống giọng.*(?:wh-?question|falling)|trọng âm(?:\s*từ|\s*câu)?|word\s*stress|sentence\s*stress|rising\s*(?:tone|intonation)|falling\s*(?:tone|intonation)|rise-?fall|phát âm chuẩn|\bipa\b/i.test(
-      t,
+    !isDialogueOrPlanTitle &&
+    /ngữ điệu(?:\s*tiếng anh)?|intonation|lên giọng|hạ giọng|xuống giọng|trọng âm(?:\s*từ|\s*câu)|word\s*stress|sentence\s*stress|rising\s*(?:tone|intonation)|falling\s*(?:tone|intonation)|rise-?fall/i.test(
+      headChunk,
     )
   ) {
     push('EditorialViz.englishIntonation');
   }
-  if (/từ vựng trọng tâm|tiền tố|hậu tố|gốc từ|collocation|phrasal verb|từ đồng nghĩa|từ trái nghĩa/i.test(t)) {
+  const isTechOrCsTopic =
+    /\bcntt\b|học máy|machine learning|deep learning|cây quyết định|decision tree|phân loại|hồi quy|xếp hạng|đặc trưng|nhãn dữ liệu|thuật toán|mạng máy tính|lập trình|python|javascript|sql|database|csdl|vector\s*db|\brag\b|\bllm\b|neural|nơ-?ron|perceptron|firewall|router|\bcidr\b|subnet|\btcp\b|\bosi\b|\bbfs\b|\bdfs\b|a\*|call stack|\bheap\b|con trỏ|deadlock|b-?tree/i.test(
+      t,
+    );
+  const isLangDomainBeat =
+    !isTechOrCsTopic &&
+    /tiếng anh|tiếng trung|tiếng nhật|ngoại ngữ|ngữ pháp|mệnh đề|câu cụt|mảnh câu|câu chạy|run-on|fragment|comma splice|fused sentence|cụm giới từ|chủ ngữ|động từ|tân ngữ|trợ từ|fanboys|gerund|infinitive|hội thoại|dialogue|gọi món|phỏng vấn|chào hỏi|tự giới thiệu|kanji|bộ thủ|pitch accent|furigana|romaji|hiragana|katakana|business english|writing basics|sentence writing|agreement|hòa hợp|chia động từ|thêm\s*-e?s|nhóm đuôi|chính tả|bất quy tắc|ngôi thứ|\bipa\b|[\u3040-\u30ff]/i.test(
+      t,
+    );
+  const isJapaneseBeat = /tiếng nhật|nhật bản|hiragana|katakana|furigana|romaji|kanji|jikoshoukai|yoroshiku|ojigi|desu|masu|pitch accent|[\u3040-\u30ff]/i.test(t);
+  if (isLangDomainBeat) {
+    // 7a. Japanese Pitch Accent Skyline (distinct from Chinese 4 tones!)
+    if (isJapaneseBeat && /pitch\s*accent|cao độ|trọng âm|heiban|atamadaka|nakadaka|odaka|lên xuống giọng|nhấn giọng/i.test(t)) {
+      push('LangViz.jpPitchSkyline');
+    }
+    // 7b. Kanji / Hanzi Radical Breakdown
+    if (/bộ thủ|tách chữ|cấu tạo chữ|chiết tự|radical|kanji.*(?:nghĩa|bộ)|(?:chữ hán|hán tự).*(?:bộ|cấu tạo|ghép)/i.test(t)) {
+      push('LangViz.radicalBreakdown');
+    }
+    // 7c. Conversational 2-role Dialogue Stage
+    if (/hội thoại|dialogue|đối thoại|tình huống giao tiếp|gọi món tại|đặt trà sữa|hỏi đường|tự giới thiệu|mẫu câu giao tiếp|nhân viên.*khách|khách.*nhân viên/i.test(t)) {
+      push('LangViz.dialogueStage');
+    }
+    // 7d. English / Verb Tense Timeline (Past <- NOW -> Future):
+    // STRICTLY trigger ONLY when comparing >= 2 distinct tenses/aspects across time (NEVER for single-tense conjugation like "Động từ To Be ở thì hiện tại"!)
+    const mentionsPast = /quá khứ|\bpast\b/i.test(t);
+    const mentionsPresent = /hiện tại|\bpresent\b/i.test(t);
+    const mentionsFuture = /tương lai|\bfuture\b/i.test(t);
+    const mentionsAspectContrast =
+      /(?:simple|đơn).*(?:continuous|tiếp diễn|perfect|hoàn thành)|(?:continuous|tiếp diễn|perfect|hoàn thành).*(?:simple|đơn)|12\s*thì|các\s*thì|so sánh\s*thì|phân biệt\s*thì|trục thời gian.*thì/i.test(t);
+    const tenseCount = (mentionsPast ? 1 : 0) + (mentionsPresent ? 1 : 0) + (mentionsFuture ? 1 : 0);
+    if (!isChineseTopic && (tenseCount >= 2 || mentionsAspectContrast)) {
+      push('LangViz.tenseTimeline');
+    }
+    // 7e. Sentence Surgery (BBC Learning English live red-pen editing: errors, fragments, run-ons, prepositional filtering, verb contrasts, tense shifts, capitalization, confusing words & spelling)
+    if (
+      /lỗi\s*(?:câu|ngữ pháp|sai|dịch|nhảy thì|viết hoa|chính tả)|nhảy thì|nhất quán thì|consistent.*tense|viết hoa|capitaliz|danh từ riêng|danh từ chung|proper noun|chữ cái đầu|từ dễ (?:gây )?nhầm lẫn|confusing words|commonly confused|homophone|chính tả|spelling|sáo ngữ|clich[eé]|câu cụt|mảnh câu|fragment|câu chạy|run-on|comma splice|fused sentence|lọc cụm giới từ|bỏ cụm giới từ|phân biệt\s*(?:action|linking|gerund|động từ|từ)|sửa lỗi|chữa lỗi|biên tập|thực hành.*exercise|vá mảnh|chẩn đoán|cách sửa|sai\s*(?:vs|↔|và)\s*(?:đúng|chuẩn)|gỡ rối đoạn văn|bẫy\s*(?:gây|chữ\s*-s)|cái bẫy/i.test(
+        t,
+      )
+    ) {
+      push('LangViz.sentenceSurgery');
+    }
+    // 7f. Subject–Verb Conjugation Board (To Be / To Have / To Do, irregular verb forms, prefix/suffix & word-pair tables)
+    if (
+      /động từ to\s*(?:be|have|do)|bảng chia|chia động từ|bất quy tắc|ngôi thứ nhất.*ngôi thứ hai.*ngôi thứ ba|tiền tố|hậu tố|prefix|suffix|cặp từ dễ nhầm|bảng (?:phân biệt|từ)/i.test(t)
+    ) {
+      push('LangViz.conjugationBoard');
+    }
+    // 7g. Lego Word-Order Sentence Builder (Duolingo POS color blocks & SVO <-> SOV / clause reordering / verb conjugation rules)
+    if (
+      /mẫu câu|ghép câu|trật tự từ|cấu trúc câu|chủ ngữ.*động từ|tân ngữ|fanboys|liên từ|mệnh đề phụ thuộc|từ phụ thuộc|đảo ngữ|câu hỏi|trợ từ|s\s*[-–]\s*v|s\s*[-–]\s*o\s*[-–]\s*v|chủ ngữ ghép|compound subject|đại từ thay thế|quy tắc thêm\s*-e?s|nhóm đuôi|chia động từ|hòa hợp|ngôi thứ|số ít.*số nhiều|bất quy tắc|động từ to\s*(?:be|have|do)/i.test(
+        t,
+      )
+    ) {
+      push('LangViz.legoSentence');
+    }
+  }
+  const wordAffix = /tiền tố|hậu tố/i.test(t) && /từ vựng|gốc từ|từ gốc|từ loại|từ phái sinh|tiếng anh|hình vị|affix|(?:tiền tố|hậu tố)\s+[“"']?(?:[a-z]+-|-[a-z]+)/i.test(t);
+  if (wordAffix || /từ vựng trọng tâm|gốc từ|collocation|phrasal verb|từ đồng nghĩa|từ trái nghĩa/i.test(t)) {
     push('WhiteboardViz.conceptPin', 'MetaphorViz.splitArena');
   }
 
@@ -857,10 +970,16 @@ export function detectBeatDomainSimCandidates(
   if (/biến đổi tuyến tính|ma trận biến đổi|định thức.*diện tích|vectơ cơ sở|không gian vectơ.*ma trận/i.test(t)) {
     push('MathViz.drawMatrixGrid');
   }
-  if (/hình chóp|lăng trụ|tứ diện|khối đa diện|cạnh khuất.*nét đứt|vuông góc với mặt đáy|thiết diện.*hình chóp|\boxyz\b.*(?:mặt phẳng|hình chóp|tứ diện)/i.test(t)) {
+  if (/hình chóp|hình hộp chữ nhật|lăng trụ|tứ diện|khối đa diện|cạnh khuất.*nét đứt|vuông góc với mặt đáy|thiết diện.*hình chóp|\boxyz\b.*(?:mặt phẳng|hình chóp|tứ diện)/i.test(t)) {
     push('MathViz.drawPolyhedron');
   }
   if (/khảo sát hàm số|đồ thị hàm số|tích phân|đạo hàm/i.test(t)) push('MathViz.createAxes2D');
+  if (
+    !/khảo sát hàm số|đồ thị hàm số|lát cắt riemann|tổng riemann|hệ số góc tiếp tuyến|ma trận biến đổi|hình chóp|khối đa diện/i.test(t) &&
+    /(?:biến đổi|chứng minh|dẫn giải|khai triển)\s*(?:từng bước\s*)?(?:công thức|định lý|đẳng thức|phương trình)|hoàn thành bình phương|công thức nghiệm.*bậc hai|định lý\s*bayes|\bkatex\b|\blatex\b/i.test(t)
+  ) {
+    push('MathViz.renderTex');
+  }
 
   // 10. Database ERD, Computer Science, AI Neural Networks & CLI/Code (FlowLayout.erdDiagram + AlgoViz)
   if (/\berd\b|sơ đồ thực thể|lược đồ quan hệ|khóa chính.*khóa ngoại|khóa ngoại.*khóa chính|\bpk\b.*\bfk\b|\bforeign key\b|quan hệ\s*1\s*[-:–]\s*n|quan hệ một\s*[-–]?\s*nhiều|lược đồ bảng csdl/i.test(t)) {
@@ -869,21 +988,37 @@ export function detectBeatDomainSimCandidates(
   if (/mạng nơ-?ron|neural network|lan truyền tiến|lan truyền ngược|hidden layer/i.test(t)) push('AlgoViz.neuralNet');
   if (/perceptron|hàm kích hoạt|relu|sigmoid|trọng số w_?i/i.test(t)) push('AlgoViz.singleNeuron');
   if (
-    /thuật toán sắp xếp|sắp xếp mảng|quicksort|mergesort|bubble sort|insertion sort|selection sort|hoán đổi phần tử mảng|(?:so sánh|hoán đổi).*(?:cặp kề|nghịch thế|thứ tự tăng dần)/i.test(
+    namedSortAlgorithm(t) || /thuật toán sắp xếp|sắp xếp mảng|hoán đổi phần tử mảng|(?:so sánh|hoán đổi).*(?:cặp kề|nghịch thế|thứ tự tăng dần)/i.test(
       t,
     )
   ) {
     push('AlgoViz.arraySort');
   }
   if (
-    /chạy từng dòng|thực thi từng dòng|theo dõi biến|bảng theo dõi biến|binary_search|tìm kiếm nhị phân|code\s*stepper/i.test(
+    /chạy từng dòng|thực thi từng dòng|theo dõi biến|bảng theo dõi biến|vết chạy (?:mã|python|chương trình)|binary_search|tìm kiếm nhị phân|code\s*stepper/i.test(
       t,
     )
   ) {
     push('AlgoViz.codeStepper');
   }
-  if (/cây nhị phân|duyệt cây|\bbfs\b|\bdfs\b|dijkstra|đồ thị đỉnh cạnh/i.test(t)) push('AlgoViz.treeGraph');
-  if (/\bgit\s+(?:commit|branch|merge|push|pull)|docker\s+(?:build|run)|lệnh linux|cửa sổ terminal|\bbash\b/i.test(t)) push('AlgoViz.terminal');
+  if (/lưới.*(?:tìm đường|mê cung|a\*|heuristic|manhattan)|mê cung.*(?:bfs|dfs|a\*)|khoảng cách\s*manhattan|la bàn\s*h\(n\)|tìm đường.*(?:a\*|heuristic|lưới)/i.test(t)) {
+    push('AlgoViz.gridSearch');
+  }
+  if (/đóng gói.*(?:gói tin|header|osi|tcp\/ip)|mở gói|encapsulation|decapsulation|(?:7 tầng|bảy tầng)\s*osi|(?:4 tầng|bốn tầng)\s*tcp\/ip/i.test(t)) {
+    push('AlgoViz.packetEncap');
+  }
+  if (/(?:stack.*heap|heap.*stack|vòng đời biến.*heap|con trỏ.*(?:stack|heap|địa chỉ)|garbage\s*collect|khung gọi hàm.*heap|phân biệt.*stack.*heap)/i.test(t)) {
+    push('AlgoViz.memoryMap');
+  }
+  const isTreeGraphNonTraversal =
+    /(?:tổng kết|tóm tắt|kết luận|khép lại|chọn thuật toán|quy tắc vàng|bùng nổ bộ nhớ|độ phức tạp|hàm mũ|1\.000\.000|o\(b\^d\)|đối chiếu\s+(?:bfs|dfs)|so sánh\s+(?:bfs|dfs)|đầy đủ và tối ưu|khoảng cách\s*(?:manhattan|euclid)|la bàn\s*h\(n\)|công thức.*a\*)/i.test(
+      t,
+    );
+  if (!isTreeGraphNonTraversal && /cây nhị phân|duyệt cây|\bbfs\b|\bdfs\b|dijkstra|đồ thị đỉnh cạnh/i.test(t)) {
+    push('AlgoViz.treeGraph');
+  }
+  if (/\bgit\s+(?:commit|branch|merge|push|pull)|docker\s+(?:build|run)|lệnh linux|cửa sổ terminal|mã thoát|bản ghi (?:lệnh|console|terminal)|\b(?:stdout|stderr|bash)\b/i.test(t)) push('AlgoViz.terminal');
+  if (physClass.route === 'tactile-2d-conceptual') push('AlgoViz.tactileRail');
 
   // 11. Multi-Dimensional Radar, Marketing Funnel, Correlation Scatter, KPI Gauge & Semantic Drift (EChartsViz + MetaphorViz)
   if (/biểu đồ radar|biểu đồ mạng nhện|đánh giá đa chiều|khung năng lực.*(?:trục|trụ cột)|so sánh đa tiêu chí|đánh giá\s*[4-8]\s*(?:trục|khía cạnh|tiêu chí)/i.test(t)) {
@@ -897,6 +1032,9 @@ export function detectBeatDomainSimCandidates(
   }
   if (hasHardNumbers && /đồng hồ kpi|chỉ số kpi|mức độ hoàn thành mục tiêu|tỷ lệ đạt chuẩn/i.test(t)) {
     push('EChartsViz.gauge');
+  }
+  if (hasHardNumbers && /biểu đồ\s*(?:vòng\s*)?tròn|biểu đồ\s*donut|cơ cấu\s*tỷ trọng.*%/i.test(t)) {
+    push('EChartsViz.pie');
   }
   if (/trôi nghĩa|semantic drift|đứt neo|lệch khỏi nguồn gốc|thiên lệch mỏ neo|ảo giác ai|hallucination.*nguồn/i.test(t)) {
     push('MetaphorViz.anchorDrift');
@@ -1016,6 +1154,11 @@ export function detectSceneVisualSignature(html?: string | null, h5TemplateId?: 
 }
 
 export interface BeatVarietyPlan {
+  teachingPurposeVi?: string;
+  teachingDesign?: TeachingDesign;
+  continuityFromBeatId?: string;
+  priorCompositions?: Array<{beatId:string;fingerprint:CompositionFingerprint}>;
+  priorScenes?: Array<{beatId:string;html:string}>;
   beatId: string;
   beatIndex: number;
   stagingId: VisualStagingId;
@@ -1046,6 +1189,12 @@ export interface BeatVarietyPlan {
   recentAvoidSignatures: string[];
   /** Distinct DSL template reserved for this beat ONLY if Creative H5 ever needs last-resort rescue */
   reservedRescueTemplate: SceneDslTemplateId;
+  /** Active university faculty Skill Pack ID governing allowed/forbidden tools for this episode */
+  skillPackId?: DomainPackId;
+  /** Same-family fallback primitive (NEVER cross-genre pitfall-track/matrix-2x2!) */
+  sameFamilyFallback?: string | null;
+  /** Typed JSON-to-H5 compiler prioritized in Lane A when beat.visualPlan selects it */
+  preferredTypedCompiler?: string | null;
   /** DSL templates already used elsewhere in this episode (banned from reuse to prevent repetition) */
   bannedDslTemplates: SceneDslTemplateId[];
   /** Compact ready-to-inject Vietnamese prompt directive for Raw H5 */
@@ -1322,6 +1471,12 @@ function pickPreferredRescueTemplate(
 }
 
 export interface EpisodeVarietyOptions {
+  priorTeachingOperations?: string[];
+  priorCompositions?: Array<{beatId:string;fingerprint:CompositionFingerprint}>;
+  priorScenes?: Array<{beatId:string;html:string}>;
+  /** Persisted palette wins over ordinal-dependent prompt mood. */
+  preserveAppearance?: boolean;
+  renderedCompositions?: Record<string, CompositionFingerprint>;
   /** True for non-tech disciplines (Finance/Banking, Law, Medicine, Tourism, Languages, Design): permanently bans IT code-diff-terminal! */
   forbidTechBoxes?: boolean;
   /** Dominant simulation families used in prior chapters of the same textbook series (de-prioritized on opening beats for cross-chapter freshness!) */
@@ -1332,6 +1487,9 @@ export interface EpisodeVarietyOptions {
   episodeOrdinal?: number;
   /** 0-based beat index currently being regenerated in single-beat mode so it NEVER self-bans or locks onto its old failed draft! */
   regenerateBeatIndex?: number;
+  /** Episode-level faculty/domain & project title for 8-Faculty Skill Pack isolation */
+  domain?: string;
+  projectTitle?: string;
 }
 
 /**
@@ -1359,14 +1517,29 @@ export function planEpisodeVisualVariety(
       | 'simulationFamily'
       | 'stageShell'
       | 'visualConcept'
+      | 'sourceExcerpt'
       | 'animationAction'
       | 'engineHint'
+      | 'visualContinuity'
+      | 'visualPlan'
     >
   >,
   extraUsedDslTemplates: string[] = [],
   opts?: EpisodeVarietyOptions,
 ): BeatVarietyPlan[] {
   const forbidTechBoxes = Boolean(opts?.forbidTechBoxes);
+  const explicitBeatPackId = beats.find((b) => b.visualPlan?.domainPackId)?.visualPlan?.domainPackId;
+  const hasExplicitSkillPackScope = Boolean(
+    explicitBeatPackId || opts?.domain?.trim() || opts?.projectTitle?.trim(),
+  );
+  const episodeSkillPack = hasExplicitSkillPackScope
+    ? resolveDomainSkillPack({
+        explicitPackId: explicitBeatPackId,
+        domain: opts?.domain,
+        projectTitle: opts?.projectTitle,
+        contentHint: beats.map((b) => `${b.title || ''} ${b.narration || ''}`).join(' ').slice(0, 800),
+      })
+    : null;
   const priorEpisodeFamilies = new Set(opts?.priorEpisodeFamilies || []);
   const priorEngineCounts = new Map<string, number>();
   for (const eng of opts?.priorEpisodeEngines || []) {
@@ -1374,7 +1547,7 @@ export function planEpisodeVisualVariety(
   }
   const episodeOrdinal = Math.max(0, opts?.episodeOrdinal || 0);
   const accentMoodSpec =
-    opts?.episodeOrdinal !== undefined
+    !opts?.preserveAppearance && opts?.episodeOrdinal !== undefined
       ? SERIES_ACCENT_MOODS[episodeOrdinal % SERIES_ACCENT_MOODS.length]
       : undefined;
 
@@ -1562,8 +1735,25 @@ export function planEpisodeVisualVariety(
     const isPhysical3dBeat =
       beat.sceneKind === 'simulation-3d' || isPhysical3dOrMechanicalBeat(beatHayForEngine);
     const NON_SPATIAL_EXCLUDED_3D_ENGINES = new Set<string>(MECHANICAL_OR_3D_ENGINES);
+    const isLlmOrAiAgentBeat =
+      /\b(?:ai\s*agent|agentic|llm|rag|react|tool.?call|prompt|chatbot|embedding|vector\s*db)\b|trợ lý ai|tác tử ai/i.test(
+        beatHayForEngine,
+      );
+    const isSubnetOrBitBeat =
+      /\b(?:cidr|subnet|ipv4|ipv6|routing|firewall|octet)\b|mạng con|nhị phân|phép and|bảng.*mạng con/i.test(
+        beatHayForEngine,
+      );
     const baseRecommendedTools = familySpec.recommendedTools.filter((t) => {
-      if (!beatHasExplicitCode && (t === 'MotionKit.codeWalkthrough' || t === 'MotionKit.tableSim' || t === 'TechIcons')) {
+      if (!beatHasExplicitCode && (t === 'MotionKit.codeWalkthrough' || t === 'MotionKit.tableSim')) {
+        return false;
+      }
+      if (forbidTechBoxes && t === 'TechIcons') {
+        return false;
+      }
+      if (isLlmOrAiAgentBeat && t === 'SimViz.agentSim') {
+        return false;
+      }
+      if (isSubnetOrBitBeat && t === 'SimViz.isotypeGrid') {
         return false;
       }
       if (!isPhysical3dBeat && NON_SPATIAL_EXCLUDED_3D_ENGINES.has(t)) {
@@ -1600,6 +1790,12 @@ export function planEpisodeVisualVariety(
     ]);
 
     const forbiddenEnginesSet = new Set<string>();
+    // Domain-accurate CS/IT guardrails: never use crowd-dot simulation for AI Agents or dot-grids for IP Subnet / non-quantitative taxonomy slides
+    if (isLlmOrAiAgentBeat) forbiddenEnginesSet.add('SimViz.agentSim');
+    const beatHasExplicitCounts = /\b\d+(?:[.,]\d+)?\s*(?:%|mẫu|người|điểm|đơn vị|học viên|nút|bản ghi|trên\s*\d+|\/\d+)\b|\bisotype\b|biểu đồ đếm/i.test(beatHayForEngine);
+    if (isSubnetOrBitBeat || !beatHasExplicitCounts || /phân loại đa lớp|xếp hạng|multiclass|ranking|hồi quy/i.test(beatHayForEngine)) {
+      forbiddenEnginesSet.add('SimViz.isotypeGrid');
+    }
     // 1) Ban every concrete engine (AND its visual shape siblings!) used by preceding beats in the episode
     for (let j = 0; j < i; j++) {
       for (const eng of actualEnginesByBeat[j]) {
@@ -1617,9 +1813,19 @@ export function planEpisodeVisualVariety(
       }
     }
     // 2) Ban any concrete engine already used >= 1 time anywhere in the episode (with 85+ engines across 28 libraries, every beat gets a unique visual!)
+    // Exception: core foreign-language pedagogy stages (`LangViz.sentenceSurgery`, `LangViz.legoSentence`, `LangViz.dialogueStage`)
+    // may appear up to 3 times across a 12-16 beat language episode (never on adjacent beats, handled by window j >= i-2 below)
+    // so language episodes stay >= 75% native sentence/dialogue pedagogy instead of falling back to IT flowcharts!
+    const LANG_REPEATABLE_ENGINES = new Set<string>([
+      'LangViz.sentenceSurgery',
+      'LangViz.legoSentence',
+      'LangViz.dialogueStage',
+      'LangViz.conjugationBoard',
+    ]);
     for (const [eng, cnt] of engineUsageCount.entries()) {
       if (eng === 'custom-svg-metaphor' || SHARED_HELPER_PRIMITIVES.has(eng)) continue;
-      if (cnt >= 1 && !actualEnginesByBeat[i].includes(eng)) {
+      const cap = LANG_REPEATABLE_ENGINES.has(eng) ? 4 : 1;
+      if (cnt >= cap && !actualEnginesByBeat[i].includes(eng)) {
         expandShapeSiblings(eng, forbiddenEnginesSet);
       }
     }
@@ -1627,6 +1833,95 @@ export function planEpisodeVisualVariety(
     // 3) Append mechanical/3D engines AFTER recently-used engines when this beat is NOT physical/3D so:
     //    - `preferredSimEngine` can NEVER pick a 3D mechanical engine on non-3D topics
     //    - `auditH5VarietyCompliance` deterministically blocks rogue `ThreeViz.*` calls on Pomodoro/Languages/Economics/etc.
+    const episodeLangHay = beats.map((b) => `${b.title || ''} ${b.narration || ''}`).join(' ').toLowerCase();
+    if (episodeSkillPack) {
+      for (const fEng of episodeSkillPack.forbiddenEngines) {
+        forbiddenEnginesSet.add(fEng);
+      }
+      if (beat.visualPlan?.dataRequirements.hasNumericData === false) {
+        forbiddenEnginesSet.add('SimViz.isotypeGrid');
+      }
+      if (beat.visualPlan?.dataRequirements.hasExplicitCode === false) {
+        forbiddenEnginesSet.add('AlgoViz.codeStepper');
+        forbiddenEnginesSet.add('MotionKit.codeWalkthrough');
+      }
+    }
+    const isTechOrCsEpisode =
+      episodeSkillPack
+        ? episodeSkillPack.id === 'cs-ai'
+        : !forbidTechBoxes &&
+          /\bcntt\b|học máy|machine learning|deep learning|cây quyết định|decision tree|mạng máy tính|cấu trúc dữ liệu|giải thuật|hệ quản trị cơ sở dữ liệu|\brag\b|vector database|\bcidr\b|firewall|call stack|thuật toán/i.test(
+            episodeLangHay,
+          );
+    if (isTechOrCsEpisode) {
+      forbiddenEnginesSet.add('LangViz.dialogueStage');
+      forbiddenEnginesSet.add('LangViz.sentenceSurgery');
+      forbiddenEnginesSet.add('LangViz.legoSentence');
+      forbiddenEnginesSet.add('LangViz.tenseTimeline');
+      forbiddenEnginesSet.add('LangViz.conjugationBoard');
+      forbiddenEnginesSet.add('LangViz.jpPitchSkyline');
+      forbiddenEnginesSet.add('LangViz.radicalBreakdown');
+      forbiddenEnginesSet.add('HanziViz.mount');
+    }
+    const isLanguageEpisode =
+      !isTechOrCsEpisode &&
+      /tiếng anh|tiếng nhật|tiếng trung|ngoại ngữ|business english|writing basics|sentence writing|commonly confused|capitalization|irregular verbs|subject-verb|[\u3040-\u30ff]/i.test(
+        episodeLangHay,
+      );
+    const isLanguageLessonBeatGlobal =
+      !isTechOrCsEpisode &&
+      (isLanguageEpisode ||
+        /tiếng anh|tiếng nhật|tiếng trung|ngoại ngữ|văn hóa nhật|tự giới thiệu|chào hỏi|giao tiếp|hội thoại|gọi món|nhà hàng|phỏng vấn|xin việc|từ vựng|phiên âm|\bipa\b|romaji|hiragana|katakana|jikoshoukai|yoroshiku|ojigi|phản xạ|flashcard|lịch sự|phát âm|ngữ điệu|mô hình star|tell me about yourself|mệnh đề (?:độc lập|phụ thuộc|chính|quan hệ)|câu cụt|mảnh câu|câu chạy|run-on|fragment|comma splice|fused sentence|gerund|infinitive|fanboys|từ phụ thuộc|cụm giới từ|chủ ngữ|động từ|tân ngữ|business english|writing basics|sentence writing|agreement|hòa hợp|chia động từ|thêm\s*-e?s|nhóm đuôi|chính tả|bất quy tắc|ngôi thứ|viết hoa|danh từ riêng|từ dễ (?:gây )?nhầm lẫn|[\u3040-\u30ff]/i.test(
+          beatHayForEngine,
+        ));
+    if (isLanguageLessonBeatGlobal) {
+      forbiddenEnginesSet.add('SimViz.isoStack');
+      forbiddenEnginesSet.add('SimViz.metroMap');
+      forbiddenEnginesSet.add('SimViz.cutawayLine');
+      forbiddenEnginesSet.add('SimViz.flowField');
+      forbiddenEnginesSet.add('SimViz.isoDiorama');
+      forbiddenEnginesSet.add('SimViz.isotypeGrid');
+      forbiddenEnginesSet.add('SimViz.agentSim');
+      forbiddenEnginesSet.add('MetaphorViz.balanceScale');
+      forbiddenEnginesSet.add('MetaphorViz.xrayDiff');
+      forbiddenEnginesSet.add('MetaphorViz.prismFilter');
+      forbiddenEnginesSet.add('MetaphorViz.anchorDrift');
+      forbiddenEnginesSet.add('MetaphorViz.documentErosion');
+      forbiddenEnginesSet.add('MetaphorViz.entityFlow');
+      forbiddenEnginesSet.add('MetaphorViz.nestedLayers');
+      forbiddenEnginesSet.add('GeoViz.mount');
+      forbiddenEnginesSet.add('GeoViz.urbanZoning');
+      const beatHasNumericStats = /\d+(?:[.,]\d+)?\s*(?:%|ms|giây|tỷ|triệu|nghìn|km|gbps|tbps|usd|vnđ|vnd|đồng)/i.test(beatHayForEngine);
+      if (!beatHasNumericStats) {
+        forbiddenEnginesSet.add('EChartsViz.funnel');
+        forbiddenEnginesSet.add('EChartsViz.radar');
+        forbiddenEnginesSet.add('EChartsViz.scatter');
+        forbiddenEnginesSet.add('EChartsViz.gauge');
+        forbiddenEnginesSet.add('EChartsViz.pie');
+      }
+      // Cap box-and-arrow / tree diagram engines at <= 2 total beats per language episode
+      const langDiagramUsed =
+        (engineUsageCount.get('EditorialViz.syntaxTree') ?? 0) +
+        (engineUsageCount.get('WhiteboardViz.sketchFlow') ?? 0) +
+        (engineUsageCount.get('MetaphorViz.flowGraph') ?? 0) +
+        (engineUsageCount.get('FlowLayout.archDiagram') ?? 0);
+      if (langDiagramUsed >= 2) {
+        forbiddenEnginesSet.add('EditorialViz.syntaxTree');
+        forbiddenEnginesSet.add('WhiteboardViz.sketchFlow');
+        forbiddenEnginesSet.add('MetaphorViz.flowGraph');
+        forbiddenEnginesSet.add('FlowLayout.archDiagram');
+      }
+      // Allow repeatable LangViz stages on non-adjacent beats (gap >= 2) even though step 1 banned j < i
+      for (const lEng of LANG_REPEATABLE_ENGINES) {
+        const usedTotal = engineUsageCount.get(lEng) ?? 0;
+        const usedRecently =
+          (i >= 1 && (actualEnginesByBeat[i - 1].includes(lEng) || assignedPrimaryEngines[i - 1] === lEng)) ||
+          (i >= 2 && (actualEnginesByBeat[i - 2].includes(lEng) || assignedPrimaryEngines[i - 2] === lEng));
+        if (usedTotal < 3 && !usedRecently) {
+          forbiddenEnginesSet.delete(lEng);
+        }
+      }
+    }
     if (!isPhysical3dBeat) {
       for (const mechEng of MECHANICAL_OR_3D_ENGINES) {
         forbiddenEnginesSet.add(mechEng);
@@ -1637,13 +1932,19 @@ export function planEpisodeVisualVariety(
     // Tier 2: Bespoke Real-World Object SVG + GSAP (`custom-svg-metaphor` for Pomodoro clock, Maslow pyramid, Iceberg, Flywheel...)
     // Tier 3: Rotated 22+ General Archetypes (`EChartsViz.radar/funnel/scatter/gauge`, `MetaphorViz.*`, `WhiteboardViz.*`, `EditorialViz.*`, `SimViz.*`)
     const hasHardNumbers = /\d+(?:[.,]\d+)?\s*(?:%|ms|giây|tỷ|triệu|nghìn|km|gbps|tbps|usd|vnđ|vnd|đồng)/i.test(beatHayForEngine);
-    const rawHint = normalizeEngineHint(beat.engineHint);
+    const rawHint = normalizeEngineHint(
+      beat.visualPlan?.visualPrimitive &&
+        (!episodeSkillPack || isEngineAllowedInPack(episodeSkillPack, beat.visualPlan.visualPrimitive))
+        ? beat.visualPlan.visualPrimitive
+        : beat.engineHint,
+    );
     let validEngineHint: string | undefined;
     if (rawHint === 'custom-svg-metaphor') {
       validEngineHint = 'custom-svg-metaphor';
     } else if (
       rawHint &&
       KNOWN_ENGINE_ID_SET.has(rawHint) &&
+      subjectEngineAllowed(rawHint, beatHayForEngine, detectBeatDomainSimCandidates(beatHayForEngine, hasHardNumbers)) &&
       !forbiddenEnginesSet.has(rawHint) &&
       !(!isPhysical3dBeat && NON_SPATIAL_EXCLUDED_3D_ENGINES.has(rawHint)) &&
       !((rawHint === 'FinanceViz.tAccountLedger' || rawHint === 'FinanceViz.npvCashflow') && !hasHardNumbers) &&
@@ -1696,14 +1997,36 @@ export function planEpisodeVisualVariety(
       if (eng === 'SimViz.isoStack' && /phân tầng\s*2[.,]5d|isometric.*(?:tầng|lớp)|khối phân tầng\s*isometric/i.test(beatHayForEngine)) return 24;
       if (eng === 'SimViz.metroMap' && /tuyến metro|đa tuyến|trạm.*tuyến|mạng lưới tuyến/i.test(beatHayForEngine)) return 23;
       if (eng === 'SimViz.isotypeGrid' && /dân số|mật độ cư dân|đếm trực quan|isotype/i.test(beatHayForEngine)) return 22;
-      if ((eng === 'EChartsViz' || eng === 'ChartViz') && hasHardNumbers && /so sánh|độ trễ|tốc độ|biểu đồ|thống kê|tỷ trọng/i.test(beatHayForEngine)) return 22;
-      if (eng === 'EChartsViz.radar' && /đa chiều|khung năng lực|đa tiêu chí|radar|mạng nhện/i.test(beatHayForEngine)) return 21;
-      if (eng === 'EChartsViz.funnel' && /phễu|aida|chuyển đổi|sàng lọc qua các bước/i.test(beatHayForEngine)) return 21;
-      if (eng === 'EChartsViz.scatter' && /phân tán|tương quan|hồi quy/i.test(beatHayForEngine)) return 21;
+      if ((eng === 'EChartsViz' || eng === 'ChartViz' || eng === 'EChartsViz.bar' || eng === 'EChartsViz.pie' || eng === 'EChartsViz.donut') && hasHardNumbers && /so sánh|độ trễ|tốc độ|biểu đồ|thống kê|tỷ trọng|tỷ lệ|thời lượng|phần trăm|%/i.test(beatHayForEngine)) return 24;
+      if (eng === 'EChartsViz.waterfall' && /thác nước|bào mòn|cầu nối|doanh thu.*giá vốn|lãi ròng|tích lũy chi phí|p&l|biên lợi nhuận/i.test(beatHayForEngine)) return 25;
+      if (eng === 'EChartsViz.stackedBar' && /cơ cấu tài sản|cơ cấu nguồn vốn|cơ cấu chi phí|tài sản.*nguồn vốn|cột chồng/i.test(beatHayForEngine)) return 24;
+      if (eng === 'EChartsViz.horizontalBar' && /xếp hạng|so sánh phương án|so sánh chi phí|top\s*\d/i.test(beatHayForEngine)) return 22;
+      if (eng === 'EChartsViz.radar' && /5 áp lực|porter|đa chiều|khung năng lực|đa tiêu chí|radar|mạng nhện|năng lực cạnh tranh/i.test(beatHayForEngine)) return 24;
+      if (eng === 'EChartsViz.funnel' && /phễu|aida|chuyển đổi|sàng lọc qua các bước/i.test(beatHayForEngine)) return 22;
+      if (eng === 'EChartsViz.scatter' && /phân tán|tương quan|hồi quy|rủi ro.*lợi suất|đường biên hiệu quả/i.test(beatHayForEngine)) return 22;
       if (eng === 'MetaphorViz.anchorDrift' && /trôi nghĩa|đứt neo|lệch chuẩn|thiên lệch|ảo giác/i.test(beatHayForEngine)) return 20;
       if (eng === 'WhiteboardViz.sketchFlow' && /phác thảo|ý tưởng|bảng trắng|tư duy|quy trình|các bước/i.test(beatHayForEngine)) return 18;
       if (eng === 'WhiteboardViz.conceptPin' && /khái niệm|trọng tâm|bản đồ tư duy|yếu tố|thành phần|trụ cột/i.test(beatHayForEngine)) return 17;
-      if (eng === 'MetaphorViz.balanceScale' && /cân bằng|đánh đổi|ngang giá|lợi ích.*chi phí|áp lực|gánh nặng|cán cân|cung.*cầu/i.test(beatHayForEngine)) return 18;
+      const isLanguageLessonBeat = isLanguageLessonBeatGlobal;
+      if (
+        isLanguageLessonBeat &&
+        (eng === 'MetaphorViz.balanceScale' ||
+          eng === 'SimViz.isoStack' ||
+          eng === 'SimViz.metroMap' ||
+          eng === 'SimViz.cutawayLine' ||
+          eng.startsWith('ThreeViz.') ||
+          eng.startsWith('Cad3DViz.') ||
+          eng.startsWith('PhysicsViz.') ||
+          eng.startsWith('CivilViz.'))
+      ) {
+        return -100;
+      }
+      if (eng === 'MetaphorViz.balanceScale') {
+        // Reserve balanceScale strictly for literal two-sided equilibrium (Accounting Equation or Supply–Demand),
+        // NEVER force the exact same blue balance scale onto general comparisons, Porter forces, or TVM!
+        if (/phương trình kế toán|tài sản\s*=.*nợ|cân bằng cung\s*[-–/]\s*cầu|cán cân kế toán/i.test(beatHayForEngine)) return 18;
+        return -50;
+      }
       if (eng === 'MetaphorViz.xrayDiff' && /lỗi sai|sửa lỗi|soi chiếu|kiểm chứng|cách cũ.*cách mới|sai.*đúng|nhạt nhòa|nâng cấp/i.test(beatHayForEngine)) return 18;
       if (eng === 'MetaphorViz.prismFilter' && /sàng lọc|phân loại|tiêu chí|tách luồng|chọn lọc|bộ lọc|loại bỏ/i.test(beatHayForEngine)) return 18;
       if (eng === 'MetaphorViz.documentErosion' && /biến đổi|tóm tắt|hao hụt|suy giảm|tiến triển|chuyển hóa|qua từng chặng/i.test(beatHayForEngine)) return 17;
@@ -1719,7 +2042,6 @@ export function planEpisodeVisualVariety(
       'WhiteboardViz.sketchFlow',
       'EditorialViz.timeline',
       'EditorialViz.venn',
-      'MetaphorViz.balanceScale',
       'MetaphorViz.prismFilter',
       'MetaphorViz.xrayDiff',
       'MetaphorViz.anchorDrift',
@@ -1728,15 +2050,16 @@ export function planEpisodeVisualVariety(
       'MetaphorViz.nestedLayers',
       'MetaphorViz.entityFlow',
       'MetaphorViz.splitArena',
+      'EChartsViz.waterfall',
+      'EChartsViz.stackedBar',
+      'EChartsViz.horizontalBar',
+      'EChartsViz.donut',
       'EChartsViz.radar',
       'EChartsViz.funnel',
       'EChartsViz.scatter',
       'EChartsViz.gauge',
       'EChartsViz.pie',
       'SimViz.agentSim',
-      'SimViz.isotypeGrid',
-      'SimViz.metroMap',
-      'SimViz.isoStack',
     ];
     const unbannedDomainCandidates = domainSimCandidates.filter((c) => !forbiddenEnginesSet.has(c));
     const prevAssignedWasCustomSvg = i >= 1 && assignedPrimaryEngines[i - 1] === 'custom-svg-metaphor';
@@ -1745,7 +2068,7 @@ export function planEpisodeVisualVariety(
       (validEngineHint === 'custom-svg-metaphor' ||
         (!validEngineHint && !prevAssignedWasCustomSvg && isBespokeSvgMetaphorBeat(beatHayForEngine)));
 
-    const rawConcreteTools = recommendedTools.filter((t) => t.includes('.') || t === 'EChartsViz' || t === 'ChartViz');
+    const rawConcreteTools = recommendedTools.filter((t) => (t.includes('.') || t === 'EChartsViz' || t === 'ChartViz') && !(!hasHardNumbers && ['FinanceViz.tAccountLedger','FinanceViz.npvCashflow'].includes(t)));
     // NEVER pick an already-banned or off-topic engine! If every tool in this family was already used earlier in THIS episode,
     // widen to unused 2D engines across the whole library rather than repeating `MetaphorViz.splitArena` twice!
     const unbannedFamilyTools = rawConcreteTools.filter((t) => !forbiddenEnginesSet.has(t));
@@ -1840,9 +2163,6 @@ export function planEpisodeVisualVariety(
     // Never allow generic catch-all rescue to switch into concept-spotlight or funnel-filter unless explicitly reserved for this beat!
     if (reservedRescue !== 'concept-spotlight') bannedForThisBeat.add('concept-spotlight');
     if (reservedRescue !== 'funnel-filter') bannedForThisBeat.add('funnel-filter');
-    if (forbidTechBoxes || !beatHasExplicitCode) {
-      bannedForThisBeat.add('code-diff-terminal');
-    }
     // General-purpose deterministic engines (`elk-diagram` & `live-code-sim`) generate unique topologies/simulations per beat:
     // allow non-adjacent reuse (not on beat i-1 or i+1, max 3 per episode) while keeping rigid templates strictly 1x per episode!
     for (const flexibleEngine of ['elk-diagram', 'live-code-sim'] as SceneDslTemplateId[]) {
@@ -1861,6 +2181,29 @@ export function planEpisodeVisualVariety(
       ).length;
       if (countElsewhere === 0) {
         bannedForThisBeat.delete(ownCurrentDsl);
+      }
+    }
+    // Re-apply strict domain & diagram guards AFTER flexibleEngine/ownCurrentDsl allowances
+    // so redrawing an old bad template (e.g. `dsl:live-code-sim` on a Decision Tree diagram) cannot undo the ban!
+    if (forbidTechBoxes || !beatHasExplicitCode) {
+      bannedForThisBeat.add('code-diff-terminal');
+    }
+    if (episodeSkillPack) {
+      for (const fDsl of episodeSkillPack.forbiddenDslTemplates) {
+        bannedForThisBeat.add(fDsl as SceneDslTemplateId);
+      }
+      if (beat.visualPlan?.dataRequirements.hasExplicitCode === false) {
+        bannedForThisBeat.add('live-code-sim');
+        bannedForThisBeat.add('code-diff-terminal');
+      }
+    }
+    if (isTechOrCsEpisode) {
+      if (/biểu đồ|tần suất|histogram|cây quyết định|hình\s*\d|đệ quy|tách nhánh|node|thuật toán/i.test(beatHayForEngine)) {
+        bannedForThisBeat.add('pitfall-track');
+        bannedForThisBeat.add('matrix-2x2');
+      }
+      if (/cấu trúc\s*hình|nút trong.*nút lá|sơ đồ\s*hình|nhánh trái/i.test(beatHayForEngine)) {
+        bannedForThisBeat.add('live-code-sim');
       }
     }
 
@@ -2109,7 +2452,7 @@ export function planEpisodeVisualVariety(
       preferredSimEngine === 'custom-svg-metaphor'
         ? `- CHẾ ĐỘ SÁNG TẠO BIỂU TƯỢNG ĐẶC TRƯNG (\`custom-svg-metaphor\`): Cảnh này gắn với hình tượng trực quan riêng của bài học → BẮT BUỘC TỰ VẼ SÂN KHẤU \`<svg viewBox="0 0 520 340">\` + GSAP 60fps mô phỏng ĐÚNG vật thể/ẩn dụ đó (VD: đồng hồ đếm ngược Pomodoro 25:00 & quả cà chua, tháp Maslow 5 tầng, tảng băng trôi 10/90, bánh đà, chiếc bình sỏi-cát...) chuyển động mượt theo \`window.__seek(p)\` — KHÔNG ép vào sơ đồ hộp hay widget rập khuôn!${recentlyUsedForbidden.length > 0 ? ` (Cấm gọi lặp: ${recentlyUsedForbidden.slice(0, 5).join(', ')}).` : ''}`
         : isTier1PrecisionEngine
-          ? `- ĐỘNG CƠ CHUYÊN NGÀNH ĐỘ CHÍNH XÁC CAO (TẦNG 1 — BẮT BUỘC GỌI TRỰC TIẾP): BẮT BUỘC gọi hàm \`${preferredSimEngine}\` theo đúng cú pháp công thức bên dưới để đảm bảo hình học/ký hiệu khoa học chuẩn xác 100% — KHÔNG tự gõ tay tọa độ xoắn ốc, cạnh khuất 3D hay dây nối mạch bằng SVG thô!${recentlyUsedForbidden.length > 0 ? ` (Các hàm đã dùng ở cảnh trước, cấm gọi lặp: ${recentlyUsedForbidden.slice(0, 6).join(', ')}).` : ''}`
+          ? `- ĐỘNG CƠ CHUYÊN NGÀNH ĐỘ CHÍNH XÁC CAO (TẦNG 1 — BẮT BUỘC GỌI TRỰC TIẾP): BẮT BUỘC gọi hàm \`${preferredSimEngine}\` theo đúng cú pháp công thức bên dưới để dùng đúng quy ước hình học/ký hiệu của thư viện; vẫn phải đối chiếu công thức, dữ liệu và kết quả với nguồn — KHÔNG tự gõ tay tọa độ xoắn ốc, cạnh khuất 3D hay dây nối mạch bằng SVG thô!${recentlyUsedForbidden.length > 0 ? ` (Các hàm đã dùng ở cảnh trước, cấm gọi lặp: ${recentlyUsedForbidden.slice(0, 6).join(', ')}).` : ''}`
           : recentlyUsedForbidden.length > 0
             ? `- CẤM GỌI LẶP CÁC HÀM MÔ PHỎNG VỪA DÙNG Ở CẢNH GẦN ĐÂY: ${recentlyUsedForbidden.slice(0, 6).join(', ')}${preferredSimEngine ? ` → GỢI Ý MỚI: \`${preferredSimEngine}\`` : ''}.`
             : preferredSimEngine
@@ -2145,11 +2488,185 @@ export function planEpisodeVisualVariety(
       accentMoodVi: accentMoodSpec?.labelVi,
       recentAvoidSignatures,
       reservedRescueTemplate: reservedRescue,
+      skillPackId: episodeSkillPack?.id,
+      sameFamilyFallback: episodeSkillPack
+        ? resolveSameFamilyFallback(
+            episodeSkillPack,
+            beat.visualPlan?.pedagogicalGoal,
+            beat.visualPlan?.dataRequirements,
+          )
+        : null,
+      preferredTypedCompiler:
+        episodeSkillPack &&
+        beat.visualPlan?.lane === 'typed-compiler' &&
+        episodeSkillPack.typedCompilers.includes(beat.visualPlan.visualPrimitive.replace(/^dsl:/, ''))
+          ? beat.visualPlan.visualPrimitive.replace(/^dsl:/, '')
+          : null,
       bannedDslTemplates: Array.from(bannedForThisBeat),
       varietyPromptVi: varietyLines.join('\n'),
     });
   }
 
+  // Learning sequence takes precedence over cosmetic novelty. Compare actual authored
+  // geometry from saved scenes and prior client waves, never only their engine labels.
+  // Also enforce zero back-to-back LangViz engine repetition AND episode caps across parallel 4-beat waves!
+  const assignedLangEngineCounts = new Map<string, number>();
+  let prevAssignedLangEngine: string | null = null;
+  const assignedDomainWidgetCounts = new Map<string, number>();
+  let prevAssignedDomainWidget: string | null = null;
+  const DOMAIN_WIDGET_CAPS: Record<string, number> = {
+    'AlgoViz.treeGraph': 2,
+    'MetaphorViz.balanceScale': 1,
+    'FinanceViz.incoterms': 2,
+    'FinanceViz.npvCashflow': 2,
+    'FinanceViz.tAccountLedger': 2,
+    'FinanceViz.sankey': 2,
+    'FinanceViz.supplyDemand': 2,
+    'FinanceViz.candlestick': 2,
+  };
+  const episodeIsForeignLang = /tiếng anh|tiếng nhật|tiếng trung|ngoại ngữ|business english|writing basics|sentence writing|commonly confused|capitalization|irregular verbs|subject-verb|[\u3040-\u30ff]/i.test(
+    beats.map((b) => `${b.title || ''} ${b.narration || ''}`).join(' ').toLowerCase(),
+  );
+  const LANG_ROTATION_ORDER = [
+    'LangViz.sentenceSurgery',
+    'LangViz.legoSentence',
+    'LangViz.conjugationBoard',
+    'LangViz.dialogueStage',
+    'EditorialViz.englishIntonation',
+    'EditorialViz.syntaxTree',
+  ] as const;
+
+  for (let i = 0; i < plans.length; i++) {
+    const plan = plans[i];
+    const purpose = teachingPurpose(beats[i], i, beats.length);
+    const sourceIndex = continuitySource(beats, i);
+    const source = sourceIndex >= 0 ? beats[sourceIndex] : undefined;
+    plan.teachingPurposeVi = purpose;
+    const continuityAncestors = continuityGroup(beats,i);
+    let ancestor = sourceIndex;
+    while (ancestor >= 0) { continuityAncestors.add(beats[ancestor].id); ancestor = continuitySource(beats, ancestor); }
+    plan.priorCompositions = [...(opts?.priorCompositions ?? []), ...beats.flatMap((b, j) => {
+      if (j === i || j === regenIdx || continuityAncestors.has(b.id)) return [];
+      const fingerprint = opts?.renderedCompositions?.[b.id] ?? fingerprintH5Composition(b.h5Html);
+      return fingerprint ? [{beatId:b.id,fingerprint}] : [];
+    })];
+    plan.priorScenes = [...(opts?.priorScenes ?? []), ...beats.flatMap((b,j)=>j!==i&&j!==regenIdx&&!continuityAncestors.has(b.id)&&b.h5Html&&b.visualMode!=='title-card'?[{beatId:b.id,html:b.h5Html}]:[])];
+    if (source) {
+      const previous = plans[sourceIndex];
+      const sourceEngines = new Set(extractUsedSimEngines(source.h5Html));
+      if (previous.preferredSimEngine) sourceEngines.add(previous.preferredSimEngine);
+      plan.continuityFromBeatId = source.id;
+      plan.preferredSimEngine = previous.preferredSimEngine;
+      plan.simulationFamily = previous.simulationFamily;
+      plan.simulationFamilyLabelVi = previous.simulationFamilyLabelVi;
+      plan.stageShell = previous.stageShell;
+      plan.sceneArchetype = previous.sceneArchetype;
+      plan.stagingId = previous.stagingId;
+      plan.stagingLabelVi = previous.stagingLabelVi;
+      plan.stagingDirectiveVi = previous.stagingDirectiveVi;
+      plan.recommendedTools = previous.recommendedTools;
+      plan.forbiddenSimEngines = plan.forbiddenSimEngines.filter(e => !sourceEngines.has(e) || (!plan.isPhysical3dBeat && (MECHANICAL_OR_3D_ENGINES as readonly string[]).includes(e)));
+      plan.forbidGiantCircle = false;
+      plan.reservedRescueTemplate = previous.reservedRescueTemplate;
+      plan.bannedDslTemplates = plan.bannedDslTemplates.filter(t => t !== previous.reservedRescueTemplate);
+      plan.varietyPromptVi = `TIẾP NỐI CÓ CHỦ ĐÍCH: Cảnh này tiếp tục mô hình của cảnh "${source.title}". Lý do giảng dạy: ${beats[i].visualContinuity!.reason}. Giữ ký hiệu, đơn vị, màu nhóm dữ liệu và bố cục ${plan.stageShell}; làm rõ trạng thái/tham số mới. Được dùng lại ${plan.preferredSimEngine || 'mô hình phù hợp'}; không đổi động cơ chỉ để tránh trùng. Không sao chép lời giảng hoặc bịa số liệu. Các động cơ vẫn cấm: ${plan.forbiddenSimEngines.join(', ')}.`;
+    }
+    const context = `MỤC ĐÍCH SƯ PHẠM: ${purpose}\nMẠCH BÀI: ${i > 0 ? beats[i-1].title : 'Mở bài'} → ${beats[i].title} → ${i+1 < beats.length ? beats[i+1].title : 'Kết thúc'}. Chỉ giữ mô hình lặp có lý do sư phạm; không thêm thí nghiệm, công thức hoặc số liệu ngoài nguồn để làm mới hình.\n`;
+    const content = `${teachingSceneContent(beats[i])} ${(beats[i].diagramLabels ?? []).join(' ')}`;
+    const rawCandidates = detectBeatDomainSimCandidates(content, /\d+(?:[.,]\d+)?\s*(?:%|ms|giây|tỷ|triệu|nghìn|km|usd|vnđ|vnd|đồng)/i.test(content));
+    // Prevent back-to-back identical LangViz engines AND cap each LangViz widget at <= 3 per chapter (even inside parallel 4-beat waves!)
+    let candidates = rawCandidates;
+    if (!source && beats[i].visualMode !== 'title-card' && beats[i].visualMode !== 'image-focus') {
+      const isMisconceptionOrClosingTitle = /bẫy hiểu nhầm|hiểu lầm|lầm tưởng|tổng kết|quy tắc chọn|tóm tắt|kết luận/i.test(
+        beats[i].title || '',
+      );
+      for (const [widget, cap] of Object.entries(DOMAIN_WIDGET_CAPS)) {
+        if (!candidates.includes(widget)) continue;
+        const used = assignedDomainWidgetCounts.get(widget) ?? 0;
+        const backToBack = prevAssignedDomainWidget === widget;
+        const skipRepeatOnClosingOrMyth =
+          widget === 'FinanceViz.incoterms' && used >= 1 && isMisconceptionOrClosingTitle;
+        if (used >= cap || backToBack || skipRepeatOnClosingOrMyth) {
+          candidates = candidates.filter((e) => e !== widget);
+          if (!plan.forbiddenSimEngines.includes(widget)) {
+            plan.forbiddenSimEngines.push(widget);
+          }
+        }
+      }
+    }
+    if (!source && episodeIsForeignLang && beats[i].visualMode !== 'title-card' && beats[i].visualMode !== 'image-focus') {
+      const langCap = (eng: string) => (eng === 'LangViz.tenseTimeline' ? 2 : 3);
+      const freshCandidates = rawCandidates.filter((eng) => {
+        if (!eng.startsWith('LangViz.')) return true;
+        if (eng === prevAssignedLangEngine) return false;
+        if ((assignedLangEngineCounts.get(eng) ?? 0) >= langCap(eng)) return false;
+        return true;
+      });
+      if (freshCandidates.length > 0) {
+        candidates = freshCandidates;
+      } else if (rawCandidates.some((e) => e.startsWith('LangViz.'))) {
+        // Every matched LangViz candidate was just used on beat i-1 or hit episode cap -> rotate to next clean language widget!
+        const alt = LANG_ROTATION_ORDER.find(
+          (eng) =>
+            eng !== prevAssignedLangEngine &&
+            (assignedLangEngineCounts.get(eng) ?? 0) < langCap(eng) &&
+            !plan.forbiddenSimEngines.includes(eng),
+        );
+        candidates = alt ? [alt] : [];
+      }
+    }
+    const design = planTeachingDesign(beats[i], i, beats.length, candidates, episodeOrdinal, opts?.priorTeachingOperations);
+    plan.teachingDesign = design;
+    if (!source && beats[i].visualMode !== 'image-focus' && beats[i].visualMode !== 'title-card') {
+      // Subject correctness outranks the earlier cosmetic engine/shell quotas.
+      plan.recommendedTools = [...new Set([...candidates, ...plan.recommendedTools])].filter(e => subjectEngineAllowed(e, content, candidates) && (!plan.forbiddenSimEngines.includes(e) || e===design.engine));
+      if (design.engine) {
+        plan.preferredSimEngine = design.engine;
+        plan.reservedMotionEngine = design.engine === 'custom-svg-metaphor' ? undefined : design.engine;
+        plan.forbiddenSimEngines = plan.forbiddenSimEngines.filter(e => e !== design.engine);
+        if (prevAssignedLangEngine && prevAssignedLangEngine !== design.engine && prevAssignedLangEngine.startsWith('LangViz.')) {
+          if (!plan.forbiddenSimEngines.includes(prevAssignedLangEngine)) {
+            plan.forbiddenSimEngines.push(prevAssignedLangEngine);
+          }
+        }
+        plan.recommendedTools = design.engine === 'custom-svg-metaphor' ? [] : [design.engine, ...plan.recommendedTools.filter(e=>e!==design.engine)];
+      } else if (prevAssignedLangEngine && prevAssignedLangEngine.startsWith('LangViz.') && !plan.forbiddenSimEngines.includes(prevAssignedLangEngine)) {
+        plan.forbiddenSimEngines.push(prevAssignedLangEngine);
+      }
+      const chosenForWave: string | null = design.engine || plan.preferredSimEngine || null;
+      if (chosenForWave && chosenForWave in DOMAIN_WIDGET_CAPS) {
+        assignedDomainWidgetCounts.set(chosenForWave, (assignedDomainWidgetCounts.get(chosenForWave) ?? 0) + 1);
+        prevAssignedDomainWidget = chosenForWave;
+      } else {
+        prevAssignedDomainWidget = null;
+      }
+      if (chosenForWave && (chosenForWave.startsWith('LangViz.') || chosenForWave.startsWith('EditorialViz.'))) {
+        assignedLangEngineCounts.set(chosenForWave, (assignedLangEngineCounts.get(chosenForWave) ?? 0) + 1);
+        prevAssignedLangEngine = chosenForWave;
+      } else {
+        prevAssignedLangEngine = null;
+      }
+      if (design.engine === 'custom-svg-metaphor' || design.operation.startsWith('relational-')) {
+        plan.stageShell = design.shell;
+        plan.sceneArchetype = design.shell as CinematicSceneArchetype;
+        plan.simulationFamily = design.family;
+        plan.simulationFamilyLabelVi = SIMULATION_FAMILIES[design.family].labelVi;
+        plan.forbidGiantCircle = false;
+        plan.varietyPromptVi = `${STAGE_SHELL_DIRECTIVES[design.shell]}\n${design.directiveVi}`;
+      } else if (design.engine) {
+        if(plan.stageShell==='editorial-takeaway'){
+          plan.stageShell=design.shell;
+          plan.sceneArchetype=design.shell as CinematicSceneArchetype;
+        }
+        plan.varietyPromptVi = `${STAGE_SHELL_DIRECTIVES[plan.stageShell]}\n${design.directiveVi}\nBẮT BUỘC gọi hàm \`${design.engine}\` theo hợp đồng dữ liệu chuyên ngành. Được dùng lại cùng thư viện cho cùng mô hình chuyên ngành; đa dạng ở cách quan sát, tham số hoặc thao tác học. Không tự thay thư viện khác ngành.`;
+      } else {
+        plan.varietyPromptVi = design.directiveVi + '\n' + plan.varietyPromptVi;
+      }
+    } else {
+      plan.varietyPromptVi = design.directiveVi + '\n' + plan.varietyPromptVi;
+    }
+    plan.varietyPromptVi = context + plan.varietyPromptVi;
+  }
   return plans;
 }
 
@@ -2235,6 +2752,11 @@ export function auditH5VarietyCompliance(
   if (!plan) return { ok: true, violations: [], usedEngines, detectedShell };
 
   const violations: string[] = [];
+  const currentComposition = fingerprintH5Composition(html);
+  if (currentComposition && currentComposition.kind !== 'html-structure') {
+    const duplicate = plan.priorCompositions?.find(p => compositionSimilarity(currentComposition, p.fingerprint) >= 0.92);
+    if (duplicate) violations.push(`${currentComposition.kind === 'fixed-renderer' ? 'LỖI LẶP MẪU DỰNG SẴN' : 'LỖI LẶP CẤU TRÚC SVG'}: hình học gần trùng cảnh ${duplicate.beatId}; đổi chữ/màu/tên mẫu không tạo bố cục mới. Hãy biểu diễn cùng nội dung nguồn bằng quan hệ hình học phù hợp khác; nếu cần tiếp tục cùng mô hình, khai báo tiếp nối có chủ đích trong Studio.`);
+  }
   const forbidden = new Set(plan.forbiddenSimEngines || []);
   const mechSet = new Set<string>(MECHANICAL_OR_3D_ENGINES);
   const repeatedEngines = usedEngines.filter((e) => forbidden.has(e));
@@ -2266,4 +2788,17 @@ export function auditH5VarietyCompliance(
     usedEngines,
     detectedShell,
   };
+}
+
+/** Store only classifications supported by the generated document, including rescue output. */
+export function renderedTeachingMetadata(html:string, template?:string):{simulationFamily?:BeatSimulationFamily;stageShell?:BeatStageShell}{
+  const observed=observeTeachingOutput(html),shell=extractStageShellFromHtml(html)??undefined;
+  let family:BeatSimulationFamily|undefined;
+  if(observed.controls>0)family='interactive-workbench';
+  else if(observed.representation==='chart')family='metric-chart-gauge';
+  else if(observed.representation==='code-window')family='interactive-workbench';
+  else if(observed.representation==='summary-cards')family='editorial-hero-poster';
+  else if(/comparison-vs|matrix-2x2/.test(template??'')||shell==='split-contrast-arena')family='dramatic-split-contrast';
+  else if(template==='dsl:elk-diagram')family='live-flow-sankey';
+  return {simulationFamily:family,stageShell:shell};
 }

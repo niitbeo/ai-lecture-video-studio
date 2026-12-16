@@ -1,3 +1,55 @@
+import type {RelationSource} from '@/core/relation-flow-source';
+import {relationsMatch} from './relation-flow-proof';
+import type {CashflowReference} from '@/core/cashflow-source';
+import {cashflowMatches} from './cashflow-proof';
+import type {MarketSource} from '@/core/market-source';
+import {marketMatches} from './market-proof';
+import {whiteboardMatches} from './whiteboard-proof';
+import type {WhiteboardReference} from '@/core/whiteboard-source';
+import {rootSurfaceProofScript} from './root-surface-proof';
+import type {BoqSource} from '@/core/boq-source';
+import {renderedBoqMatches} from './boq-proof';
+import {renderedParcelMatches} from './parcel-proof';
+import type {ParcelReference} from '@/core/parcel-source';
+import {zoningTimeAnchors} from '@/core/zoning-source';
+import {renderedZoningMatches,zoningCursorFollowsSpeech} from './zoning-proof';
+import type {ZoningReference} from '@/core/zoning-source';
+import type { RouteTable } from '@/core/geo-route-source';
+import { renderedRouteMatches } from './geo-route-proof';
+import type { BohrReference } from '@/core/bohr-source';
+import { renderedBohrMatches } from './bohr-proof';
+import type { GroupedQuantity } from '@/core/grouped-quantity-source';
+import type { neuronReference } from '../core/neuron-source';
+import { hanziStrokeCharacters } from '@/core/vendor-registry';
+import {tourCostDisplay, type TourCostReference} from '@/core/tour-cost-source';
+import {openVerifierContext,VerifierBrowserLeases} from './verifier-context';
+import type {StepReference} from '@/core/step-response-source';
+import {renderedStepMatches} from './step-response-proof';
+import type {BodeReference} from '@/core/bode-source';
+import {bodeCursorMatchesSpeech,renderedBodeMatches} from './bode-proof';
+import type {ErdReference} from '@/core/erd-source';
+import {renderedErdMatches} from './erd-proof';
+import type {TimingReference} from '@/core/wave-timing-source';
+import {renderedTimingMatches} from './wave-timing-proof';
+import type {ReplaySource} from '@/core/code-replay-source';
+import {matchesRenderedReplay} from './code-replay-proof';
+import {renderedChartMatches} from './chart-observation-proof';
+import type {ChartObservations} from '@/core/chart-observations';
+import {statedGlbAreas} from '@/core/glb-source';
+import {statedStlVolumes} from '@/core/stl-source';
+import {bezierRenderMatches,checkBezierSpeech} from './bezier-render-check';
+import type {BezierExercise} from '@/core/bezier-source';
+import type { contrastPairs } from '@/core/contrast-source';
+import type {SourceGraph} from '@/core/graph-source';
+import {oscilloscopeClaimIssues,type ScopeTable} from '@/core/oscilloscope-source';
+import type { MathPlotSource } from '@/core/math-plot-source';
+import type { MetricChartTable } from '@/core/metric-chart-source';
+import type { SankeyRow } from '@/core/sankey-source';
+import type {CpmTable} from '@/core/cpm-source';
+import type { EvmTable } from '@/core/evm-source';
+import type { CandleExpectation } from '@/core/ohlc-source';
+import { checkPythonLab, checkTeachingInteraction } from './teaching-interaction-check';
+import type { LearningInteraction } from '@/core/teaching-design';
 /**
  * Real Headless Chromium DOM & Pixel Geometry Verifier (Pillar 2 — 0 AI tokens, ~250ms/scene)
  *
@@ -6,7 +58,7 @@
  * Chromium instance (via playwright-core), seeks to key timeline checkpoints (20% & 90%),
  * and inspects real `getBoundingClientRect()` geometry at both 16:9 and 9:16!
  *
- * Catches with 100% precision:
+ * Checks for:
  *  - Uncaught JS runtime errors (TypeError / GSAP crash)
  *  - SVG <text> overflowing its enclosing <rect> box
  *  - SVG <circle> colliding with a sibling <rect> edge
@@ -22,10 +74,19 @@ import sharp from 'sharp';
 import { chromium, type Browser, type Page } from 'playwright-core';
 import { applyThemeToH5Html, type AspectRatio, type BrandPaletteId, type VideoThemeId, type VisualArtStyleId } from '@/core/video-dsl';
 import type { ChannelDnaId } from '@/core/channel-dna';
+import { VENDOR_REGISTRY } from '@/core/vendor-registry';
+import { auditH5TruthChecks } from '@/core/truth-audit';
+import { inlineLocal3dModelsInHtml } from './lms-html-exporter';
 
 export type BrowserH5IssueCode =
+  | 'VERIFIER_UNAVAILABLE'
   | 'JS_RUNTIME_ERROR'
+  | 'MATH_RENDER_ERROR'
+  | 'MODEL_3D_RENDER_ERROR'
   | 'VENDOR_CONTRACT_ERROR'
+  | 'VENDOR_NOT_RENDERED'
+  | 'INTERACTION_MISSING'
+  | 'INTERACTION_STATE_ERROR'
   | 'SVG_TEXT_OVERFLOW'
   | 'SVG_SHAPE_COLLISION'
   | 'SVG_TEXT_COLLISION'
@@ -38,7 +99,16 @@ export type BrowserH5IssueCode =
   | 'GLUED_SIBLING_CARDS'
   | 'STUCK_INVISIBLE'
   | 'STAGE_CLIP'
-  | 'LOW_COLOR_CONTRAST';
+  | 'OPAQUE_BOX_COVERING_TEXT'
+  | 'STROKE_IN_CAPTION_BAND'
+  | 'LOW_COLOR_CONTRAST'
+  | 'MATH_MISMATCH'
+  | 'PERCENTAGE_SUM_MISMATCH'
+  | 'LEDGER_IMBALANCE'
+  | 'QUIZ_ANSWER_MISMATCH'
+  | 'NARRATION_VISUAL_MISMATCH'
+  | 'STATIC_SIMULATION'
+  | 'CALLOUT_OCCLUDES_DIM_LINE';
 
 export interface BrowserH5Issue {
   code: BrowserH5IssueCode;
@@ -71,13 +141,53 @@ export interface BrowserH5VerifyResult {
 
 export interface VerifyH5InBrowserOptions {
   html: string;
+  /** Product requirement for an explicitly requested parameter-slider experiment. */
+  requireInteractiveControls?: boolean;
+  teachingInteraction?: LearningInteraction;
   themeId?: VideoThemeId;
   aspectRatio?: AspectRatio;
   brandPaletteId?: BrandPaletteId;
   channelDnaId?: ChannelDnaId;
   artStyleId?: VisualArtStyleId;
+  subtitleBottomPct?: number;
+  requiredVendorMethod?: string;
+  expectedCashflow?: CashflowReference;
+  expectedMarket?: MarketSource;
+  expectedRelations?: RelationSource;
+  expectedWhiteboard?: WhiteboardReference;
+  syntaxSource?: string;
+  expectedFlows?: SankeyRow[];
+  expectedStep?: StepReference;
+  expectedBode?: BodeReference;
+  expectedErd?: ErdReference;
+  expectedTiming?: TimingReference;
+  expectedReplay?: ReplaySource;
+  expectedObservations?: ChartObservations;
+  expectedMetric?: MetricChartTable;
+  expectedTourCost?: TourCostReference;
+  expectedMath?: MathPlotSource;
+  expectedCandles?: CandleExpectation;
+  expectedEvm?: EvmTable;
+  expectedCpm?: CpmTable;
+  expectedScope?: ScopeTable;
+  expectedGraph?:SourceGraph;
+  expectedGlbArea?: number;
+  expectedStl?: {volume?: number};
+  hanziSource?: string;
+  expectedBezier?: BezierExercise;
+  expectedContrast?: ReturnType<typeof contrastPairs>;
+  expectedRoute?: RouteTable;
+  expectedZoning?: ZoningReference;
+  expectedBoq?: BoqSource;
+  expectedParcel?: ParcelReference;
+  expectedBohr?: BohrReference;
+  expectedGroupedQuantity?: GroupedQuantity;
+  expectedNeuron?: ReturnType<typeof neuronReference>;
+  expectedSort?: { algorithm?: string; conflictingAlgorithm?: boolean; input?: number[]; order?: 'asc' | 'desc' };
+  requireFunctionSurface?: boolean;
   /** Optional beat duration in milliseconds for readcheck.mjs hold-time audit */
   beatDurationMs?: number;
+  narration?: string;
   /** Default true: checks both 16:9 (960x540) and 9:16 (540x960) */
   checkBothAspectRatios?: boolean;
   /** Capture compact 16:9 JPEG screenshot at progress=0.9 for OpenMAIC-style VLM visual audit */
@@ -88,6 +198,454 @@ export interface VerifyH5InBrowserOptions {
 
 const VENDOR_DIR = path.join(process.cwd(), 'public', 'vendor');
 const LOCAL_VENDOR_ORIGIN = 'http://h5-verifier.local';
+
+function syntaxProofScript(source: string): string {
+  return `;(function(source) {
+    const original = window.EditorialViz.syntaxTree;
+    const words = value => (String(value).normalize('NFC').toLowerCase().match(/[\\p{L}\\p{M}\\p{N}]+(?:['’][\\p{L}]+)*/gu) || []).join(' ');
+    window.EditorialViz.syntaxTree = function(target, options) {
+      const model = original.apply(this, arguments);
+      const host = typeof target === 'string' ? document.querySelector(target) : target;
+      const leaves = Array.from(host?.querySelectorAll('[data-syntax-leaf]') || [])
+        .sort((a,b) => Number(a.dataset.syntaxLeaf) - Number(b.dataset.syntaxLeaf));
+      const leafTexts = leaves.map(el => el.textContent || '');
+      const rawLeafText = leafTexts.join(' ');
+      const hasSubstitutionSlot = /[\\[\\]<>\\/]|___|\\.\\.\\.|…/.test(rawLeafText);
+      const isGrammarRuleTree = /(?:subject|verb|object|clause|mệnh đề|chủ ngữ|động từ|tân ngữ|từ phụ thuộc|dependent word|preposition|gerund|infinitive|fragment|run-on|cụm giới từ)/i.test(rawLeafText);
+      const sentence = words(rawLeafText);
+      const cleanSource = String(source || '').replace(/[\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\u007F]+/g, ' ');
+      const cited = ' ' + words(cleanSource) + ' ';
+      const examples = Array.from(cleanSource.matchAll(/(?:câu (?:tiếng anh|gốc|cần phân tích)|source sentence)\\s*[:：]\\s*[“"]([^"“”]+)[”"]/giu), match => words(match[1]));
+      const isBranchingPhraseTree = !examples.length && /thay (?:một |1 )?khối|biến hóa|nhánh thực tế|ví dụ minh họa|hoặc\\b/i.test(cleanSource) && leafTexts.filter(t => { const w = words(t); return w && cited.includes(' ' + w + ' '); }).length >= 1;
+      if (!sentence || (examples.length ? !examples.includes(sentence) : (!hasSubstitutionSlot && !isGrammarRuleTree && !isBranchingPhraseTree && !cited.includes(' ' + sentence + ' ')))) {
+        (window.__H5_CONTRACT_ERRORS__ ||= []).push('Các từ trên lá cây cú pháp phải ghép lại đúng thứ tự trong câu nguồn.');
+      }
+      return model;
+    };
+  })(${JSON.stringify(source)});
+`;
+}
+
+/** Probe the final state through the same MathViz calls used to produce the SVG. */
+function mathProofScript(source: MathPlotSource): string {
+  return `;(function(ref) {
+    var api=window.MathViz, checks=new Map();
+    var close=(a,b)=>Number.isFinite(a)&&Number.isFinite(b)&&Math.abs(a-b)<=1e-8+1e-6*Math.abs(b);
+    var value=(coeff,x)=>coeff.reduceRight((y,c)=>y*x+c,0);
+    if(ref.projection){
+      var projection=ref.projection, planes=new Map(), segments=new Map(), cameras=new WeakMap();
+      var xyz=p=>Array.isArray(p)?p:[p?.x,p?.y,p?.z];
+      var sub=(a,b)=>a.map((v,i)=>v-b[i]);
+      var dot=(a,b)=>a.reduce((sum,v,i)=>sum+v*b[i],0);
+      var nodes=projection.corners;
+      var u=sub(nodes[1],nodes[0]),v=sub(nodes[2],nodes[0]);
+      var span=Math.max(Math.hypot(...u),Math.hypot(...v));
+      var tangent1=u.map(x=>x/span),tangent2=v.map(x=>x/span);
+      var normal=tangent1.map((_,i)=>tangent1[(i+1)%3]*tangent2[(i+2)%3]-tangent1[(i+2)%3]*tangent2[(i+1)%3]);
+      var norm=Math.hypot(...normal);
+      var near=(a,b)=>a.every((x,i)=>Math.abs(x-b[i])<=span*2e-9+16*Number.EPSILON*Math.max(Math.abs(x),Math.abs(b[i])));
+      var screen=(a,b)=>Math.abs(a.x-b.x)<=.1 && Math.abs(a.y-b.y)<=.1;
+      function checkAtEnd(method,seen,valid){
+        var original=api[method];
+        api[method]=function(...args){
+          var element=original.apply(this,args);
+          for(var node of seen.keys())if(!node.isConnected)seen.delete(node);
+          if(element){seen.set(element,()=>valid(element,args));cameras.set(element,args[1]);}
+          return element;
+        };
+      }
+      checkAtEnd('drawPlane3D',planes,(poly,args)=>{
+        var corners=args[2];
+        return corners.length===poly.points.length && corners.every((corner,i)=>{
+          var p=xyz(corner), expected=args[1].project(...p);
+          return Math.abs(dot(sub(p,nodes[0]),normal))<=span*norm*2e-9 && screen(poly.points[i],expected);
+        });
+      });
+      checkAtEnd('drawSegment3D',segments,(line,args)=>{
+        var a=xyz(args[2]),b=xyz(args[3]);
+        if(!(near(a,projection.point)&&near(b,projection.foot) || near(b,projection.point)&&near(a,projection.foot)))return false;
+        var start={x:line.x1.baseVal.value,y:line.y1.baseVal.value},end={x:line.x2.baseVal.value,y:line.y2.baseVal.value};
+        return screen(start,args[1].project(...a)) && screen(end,args[1].project(...b));
+      });
+      function visible(node){
+        if(!node.isConnected || !node.getClientRects().length)return false;
+        for(var el=node;el;el=el.parentElement){
+          var st=getComputedStyle(el);
+          if(st.display==='none' || st.visibility==='hidden' || Number(st.opacity)<.01)return false;
+        }
+        return true;
+      }
+      // Compare the painted diagram in viewport coordinates, including any nested SVG transforms.
+      function onScreen(node,projected){
+        return new DOMPoint(projected.x,projected.y).matrixTransform(node.getScreenCTM());
+      }
+      function hasLabel(plane,name,world){
+        var center=onScreen(plane,cameras.get(plane).project(...world));
+        return Array.from(plane.ownerSVGElement.querySelectorAll('text')).some(label=>{
+          var text=label.textContent.trim();
+          if(!visible(label) || !(text===name || text.startsWith(name+'(') || text.startsWith(name+' (')))return false;
+          var r=label.getBoundingClientRect();
+          var gap=Math.hypot(Math.max(0,r.left-center.x,center.x-r.right),Math.max(0,r.top-center.y,center.y-r.bottom));
+          if(gap<=Math.max(8,2.5*r.height))return true;
+          return Array.from(plane.ownerSVGElement.querySelectorAll('line')).some(leader=>{
+            if(!visible(leader) || getComputedStyle(leader).stroke==='none')return false;
+            var start=onScreen(leader,{x:leader.x1.baseVal.value,y:leader.y1.baseVal.value});
+            var end=onScreen(leader,{x:leader.x2.baseVal.value,y:leader.y2.baseVal.value});
+            var links=(p,q)=>Math.hypot(p.x-center.x,p.y-center.y)<=4 &&
+              Math.hypot(Math.max(0,r.left-q.x,q.x-r.right),Math.max(0,r.top-q.y,q.y-r.bottom))<=r.height;
+            return links(start,end)||links(end,start);
+          });
+        });
+      }
+      checks.set('MathViz.drawPlane3D / đoạn chiếu',()=>{
+        if(projection.issue || ref.conflict)return false;
+        var positions=[projection.foot,projection.point,...nodes];
+        return Array.from(planes).some(([plane,valid])=>visible(plane) && valid() &&
+          projection.names.every((name,i)=>hasLabel(plane,name,positions[i])) &&
+          Array.from(segments).some(([line,validLine])=>line.ownerSVGElement===plane.ownerSVGElement && visible(line) &&
+            getComputedStyle(line).stroke!=='none' && parseFloat(getComputedStyle(line).strokeWidth)>0 && validLine() &&
+            nodes.concat([projection.point]).every(p=>screen(onScreen(plane,cameras.get(plane).project(...p)),onScreen(line,cameras.get(line).project(...p))))));
+      });
+    }
+    if(ref.conflict)checks.set('MathViz / trang nguồn',()=>false);
+    var solidDraws=[];
+    function matchesSolid(source, vertices, faces, labels) {
+      if (!Array.isArray(vertices)||!Array.isArray(faces)||!Array.isArray(labels) ||
+          vertices.length!==source.labels.length||labels.length!==vertices.length) return false;
+      const index=source.labels.map(name=>labels.indexOf(name));
+      if(index.some(v=>v<0)) return false;
+      const points=index.map(i=>{
+        const point=vertices[i];
+        return Array.isArray(point)?point:[point?.x,point?.y,point?.z];
+      });
+      if(points.some(p=>p.length!==3 || !p.every(Number.isFinite))) return false;
+      if(source.metricOnly){
+        // A drawing may change world units and camera pose. All pairwise distances
+        // must scale together, including face and body diagonals.
+        const dist=(p,q)=>Math.hypot(...p.map((n,i)=>n-q[i]));
+        const ratio=dist(points[0],points[1])/dist(source.vertices[0],source.vertices[1]);
+        if(!Number.isFinite(ratio)||ratio<=0) return false;
+        for(let i=0;i<points.length;i++)for(let j=0;j<i;j++){
+          const expected=dist(source.vertices[i],source.vertices[j])*ratio;
+          if(Math.abs(dist(points[i],points[j])-expected)>1e-7*expected) return false;
+        }
+      } else if(points.some((p,i)=>p.some((x,j)=>Math.abs(x-source.vertices[i][j])>1e-8))) return false;
+      // Compare face boundaries independent of starting corner and winding.
+      const key=(f)=>f.map((v,i)=>[v,f[(i+1)%f.length]].sort((a,b)=>a-b).join('-')).sort().join(',');
+      const actual=faces.map(f=>{
+        const ids=Array.isArray(f)?f:f?.indices;
+        if(!Array.isArray(ids)) return '';
+        const boundary=ids.length>=4 && ids[0]===ids[ids.length-1]?ids.slice(0,-1):ids;
+        return key(boundary.map(i=>index.indexOf(i)));
+      });
+      return JSON.stringify(actual.sort())===JSON.stringify(source.faces.map(key).sort());
+    }
+    ['plotFunction','plotTangent','plotRiemannSum','drawMatrixGrid','drawPolyhedron'].forEach(method=>{
+      var original=api[method];
+      api[method]=function(...args) {
+        var target=method==='drawPolyhedron' && ref.solid && (typeof args[0]==='string'?document.querySelector(args[0]):args[0]);
+        var oldFaces=target ? new Set(target.querySelectorAll('polygon')) : null;
+        var drawn=original.apply(this,args);
+        if(target) {
+          solidDraws=solidDraws.filter(d=>d.faces.some(f=>f.isConnected));
+          var faces=Array.from(target.querySelectorAll('polygon')).filter(f=>!oldFaces.has(f));
+          if(faces.length>=4) solidDraws.push({faces,ok:matchesSolid(ref.solid,args[2],args[3],args[4]?.vertexLabels)});
+        }
+        checks.set(method,()=>{
+          if (ref.conflict) return false;
+          if (method==='drawPolyhedron') {
+            if (!ref.solid) return true;
+            var models=solidDraws.filter(d=>d.faces.some(f=>f.isConnected && f.getBoundingClientRect().width>1 && f.checkVisibility({opacityProperty:true,visibilityProperty:true})));
+            return models.length>0 && models.every(d=>d.ok && d.faces.every(f=>f.isConnected));
+          }
+          if (method==='drawMatrixGrid') {
+            if (!ref.matrix) return true;
+            var hasBox=args[1] && !Array.isArray(args[1]) && typeof args[1].width==='number';
+            var matrix=args[hasBox?2:1], t=args[hasBox?3:2] ?? 1;
+            return JSON.stringify(matrix)===JSON.stringify(ref.matrix) && close(t,1);
+          }
+          if (!ref.coefficients) return true;
+          var k=typeof args[0]?.toX==='function'?0:1;
+          var axes=args[k],fn=args[k+1],left=ref.interval?.[0] ?? axes.options.xRange[0],right=ref.interval?.[1] ?? axes.options.xRange[1];
+          for(var i=0;i<=10;i++) {
+            var x=left+(right-left)*i/10;
+            if(!close(fn(x),value(ref.coefficients,x))) return false;
+          }
+          if (method==='plotTangent' && ref.point!==undefined) {
+            var x0=args[k+2],derivative=ref.coefficients.slice(1).map((c,i)=>c*(i+1));
+            var exact=value(derivative,ref.point);
+            return close(x0,ref.point)&&close(drawn.y0,value(ref.coefficients,ref.point))&&
+              Number.isFinite(drawn.slope)&&Math.abs(drawn.slope-exact)<=1e-4*(1+Math.abs(exact));
+          }
+          if (method==='plotRiemannSum') {
+            var opts=typeof args[k+2]==='number'?{a:args[k+2],b:args[k+3],n:args[k+4],...args[k+5]}:args[k+2] || {};
+            var a=opts.a ?? 0,b=opts.b ?? 3,n=opts.n ?? 10,rule=opts.mode || opts.method || 'mid';
+            if(rule==='middle'||rule==='midpoint') rule='mid';
+            if((ref.interval&&(!close(a,left)||!close(b,right))) || (ref.slices!==undefined&&ref.slices!==n) || (ref.rule&&rule!==ref.rule))return false;
+            var dx=(b-a)/n,shift=rule==='left'?0:rule==='right'?1:.5,area=0;
+            for(var j=0;j<n;j++) area+=dx*value(ref.coefficients,a+(j+shift)*dx);
+            return close(drawn.area,area)&&drawn.group.querySelectorAll('rect').length===n;
+          }
+          return true;
+        });
+        return drawn;
+      };
+    });
+    window.__lectureCheckMath=()=>Array.from(checks).filter(([method,check])=>!check()).map(([method])=>method);
+  })(${JSON.stringify(source)});`;
+}
+
+/** Inspect the data handed to the actual ECharts instance after mounting and before scene code resumes. */
+function metricProofScript(table: MetricChartTable): string {
+  return `;(function(source) {
+    var engine = window.EChartsViz;
+    var method = source.method, original = engine && engine[method];
+    if (typeof original !== 'function') return;
+    engine[method] = function(target, options) {
+      var result = original.apply(this, arguments);
+      var rendered = result.chart && result.chart.getOption();
+      var series = rendered && rendered.series[0], rows = source.rows;
+      var same = (a,b) => JSON.stringify(a) === JSON.stringify(b);
+      var label = v => String(v).normalize('NFC').replace(/\\s+/g, ' ').trim().toLowerCase();
+      var ok = rows.length > 0 && series && String(options?.unit || '').trim() === source.unit;
+      if (ok && method === 'funnel') {
+        ok = same(series.data.map(d => [label(d.name), d.value]), rows.map(r => [label(r.name),r.value]));
+      } else if (ok && method === 'radar') {
+        var axes = rendered.radar[0].indicator;
+        ok = series.data.length === 1 && same(series.data[0].value, rows.map(r=>r.value)) &&
+          same(axes.map(a=>[label(a.name),a.min,a.max]), rows.map(r=>[label(r.name),r.min,r.max]));
+      } else if (ok && method === 'gauge') {
+        ok = series.data[0].value === rows[0].value && series.min === rows[0].min && series.max === rows[0].max;
+      }
+      if (!ok) (window.__H5_CONTRACT_ERRORS__ || (window.__H5_CONTRACT_ERRORS__ = [])).push('Biểu đồ ' + method + ' không khớp giá trị, đơn vị hoặc miền đo của bảng nguồn.');
+      return result;
+    };
+  })(${JSON.stringify(table)});`;
+}
+
+function groupedQuantityProofScript(table: GroupedQuantity): string {
+  return `;(function(ref) {
+    const render = SimViz[ref.method];
+    SimViz[ref.method] = function(target, options) {
+      const controller = render.apply(this, arguments);
+      const host = typeof target === 'string' ? document.querySelector(target) : target;
+      let ok;
+      if (ref.method === 'isotypeGrid') {
+        const grid = host?.querySelector('svg[data-units-per-icon]');
+        const rows = Array.from(grid?.querySelectorAll('[data-isotype-row]') || []);
+        const scale = Number(grid?.dataset.unitsPerIcon);
+        ok = scale > 0 && rows.length === ref.groups.length && rows.every((row,i)=>{
+          const g = ref.groups[i], icons = Array.from(row.querySelectorAll('[data-icon-fraction]'));
+          const quantity = icons.reduce((n,ic)=>n+Number(ic.dataset.iconFraction)*scale,0);
+          const label = g.count === null ? 'Chưa có số liệu' : String(g.count)+(g.unit ? ' '+g.unit : '');
+          return row.dataset.isotypeRow === g.label && row.dataset.unit === g.unit &&
+            row.querySelector('[data-isotype-value]')?.textContent === label &&
+            (g.count === null ? icons.length === 0 : Math.abs(quantity-g.count) <= Math.abs(g.count)*1e-12);
+        });
+      } else {
+        const rows = options?.groups;
+        ok = Array.isArray(rows) && rows.length === ref.groups.length && rows.every((r,i)=>
+          (r.label || r.name) === ref.groups[i].label && Number(String(r.startPct ?? r.start).replace(',','.')) === ref.groups[i].startPct &&
+          Number(String(r.endPct ?? r.end).replace(',','.')) === ref.groups[i].endPct);
+      }
+      if (!ok) (window.__H5_CONTRACT_ERRORS__ ||= []).push('Nhóm, số lượng, đơn vị hoặc tỷ lệ hiển thị khác bảng của học liệu.');
+      return controller;
+    };
+  })(${JSON.stringify(table)});`;
+}
+
+function neuronProofScript(source: NonNullable<ReturnType<typeof neuronReference>>): string {
+  return `;(function(ref) {
+    const original = window.AlgoViz.singleNeuron;
+    window.AlgoViz.singleNeuron = function(target, options) {
+      const viz = original.apply(this, arguments);
+      const inputs = options?.inputs;
+      function equalNumber(v, n) {
+        return (typeof v === 'number' || (typeof v === 'string' && v.trim().length > 0)) && Number(v) === n;
+      }
+      const matches = Array.isArray(inputs) && inputs.length === ref.x.length &&
+        inputs.every((input, i) => equalNumber(input.val, ref.x[i]) && equalNumber(input.w, ref.w[i])) &&
+        equalNumber(options.bias, ref.bias) && String(options.activation).trim().toLowerCase() === ref.activation;
+      if (!matches) (window.__H5_CONTRACT_ERRORS__ ||= []).push('Đầu vào, trọng số, độ lệch hoặc hàm kích hoạt trên mô hình nơ-ron khác học liệu.');
+      return viz;
+    };
+  })(${JSON.stringify(source)});`;
+}
+
+function vendorProofScript(globalName: string, method: string, requireFunctionSurface = false, expectedSort?: VerifyH5InBrowserOptions['expectedSort'], expectedCandles?: CandleExpectation, expectedFlows?: SankeyRow[], expectedEvm?: EvmTable, expectedCpm?: CpmTable, expectedScope?: ScopeTable): string {
+  return `\n;(function(g, m) {
+    var engine = window[g];
+    if (!engine || typeof engine[m] !== 'function') return;
+    var original = engine[m];
+    var calls = [];
+    var visualTags = 'svg,canvas,path,rect,line,circle,polyline,polygon,ellipse,text,table,[data-vendor-viz]';
+    engine[m] = function(target) {
+      var host = target;
+      if (typeof target === 'string') {
+        try { host = document.querySelector(target) || document.getElementById(target); }
+        catch (_) { host = null; }
+      }
+      if (${JSON.stringify(requireFunctionSurface)} && g === 'ThreeViz' && m === 'surfacePlot3D' && typeof arguments[1]?.fn !== 'function') {
+        (window.__H5_CONTRACT_ERRORS__ || (window.__H5_CONTRACT_ERRORS__ = [])).push('Bài có phương trình z cụ thể. Bề mặt cần dựng từ fn(x,y) theo nguồn.');
+      }
+      if (g === 'MathViz' && target?.group instanceof Element) host = target.group;
+      var tracked = host instanceof Element;
+      var before = tracked ? new Set(host.querySelectorAll(visualTags)) : null;
+      var text = tracked ? host.textContent.trim() : '';
+      var result = original.apply(this, arguments);
+      var expected = ${JSON.stringify(expectedSort?.algorithm ?? null)};
+      if (expected && tracked && g === 'AlgoViz' && m === 'arraySort' &&
+          host.querySelector('svg[data-sort-algorithm]')?.getAttribute('data-sort-algorithm') !== expected) {
+        (window.__H5_CONTRACT_ERRORS__ || (window.__H5_CONTRACT_ERRORS__ = [])).push('Diễn tiến sắp xếp không khớp thuật toán ' + expected + ' trong bài.');
+      }
+      if (${Boolean(expectedSort?.conflictingAlgorithm)} && g === 'AlgoViz' && m === 'arraySort') {
+        (window.__H5_CONTRACT_ERRORS__ || (window.__H5_CONTRACT_ERRORS__ = [])).push('Thuật toán trong lời giảng mâu thuẫn với thuật toán của nguồn.');
+      }
+      var scope = ${JSON.stringify(expectedScope ?? null)};
+      if(scope && tracked && g==='PhysicsViz' && m==='oscilloscope'){
+        if(result && typeof result.setProgress==='function')result.setProgress(1);
+        var graph=host.querySelector('svg[data-scope-scale]');
+        var grid=graph?.querySelector('[data-scope-grid]');
+        var duration=Number(graph?.dataset.windowSeconds), peak=Number(graph?.dataset.scopeScale);
+        var traces=Array.from(graph?.querySelectorAll('path[data-scope-channel]') || []);
+        var consistent=grid && !scope.issue && duration>0 && peak>0 && graph.dataset.scopeUnit==='V' &&
+          (scope.seconds===undefined || Math.abs(scope.seconds-duration)<=1e-9*duration) && traces.length===scope.signals.length;
+        if(consistent){
+          var rect=grid.getBBox(), mid=rect.y+rect.height/2, scale=rect.height*.44/peak;
+          consistent=scope.signals.every(function(ch){
+            var trace=traces.find(t=>t.dataset.scopeChannel===ch.name);
+            if(!trace || !host.textContent.includes(ch.name))return false;
+            var coords=(trace.getAttribute('d').match(/-?[0-9.]+/g)||[]).map(Number);
+            if(coords.length<4)return false;
+            var phase=ch.degrees*Math.PI/180, cycles=ch.hz*duration;
+            function correct(u){
+              var x=u*cycles+phase/(2*Math.PI),a=x*2*Math.PI;
+              return ch.offset+ch.amplitude*(ch.shape==='sin'?Math.sin(a):ch.shape==='cos'?Math.cos(a):(x-Math.floor(x)<ch.duty/100?1:0));
+            }
+            var prevU=-1, prevV=0, last=0;
+            for(var k=0;k<coords.length;k+=2){
+              var u=(coords[k]-rect.x)/rect.width,v=(mid-coords[k+1])/scale;
+              if(u<prevU-1e-6 || !Number.isFinite(v))return false;
+              if(prevU>=0 && u>prevU){
+                var t=(prevU+u)/2;
+                var absTol=.003/scale+Math.abs(ch.amplitude)*.006;
+                if(Math.abs((prevV+v)/2-correct(t))>absTol)return false;
+                if(ch.shape==='pwm' && cycles>0 && u-prevU>0 && ch.duty>0 && ch.duty<100){
+                  // A constant segment must end at the next transition, even for a narrow pulse.
+                  var phaseCycles=phase/(2*Math.PI), pos=prevU*cycles+phaseCycles;
+                  var err=cycles*.0015/rect.width;
+                  var nextHigh=(Math.floor(pos+err)+1-phaseCycles)/cycles;
+                  var nextLow=(Math.floor(pos-ch.duty/100+err)+1+ch.duty/100-phaseCycles)/cycles;
+                  if(Math.min(nextHigh,nextLow)<u-.0015/rect.width)return false;
+                }
+              }
+              prevU=u;prevV=v;last=u;
+            }
+            return Math.abs((coords[0]-rect.x)/rect.width)<.00001 && Math.abs(1-last)<.00001;
+          });
+        }
+        if(result && typeof result.setProgress==='function')result.setProgress(.85);
+        if(!consistent)(window.__H5_CONTRACT_ERRORS__ || (window.__H5_CONTRACT_ERRORS__=[])).push(scope.issue || 'Dạng sóng, đơn vị hoặc giá trị đường vẽ không khớp bảng tín hiệu nguồn.');
+      }
+      var cpm = ${JSON.stringify(expectedCpm ?? null)};
+      if (cpm && tracked && g === 'ProjectViz' && m === 'cpmGantt') {
+        var plot = host.querySelector('svg[data-cpm-duration]');
+        var rows = plot ? Array.from(plot.querySelectorAll('[data-cpm-task]')) : [];
+        var close = (a,b) => Math.abs(a-b)<=Number.EPSILON*cpm.totalDuration*8;
+        var matches = !cpm.issue && plot && (!cpm.unit || plot.dataset.cpmUnit===cpm.unit) &&
+          close(Number(plot.dataset.cpmDuration),cpm.totalDuration) && rows.length===cpm.tasks.length &&
+          cpm.tasks.every(function(task){
+            var row=rows.find(el=>el.dataset.cpmTask===task.id);
+            return row && (!task.name || task.name===task.id || row.dataset.cpmName===task.name) &&
+              Number(row.dataset.cpmDur)===task.dur && close(Number(row.dataset.cpmEs),task.es) &&
+              close(Number(row.dataset.cpmFloat),task.float) &&
+              JSON.stringify(JSON.parse(row.dataset.cpmDeps).sort())===JSON.stringify(task.deps.slice().sort());
+          });
+        if (!matches) (window.__H5_CONTRACT_ERRORS__ || (window.__H5_CONTRACT_ERRORS__ = [])).push(cpm.issue || 'Công việc, tiền nhiệm, mốc hoặc thời lượng Gantt không khớp bảng CPM trong nguồn.');
+      }
+      var evm = ${JSON.stringify(expectedEvm ?? null)};
+      if (evm && tracked && g === 'ProjectViz' && m === 'evmCurve') {
+        var plot = host.querySelector('svg[data-evm-periods]');
+        var periods = plot && JSON.parse(plot.dataset.evmPeriods);
+        var matches = plot && JSON.stringify(periods) === JSON.stringify(evm.periods) &&
+          (!evm.unit || plot.dataset.evmUnit === evm.unit);
+        ['pv','ac','ev'].forEach(function(key) {
+          var expectedPoints = evm[key].flatMap(function(value,i){return value===null ? [] : [[evm.periods[i],value]];});
+          var points = plot && Array.from(plot.querySelectorAll('circle[data-evm-series="'+key+'"]'),
+            el => [el.dataset.evmPeriod, Number(el.dataset.evmValue)]);
+          if (JSON.stringify(points) !== JSON.stringify(expectedPoints)) matches=false;
+        });
+        if (!matches) (window.__H5_CONTRACT_ERRORS__ || (window.__H5_CONTRACT_ERRORS__ = [])).push('Kỳ, số liệu PV/AC/EV hoặc đơn vị của đồ thị EVM không khớp bảng nguồn.');
+      }
+      var referenceFlows = ${JSON.stringify(expectedFlows ?? null)};
+      if (referenceFlows && tracked && g === 'FinanceViz' && m === 'sankey') {
+        var svg = host.querySelector('svg[data-sankey-unit]');
+        var label = s => String(s).normalize('NFC').trim().replace(/\\s+/g,' ').toLowerCase();
+        var key = r => JSON.stringify([label(r.from),label(r.to),r.value]);
+        var keys = svg && Array.from(svg.querySelectorAll('[data-flow-value]'), el => key({
+          from:el.dataset.flowFrom,to:el.dataset.flowTo,value:Number(el.dataset.flowValue)
+        })).sort();
+        if (!svg || JSON.stringify(keys) !== JSON.stringify(referenceFlows.map(key).sort()) ||
+            referenceFlows.some(r => r.unit && r.unit !== svg.getAttribute('data-sankey-unit'))) {
+          (window.__H5_CONTRACT_ERRORS__ || (window.__H5_CONTRACT_ERRORS__ = [])).push('Luồng Sankey, giá trị hoặc đơn vị trên hình không khớp bảng nguồn.');
+        }
+      }
+      var candleRows = ${JSON.stringify(expectedCandles?.rows ?? null)};
+      if (candleRows && tracked && g === 'FinanceViz' && m === 'candlestick') {
+        var observed = Array.from(host.querySelectorAll('svg g[data-ohlc-session]'), el => ({
+          session:el.getAttribute('data-ohlc-session').trim().toLowerCase().replace(/^(?:phiên|session)\\s+/,'').trim(),
+          prices:JSON.parse(el.getAttribute('data-ohlc-prices'))
+        }));
+        if (JSON.stringify(observed) !== JSON.stringify(candleRows)) {
+          (window.__H5_CONTRACT_ERRORS__ || (window.__H5_CONTRACT_ERRORS__ = [])).push('Các phiên OHLC hoặc giá mở, cao, thấp, đóng trên hình không khớp thứ tự và số liệu của nguồn.');
+        }
+      }
+      var maPeriod = ${JSON.stringify(expectedCandles?.maPeriod ?? null)};
+      if (maPeriod && tracked && g === 'FinanceViz' && m === 'candlestick' &&
+          host.querySelector('svg')?.getAttribute('data-ma-period') !== String(maPeriod)) {
+        (window.__H5_CONTRACT_ERRORS__ || (window.__H5_CONTRACT_ERRORS__ = [])).push('Biểu đồ nến cần trung bình động ' + maPeriod + ' phiên theo nguồn.');
+      }
+      var sourceArray = ${JSON.stringify(expectedSort?.input ?? null)};
+      if (sourceArray && tracked && g === 'AlgoViz' && m === 'arraySort') {
+        var shown = host.querySelector('svg[data-sort-algorithm]');
+        var renderedValues = shown && Array.from(shown.querySelectorAll('rect[data-value]'), el => Number(el.getAttribute('data-value')));
+        if (!shown || JSON.stringify(sourceArray) !== JSON.stringify(renderedValues)) {
+          (window.__H5_CONTRACT_ERRORS__ || (window.__H5_CONTRACT_ERRORS__ = [])).push('Mảng ban đầu của mô phỏng không khớp dữ liệu nguồn.');
+        }
+      }
+      var order = ${JSON.stringify(expectedSort?.order ?? null)};
+      if (order && tracked && g === 'AlgoViz' && m === 'arraySort') {
+        var bars = () => Array.from(host.querySelectorAll('svg[data-sort-algorithm] rect[data-value]'), el => Number(el.getAttribute('data-value')));
+        var sorted = bars().sort((a,b) => order === 'desc' ? b-a : a-b);
+        result.setProgress(1);
+        if (JSON.stringify(sorted) !== JSON.stringify(bars())) {
+          (window.__H5_CONTRACT_ERRORS__ || (window.__H5_CONTRACT_ERRORS__ = [])).push('Kết quả sắp xếp sai thứ tự hoặc số phần tử so với học liệu.');
+        }
+        result.setProgress(0);
+      }
+      if (tracked && calls.length < 32) calls.push({host:host,before:before,text:text});
+      return result;
+    };
+    window.__lectureVendorMounted = function() {
+      function visible(el) {
+        var r = el.getBoundingClientRect(), opacity = 1;
+        for (var p = el; p; p = p.parentElement) {
+          var c = getComputedStyle(p);
+          if (c.display === 'none' || c.visibility === 'hidden') return false;
+          opacity *= Number(c.opacity);
+        }
+        return opacity >= .4 && r.width >= 4 && r.height >= 4 && r.right > 0 && r.bottom > 0 && r.left < innerWidth && r.top < innerHeight;
+      }
+      return calls.some(function(call) {
+        var h = call.host;
+        if (!h.isConnected || !visible(h)) return false;
+        return h.matches('canvas') || Array.from(h.querySelectorAll(visualTags)).some(function(child) {
+          return !call.before.has(child) && visible(child);
+        }) || Boolean(h.textContent.trim() && h.textContent.trim() !== call.text);
+      });
+    };
+  })(${JSON.stringify(globalName)}, ${JSON.stringify(method)});`;
+}
 
 function findLocalChromiumExecutable(): string | undefined {
   const home = os.homedir();
@@ -124,6 +682,7 @@ interface VerifierPoolState {
   idleTimer: ReturnType<typeof setTimeout> | null;
   activeChecks: number;
   completedChecks: number;
+  leases?: VerifierBrowserLeases;
 }
 
 const MAX_CHECKS_BEFORE_RECYCLE = 80;
@@ -168,12 +727,12 @@ async function getWarmBrowser(): Promise<Browser | null> {
   if (!executablePath) return null;
   const pool = getPool();
   if (pool.browserPromise) {
+    const pending = pool.browserPromise;
     try {
-      const existing = await pool.browserPromise;
-      if (existing.isConnected()) return existing;
-    } catch {
-      // relaunch below
-    }
+      const existing = await pending;
+      if (existing.isConnected() && pool.browserPromise === pending) return existing;
+    } catch { /* Retry a disconnected launch. */ }
+    if (pool.browserPromise !== pending) return getWarmBrowser();
     pool.browserPromise = null;
   }
   pool.browserPromise = chromium.launch({
@@ -188,10 +747,11 @@ async function getWarmBrowser(): Promise<Browser | null> {
       '--ignore-gpu-blocklist',
     ],
   });
+  const launched = pool.browserPromise;
   try {
-    return await pool.browserPromise;
+    return await launched;
   } catch {
-    pool.browserPromise = null;
+    if (pool.browserPromise === launched) pool.browserPromise = null;
     return null;
   }
 }
@@ -219,19 +779,24 @@ async function inspectPageGeometryAtProgress(
   viewportLabel: '16:9' | '9:16',
   progress: number,
   checkCompletion: boolean,
+  requireInteractiveControls = false,
 ): Promise<BrowserH5Issue[]> {
-  await page.evaluate((p) => {
-    if (typeof (window as unknown as { __seek?: (v: number) => void }).__seek === 'function') {
-      (window as unknown as { __seek: (v: number) => void }).__seek(p);
-    } else {
-      window.postMessage({ type: 'seek', progress: p }, '*');
+  const seekError = await page.evaluate((p) => {
+    try {
+      const w = window as unknown as { __seek?: (v: number) => void };
+      if (w.__seek) w.__seek(p);
+      else window.postMessage({ type: 'seek', progress: p }, '*');
+      return '';
+    } catch (err) {
+      return String(err);
     }
   }, progress);
+  if (seekError) return [{code:'JS_RUNTIME_ERROR',viewport:viewportLabel,progress,messageVi:`[${viewportLabel}] Lỗi JavaScript khi tua cảnh: ${seekError.slice(0, 140)}`}];
   // Allow 1 animation frame for GSAP + runtime shims to flush styles
   await page.waitForTimeout(45);
 
   const rawIssues = await page.evaluate(
-    ({ vp, prog, checkComplete }) => {
+    ({ vp, prog, checkComplete, requireInteractiveControls }) => {
       const out: Array<{ code: string; messageVi: string }> = [];
 
       const getEffOpacity = (el: Element): number => {
@@ -263,9 +828,63 @@ async function inspectPageGeometryAtProgress(
 
       const stage = document.querySelector('.h5-stage') || document.body;
       const stageRect = stage.getBoundingClientRect();
+      const katex = (window as unknown as { katex?: { render: (latex: string, container: HTMLElement, options: { throwOnError: boolean; displayMode: boolean }) => void } }).katex;
+      const brokenMath = [...stage.querySelectorAll('.katex-error, [data-alv-latex]')].find(el => {
+        if (getEffOpacity(el) < 0.4) return false;
+        if (el.classList.contains('katex-error') || !el.querySelector('.katex') || !katex) return true;
+        try {
+          const declared = el.getAttribute('data-alv-latex') ?? '';
+          const reference = document.createElement('span');
+          // Use the same DOM path: KaTeX serializes some math spacing as extra mtext nodes.
+          katex.render(declared, reference, {throwOnError:true, displayMode:!!el.querySelector('.katex-display')});
+          // Catch post-render changes to operands, fractions and what the student actually sees.
+          const annotation = el.querySelector('annotation[encoding="application/x-tex"]');
+          if (annotation && annotation.textContent !== declared) return true;
+          const actualTree = el.querySelector('math semantics > :first-child');
+          const expectedTree = reference.querySelector('math semantics > :first-child');
+          if (actualTree && expectedTree && !actualTree.isEqualNode(expectedTree)) return true;
+          const visible = el.querySelector('.katex-html');
+          return !!visible && visible.textContent !== reference.querySelector('.katex-html')?.textContent;
+        } catch { return true; }
+      });
+      if (brokenMath) {
+        const formula = brokenMath.getAttribute('data-alv-latex') ?? brokenMath.textContent ?? '';
+        out.push({code:'MATH_RENDER_ERROR',messageVi:`[${vp}] Không dựng được công thức: ${formula.trim().slice(0, 100)}`});
+      }
 
       // 1. Stuck invisible stage / cards / SVG nodes + VendorContract violations at end of scene (progress >= 0.75)
       if (checkComplete) {
+        if (stage.querySelector('[data-three-model-status]:not([data-three-model-status="ready"])')) {
+          out.push({code:'MODEL_3D_RENDER_ERROR',messageVi:`[${vp}] Khung 3D chưa nạp được hình học của mô hình.`});
+        }
+        if (requireInteractiveControls) {
+          const visible = (el: Element) => { const r=el.getBoundingClientRect(); return r.width>0 && r.height>0 && getEffOpacity(el)>=0.4; };
+          const slider = Array.from(document.querySelectorAll('input[type="range"]')).some(visible);
+          const reset = Array.from(document.querySelectorAll('button,input[type="button"],[role="button"]')).some(el => visible(el) && /đặt lại|reset/i.test(el.textContent || (el as HTMLInputElement).value || el.getAttribute('aria-label') || ''));
+          if (!slider || !reset) out.push({code:'INTERACTION_MISSING',messageVi:`[${vp}] Cảnh được yêu cầu có thanh trượt và nút Đặt lại nhưng thiếu điều khiển hiển thị; hoạt hình dự phòng không thay thế thí nghiệm tương tác.`});
+        }
+        // For a slot named after an exact catalog entry, compare the glyph actually mounted.
+        const packs = window as unknown as {DomainIcons?: {keys: string[]}; TechIcons?: {keys: string[]}};
+        const keys = new Set([...(packs.DomainIcons?.keys ?? []), ...(packs.TechIcons?.keys ?? [])]);
+        for (const icon of stage.querySelectorAll('svg[data-icon-key]')) {
+          const slot = icon.parentElement;
+          const expected = slot?.getAttribute('data-expected-icon') || slot?.id.match(/^icon-(.+)$/)?.[1];
+          if (!expected || !keys.has(expected) || getEffOpacity(icon) < 0.4) continue;
+          const actual = icon.getAttribute('data-icon-key');
+          if (actual !== expected) {
+            out.push({code:'VENDOR_CONTRACT_ERROR',messageVi:`[${vp}] Vị trí biểu tượng "${expected}" đang vẽ "${actual || 'trống'}". Dùng khóa "${expected}" khi gọi thư viện.`});
+          }
+        }
+        const brokenVendor = Array.from(document.querySelectorAll('[data-vendor-viz]')).find(el =>
+          (el as HTMLElement).innerText?.includes('[object Object]') && getEffOpacity(el) >= 0.4);
+        if (brokenVendor) out.push({code:'VENDOR_CONTRACT_ERROR',messageVi:`[${vp}] Thư viện hiển thị [object Object] thay cho nội dung; hãy giữ đủ nhãn và chi tiết khi chuyển cấu trúc dữ liệu.`});
+        const fallbackDemoVendor = document.querySelector('[data-vendor-fallback-demo="1"]');
+        if (fallbackDemoVendor) {
+          out.push({
+            code: 'VENDOR_CONTRACT_ERROR',
+            messageVi: `[${vp}] Widget LangViz nhận sai tên khóa dữ liệu nên bị rơi về câu ví dụ mẫu mặc định — hãy truyền đúng trường dữ liệu (rows/groups/items/segments/blocks/turns/tenses) chứa nội dung thật của cảnh này!`,
+          });
+        }
         const contractErrs = (window as unknown as { __H5_CONTRACT_ERRORS__?: unknown }).__H5_CONTRACT_ERRORS__;
         if (Array.isArray(contractErrs) && contractErrs.length > 0) {
           for (const rawMsg of contractErrs.slice(0, 2)) {
@@ -285,7 +904,8 @@ async function inspectPageGeometryAtProgress(
           isDisplayedInFlow,
         );
         if (cards.length >= 2) {
-          const invisibleCards = cards.filter((c) => getEffOpacity(c) < 0.25);
+          const seenStates=(window as unknown as {__h5ObservedLearningStates?:WeakSet<Element>}).__h5ObservedLearningStates;
+          const invisibleCards = cards.filter((c) => getEffOpacity(c) < 0.25 && !(c.closest('[data-learning-model]') && seenStates?.has(c)));
           if (invisibleCards.length > 0) {
             out.push({
               code: 'STUCK_INVISIBLE',
@@ -296,14 +916,26 @@ async function inspectPageGeometryAtProgress(
         // Also detect SVG flowchart/diagram node groups (<g> containing both box shape and text) stuck invisible at 75%+
         // (Ignore @media display:none alternate-aspect-ratio SVGs like .elk-svg-portrait / .dsl-track-portrait!)
         const svgNodeGroups = Array.from(document.querySelectorAll('svg g')).filter((g) => {
-          if (g.closest('defs, marker')) return false;
+          if (g.closest('defs, marker, svg.ec-svg, [data-tactileviz-el]')) return false;
           if (!isDisplayedInFlow(g)) return false;
           const hasShape = Boolean(g.querySelector(':scope > rect, :scope > polygon, :scope > circle'));
           const hasLabel = Boolean(g.querySelector(':scope > text'));
           return hasShape && hasLabel;
         });
+        // Engine C (TactileViz) uses intentional Dim & Illuminate on focus[]; only flag if the ENTIRE instrument is invisible!
+        const tactileSvg = document.querySelector('svg.ec-svg');
+        if (tactileSvg && isDisplayedInFlow(tactileSvg)) {
+          const ecItems = Array.from(tactileSvg.querySelectorAll('g.ec-strip, g.ec-track, g.ec-stage-node')).filter(isDisplayedInFlow);
+          if (ecItems.length > 0 && ecItems.every((g) => getEffOpacity(g) < 0.35)) {
+            out.push({
+              code: 'STUCK_INVISIBLE',
+              messageVi: `[${vp}] Toàn bộ bảng nhạc cụ TactileViz bị ẩn ở mốc ${Math.round(prog * 100)}% — kiểm tra reveal/focus trong TactileViz.assemble!`,
+            });
+          }
+        }
         if (svgNodeGroups.length >= 2) {
-          const hiddenNodes = svgNodeGroups.filter((g) => getEffOpacity(g) < 0.35);
+          const seenStates=(window as unknown as {__h5ObservedLearningStates?:WeakSet<Element>}).__h5ObservedLearningStates;
+          const hiddenNodes = svgNodeGroups.filter((g) => getEffOpacity(g) < 0.35 && !(g.closest('[data-learning-model]') && seenStates?.has(g)));
           if (hiddenNodes.length > 0) {
             out.push({
               code: 'STUCK_INVISIBLE',
@@ -386,11 +1018,24 @@ async function inspectPageGeometryAtProgress(
             }
           }
 
-          // 2b. Sibling <circle> crashing into <rect> edge (not cleanly nested inside rect!)
+          // 2b. Sibling <circle> crashing into text-bearing <rect> card edge (not cleanly nested inside rect,
+          // and exempt anatomical/illustrated figures such as a human head <circle> attached to a torso <rect>!)
           if (directRects.length >= 1 && directCircles.length >= 1 && shapeCollisionCount < 2) {
+            const visibleDirectTexts = directTexts.filter(
+              (c) => (c.textContent || '').trim().length >= 2 && getEffOpacity(c) >= 0.35,
+            );
             for (const rEl of directRects) {
               const rb = rEl.getBoundingClientRect();
               if (rb.width < 45 || rb.width > 340 || rb.height < 22 || rb.height > 150) continue;
+              // Only enforce box-vs-circle spacing when the <rect> actually encloses visible <text> (a diagram card/box),
+              // NOT an unlabelled silhouette/torso/mechanical bar inside an illustration!
+              const rectHasTextInside = visibleDirectTexts.some((tEl) => {
+                const tb = tEl.getBoundingClientRect();
+                const tcx = (tb.left + tb.right) * 0.5;
+                const tcy = (tb.top + tb.bottom) * 0.5;
+                return tcx >= rb.left - 2 && tcx <= rb.right + 2 && tcy >= rb.top - 2 && tcy <= rb.bottom + 2;
+              });
+              if (!rectHasTextInside) continue;
               for (const cEl of directCircles) {
                 if (getEffOpacity(cEl) < 0.35) continue;
                 const cb = cEl.getBoundingClientRect();
@@ -505,6 +1150,66 @@ async function inspectPageGeometryAtProgress(
             }
           }
 
+          // 2c-callout-dim. Detect opaque rounded measurement pill sitting squarely on top of a dashed dimension line!
+          if (prog >= 0.7 && !svg.classList.contains('ec-svg')) {
+            const dashedDims = Array.from(svg.querySelectorAll('line')).filter((ln) => {
+              if (ln.closest('defs, marker') || getEffOpacity(ln) < 0.4) return false;
+              const da = (ln.getAttribute('stroke-dasharray') || window.getComputedStyle(ln).strokeDasharray || '').trim();
+              if (!da || da === 'none') return false;
+              const daParts = da.split(/[\s,]+/).map(Number).filter((n) => Number.isFinite(n) && n > 0);
+              // Ignore single-length drawStroke reveal dasharrays (e.g. "142.0") — only inspect true repeating dash patterns!
+              if (daParts.length < 2 || daParts[0] > 16) return false;
+              const lr = ln.getBoundingClientRect();
+              return Math.hypot(lr.width, lr.height) >= 26;
+            });
+            if (dashedDims.length > 0) {
+              const pillRects = Array.from(svg.querySelectorAll('rect')).filter((r) => {
+                if (r.closest('defs, marker') || getEffOpacity(r) < 0.45) return false;
+                const rxAttr = Number(r.getAttribute('rx') || 0);
+                if (rxAttr < 5) return false;
+                const cs = window.getComputedStyle(r);
+                if (!cs.fill || cs.fill === 'none' || cs.fill === 'rgba(0, 0, 0, 0)') return false;
+                const rr = r.getBoundingClientRect();
+                return rr.width >= 38 && rr.width <= 260 && rr.height >= 12 && rr.height <= 30;
+              });
+              let dimOccludeCount = 0;
+              for (const pr of pillRects) {
+                if (dimOccludeCount >= 1) break;
+                const pb = pr.getBoundingClientRect();
+                const insideText = visTexts.find(
+                  (vt) =>
+                    vt.rect.left >= pb.left - 3 &&
+                    vt.rect.right <= pb.right + 3 &&
+                    vt.rect.top >= pb.top - 3 &&
+                    vt.rect.bottom <= pb.bottom + 3 &&
+                    /\d\s*(?:mm|cm|m\b|°|%|kpa|bar|hz|ms|km\/h|m\/s|\bv\b|\ba\b)/i.test(vt.txt),
+                );
+                if (!insideText) continue;
+                for (const ln of dashedDims) {
+                  const lb = ln.getBoundingClientRect();
+                  const isHorizLine = lb.width >= lb.height * 2.5;
+                  const isVertLine = lb.height >= lb.width * 2.5;
+                  if (!isHorizLine && !isVertLine) continue;
+                  const lmx = lb.left + lb.width / 2;
+                  const lmy = lb.top + lb.height / 2;
+                  // Midpoint lies strictly inside the pill while BOTH endpoints lie outside (true dimension occlusion, never a leader line!)
+                  const midInside = lmx > pb.left + 3 && lmx < pb.right - 3 && lmy > pb.top + 2 && lmy < pb.bottom - 2;
+                  const spansAcross = isVertLine
+                    ? lb.top < pb.top - 2 && lb.bottom > pb.bottom + 2
+                    : lb.left < pb.left - 2 && lb.right > pb.right + 2;
+                  if (midInside && spansAcross) {
+                    dimOccludeCount += 1;
+                    out.push({
+                      code: 'CALLOUT_OCCLUDES_DIM_LINE',
+                      messageVi: `[${vp}] Nhãn đo "${insideText.txt.slice(0, 28)}" đang đè trực tiếp lên giữa đường đo kích thước — hãy tách nhãn ra khoảng trống và nối bằng đường gióng trỏ vào tâm đoạn đo (hoặc dùng SimMotion.drawExactDim / SimMotion.drawCalloutLeader)!`,
+                    });
+                    break;
+                  }
+                }
+              }
+            }
+          }
+
           // 2c-shape-clip. Detect foreground SVG <rect> boxes/bars pushed off the left/right edge of viewBox (e.g. additive GSAP x + SVG translate!)
           if (svg.hasAttribute('viewBox') && shapeCollisionCount < 2) {
             const fgRects = Array.from(svg.querySelectorAll('rect')).filter((r) => {
@@ -559,6 +1264,21 @@ async function inspectPageGeometryAtProgress(
                   ra.el.parentElement === rb.el.parentElement &&
                   ra.el.parentElement.tagName.toLowerCase() === 'g' &&
                   ra.el.parentElement.querySelectorAll(':scope > rect').length <= 4
+                ) {
+                  continue;
+                }
+                // Engine C (TactileViz): ceramic keycap (`ec-strip-cap > rect`) intentionally sits in its milled cavity (`ec-strip-key > rect`),
+                // and a rail tile (`ec-track-tile > rect`) intentionally sits inside its recessed slot (`ec-track-slot > rect`) in the same track.
+                const ecStripKeyA = ra.el.closest('g.ec-strip-key');
+                const ecStripKeyB = rb.el.closest('g.ec-strip-key');
+                if (ecStripKeyA && ecStripKeyA === ecStripKeyB) continue;
+                const ecTrackA = ra.el.closest('g.ec-track');
+                const ecTrackB = rb.el.closest('g.ec-track');
+                if (
+                  ecTrackA &&
+                  ecTrackA === ecTrackB &&
+                  ((ra.el.closest('g.ec-track-slot') && rb.el.closest('g.ec-track-tile')) ||
+                    (rb.el.closest('g.ec-track-slot') && ra.el.closest('g.ec-track-tile')))
                 ) {
                   continue;
                 }
@@ -1004,10 +1724,24 @@ async function inspectPageGeometryAtProgress(
               const ux = tdx / tlen;
               const uy = tdy / tlen;
 
-              // Exempt coordinate axes (Ox ->, Oy ^, timeline axes) & math/physics vector arrows:
-              // 1) Ancestor/self marked as axis/vector, OR strictly orthogonal straight line spanning >= 42% of the SVG canvas
+              // Exempt coordinate axes (Ox ->, Oy ^, timeline axes), angle/posture arcs (15°/30°/45°), intonation curves & math/physics vector arrows:
+              // 1) Ancestor/self marked as axis/vector/angle/arc/intonation, OR strictly orthogonal straight line spanning >= 42% of the SVG canvas
               const arrClassId = `${arr.getAttribute('class') || ''} ${arr.getAttribute('id') || ''} ${arr.parentElement?.getAttribute('class') || ''} ${arr.parentElement?.getAttribute('id') || ''}`;
-              if (/\b(?:axis|axes|vector|coord|number-line|ox|oy|oz)\b/i.test(arrClassId)) continue;
+              if (/\b(?:axis|axes|vector|coord|number-line|ox|oy|oz|arc|angle|bow|ojigi|pitch|intonation|sweep|rotation)\b/i.test(arrClassId)) continue;
+              const rawPathD = tag === 'path' ? (arr.getAttribute('d') || '') : '';
+              // Curved arc/angle arrows near a degree label (15°, 30°, 45°, 90°, θ, α) indicate angular sweep rather than box-to-box flowcharts
+              if (tag === 'path' && /[aAqQcC]/.test(rawPathD)) {
+                const hasNearbyAngleOrMotionLabel = visTexts.some((vt) => {
+                  const label = vt.txt.trim();
+                  if (!label || !/(?:°|\bđộ\b|rad|[θαβγφ]|lên giọng|hạ giọng|cúi)/i.test(label)) return false;
+                  const cx = (vt.rect.left + vt.rect.right) * 0.5;
+                  const cy = (vt.rect.top + vt.rect.bottom) * 0.5;
+                  const midX = (sx + ex) * 0.5;
+                  const midY = (sy + ey) * 0.5;
+                  return Math.hypot(cx - ex, cy - ey) <= 72 || Math.hypot(cx - midX, cy - midY) <= 72;
+                });
+                if (hasNearbyAngleOrMotionLabel) continue;
+              }
               const totalSpanX = Math.abs(ex - sx);
               const totalSpanY = Math.abs(ey - sy);
               const isStraightLine =
@@ -1299,7 +2033,7 @@ async function inspectPageGeometryAtProgress(
 
         // 2c-clip. Detect <canvas> or <svg data-vendor-viz> clipped by an overflow:hidden parent card (e.g. fixed height: 275px chopping X-axis labels!)
         const visualTargets = Array.from(
-          document.querySelectorAll<Element>('canvas:not([data-threeviz-overlay]), svg[data-vendor-viz]'),
+          document.querySelectorAll<Element>('canvas:not([data-threeviz-overlay]), svg[data-vendor-viz], svg.ec-svg'),
         );
         for (const vtEl of visualTargets) {
           if (getEffOpacity(vtEl) < 0.35) continue;
@@ -1341,6 +2075,149 @@ async function inspectPageGeometryAtProgress(
               messageVi: `[${vp}] Khung biểu đồ/mô phỏng đang bị thẻ cha (overflow:hidden) cắt khuất mất ~${clippedPx}px (dễ mất trục hoặc nhãn đáy) — hãy bỏ height cố định chèn ép thẻ chứa biểu đồ!`,
             });
             break;
+          }
+        }
+
+        // 2c-stroke-ctm (ported from DeepTutor layout_check.py L174-223):
+        // Sample visible SVG strokes with stroke-dashoffset awareness & strokeWidth/2 * CTM radius
+        // to catch: (a) active strokes entering the bottom subtitle/caption band, and
+        // (b) thick SVG strokes clipped outside overflow:hidden ancestors.
+        {
+          const parsePaintAlpha = (paint: string | null | undefined): number => {
+            const color = (paint || '').trim().toLowerCase();
+            if (!color || color === 'transparent' || color === 'none') return 0;
+            const slash = color.match(/\/\s*([\d.]+%?)\s*\)$/);
+            const rgba = color.match(/^rgba\([^,]+,[^,]+,[^,]+,\s*([\d.]+%?)\s*\)$/);
+            const alpha = slash?.[1] ?? rgba?.[1];
+            if (alpha !== undefined) {
+              const n = parseFloat(alpha) / (alpha.endsWith('%') ? 100 : 1);
+              return Number.isFinite(n) ? Math.max(0, Math.min(1, n)) : 1;
+            }
+            return 1;
+          };
+          const captionBandTopY = window.innerHeight * 0.915;
+          const strokeBandHits: Array<[number, number]> = [];
+          let strokeClipPoint: [number, number] | null = null;
+          const svgShapes = Array.from(
+            document.querySelectorAll<SVGGeometryElement>(
+              'svg path, svg line, svg polyline, svg polygon, svg circle, svg ellipse',
+            ),
+          );
+          let inspectedShapes = 0;
+          for (const g of svgShapes) {
+            if (inspectedShapes >= 180) break;
+            if (
+              g.closest(
+                'defs, marker, clipPath, mask, pattern, [data-motionkit-penmark], [data-bg-decor], [data-threeviz-el], [data-tactileviz-el], [aria-hidden="true"]',
+              )
+            ) {
+              continue;
+            }
+            if (typeof g.getTotalLength !== 'function') continue;
+            const op = getEffOpacity(g);
+            if (op < 0.2) continue;
+            const cs = window.getComputedStyle(g);
+            const sw = parseFloat(cs.strokeWidth || '0');
+            const hasStroke =
+              cs.stroke !== 'none' &&
+              sw > 0 &&
+              op * (parseFloat(cs.strokeOpacity || '1') || 1) * parsePaintAlpha(cs.stroke) >= 0.2;
+            if (!hasStroke) continue;
+            const svg = g.ownerSVGElement;
+            if (!svg) continue;
+            const svgRect = svg.getBoundingClientRect();
+            if (svgRect.width < 60 || svgRect.height < 40) continue;
+            // Skip tiny decorative icons (<= 48px)
+            if (svgRect.width <= 48 && svgRect.height <= 48) continue;
+            let L = 0;
+            try {
+              L = g.getTotalLength();
+            } catch {
+              continue;
+            }
+            if (!Number.isFinite(L) || L < 10) continue;
+            let visibleLen = L;
+            const dash = (cs.strokeDasharray || 'none')
+              .split(/[ ,]+/)
+              .map(parseFloat)
+              .filter((v) => Number.isFinite(v));
+            if (dash.length && dash[0] >= L * 0.95) {
+              visibleLen = Math.max(0, L - Math.abs(parseFloat(cs.strokeDashoffset || '0') || 0));
+            }
+            if (visibleLen < 6) continue;
+            const ctm = g.getScreenCTM();
+            if (!ctm) continue;
+            inspectedShapes += 1;
+
+            const halfStroke = sw / 2;
+            const nonScaling = cs.vectorEffect === 'non-scaling-stroke';
+            const strokeX = halfStroke * (nonScaling ? 1 : Math.hypot(ctm.a, ctm.c));
+            const strokeY = halfStroke * (nonScaling ? 1 : Math.hypot(ctm.b, ctm.d));
+
+            // Collect clipping ancestors of this SVG (skip svg itself if it doesn't clip externally, skip body/html)
+            const clips: Array<{ rect: DOMRect; clipX: boolean; clipY: boolean }> = [];
+            const hasSvgClipPath = Boolean(g.closest('[clip-path]'));
+            if (!hasSvgClipPath) {
+              for (let p = svg.parentElement; p && p !== document.body && p !== document.documentElement; p = p.parentElement) {
+                const ps = window.getComputedStyle(p);
+                const clipX = ps.overflowX === 'hidden' || ps.overflowX === 'clip';
+                const clipY = ps.overflowY === 'hidden' || ps.overflowY === 'clip';
+                if (clipX || clipY) {
+                  const pr = p.getBoundingClientRect();
+                  if (pr.width >= 90 && pr.height >= 60) clips.push({ rect: pr, clipX, clipY });
+                }
+              }
+            }
+
+            const steps = Math.min(48, Math.max(8, Math.ceil(visibleLen / 18)));
+            let hitBandForShape: [number, number] | null = null;
+            for (let si = 0; si <= steps; si += 1) {
+              let pt: DOMPoint;
+              try {
+                const rawPt = g.getPointAtLength((visibleLen * si) / steps);
+                const sp = svg.createSVGPoint();
+                sp.x = rawPt.x;
+                sp.y = rawPt.y;
+                pt = sp.matrixTransform(ctm);
+              } catch {
+                break;
+              }
+              if (
+                !strokeClipPoint &&
+                clips.some(
+                  ({ rect, clipX, clipY }) =>
+                    (clipX && (pt.x - strokeX < rect.left - 6 || pt.x + strokeX > rect.right + 6)) ||
+                    (clipY && (pt.y - strokeY < rect.top - 6 || pt.y + strokeY > rect.bottom + 6)),
+                )
+              ) {
+                strokeClipPoint = [Math.round(pt.x), Math.round(pt.y)];
+              }
+              if (
+                !hitBandForShape &&
+                pt.y + strokeY > captionBandTopY &&
+                pt.y < window.innerHeight + 2 &&
+                pt.x > 0 &&
+                pt.x < window.innerWidth
+              ) {
+                hitBandForShape = [Math.round(pt.x), Math.round(pt.y + strokeY)];
+              }
+            }
+            if (hitBandForShape) strokeBandHits.push(hitBandForShape);
+          }
+          if (strokeBandHits.length > 0) {
+            const maxY = Math.max(...strokeBandHits.map((p) => p[1]));
+            const minX = Math.min(...strokeBandHits.map((p) => p[0]));
+            const maxX = Math.max(...strokeBandHits.map((p) => p[0]));
+            out.push({
+              code: 'STROKE_IN_CAPTION_BAND',
+              messageVi: `[${vp}] ${strokeBandHits.length} nét vẽ SVG bị tràn xuống vùng phụ đề ở đáy màn hình (x=${minX}–${maxX}, chạm y=${maxY}px > giới hạn ${Math.round(captionBandTopY)}px) — hãy thu gọn chiều cao SVG hoặc gắn data-autofit="1" để chừa trống vùng phụ đề!`,
+            });
+          }
+          if (strokeClipPoint && !out.some((i) => i.code === 'STAGE_CLIP')) {
+            out.push({
+              code: 'STAGE_CLIP',
+              messageVi: `[${vp}] Nét vẽ SVG (tính cả độ dày viền strokeWidth/2) bị cắt xén ngoài khung cha gần tọa độ (${strokeClipPoint[0]}, ${strokeClipPoint[1]}) — hãy gắn data-autofit="1" hoặc thêm padding cho viewBox!`,
+            });
           }
         }
       }
@@ -1485,15 +2362,24 @@ async function inspectPageGeometryAtProgress(
           })
           .map((el) => {
             const cs = window.getComputedStyle(el);
+            const rect = el.getBoundingClientRect();
+            // Previously read rows of a scrolling transcript no longer paint above
+            // its scrollport. Keep checking the visible part and the leading edge.
+            let top = rect.top;
+            for (let ancestor = el.parentElement; ancestor && ancestor !== stage; ancestor = ancestor.parentElement) {
+              if (ancestor.scrollTop > 0 && /^(auto|scroll)$/.test(getComputedStyle(ancestor).overflowY)) {
+                top = Math.max(top, ancestor.getBoundingClientRect().top);
+              }
+            }
             return {
               el,
               effOp: getEffOpacity(el),
               fontSize: parseFloat(cs.fontSize) || 12,
               absRoot: findAbsOverlayAncestor(el),
               txt: (el.textContent || '').trim(),
-              rect: el.getBoundingClientRect(),
+              rect: new DOMRect(rect.left, top, rect.width, Math.max(0, rect.bottom-top)),
             };
-          });
+          }).filter(item=>item.rect.height > 0);
 
         let htmlAbsOverlapCount = 0;
         for (let i = 0; i < htmlTextEls.length && htmlAbsOverlapCount < 2; i += 1) {
@@ -1606,23 +2492,51 @@ async function inspectPageGeometryAtProgress(
           const r = item.rect;
           if (r.width < 18 || r.height < 10) continue;
 
+          // Skip text scrolled completely outside a scrollable viewport FIRST (e.g. long code inside
+          // AlgoViz.codeStepper [data-av-code], <pre>, <code>, or [data-python-lab]), BEFORE checking
+          // outer overflow:hidden wrappers so scrollable code lines never false-positive as clipped!
+          const isOutsideScrollViewport = (el: Element, rect: DOMRect): boolean => {
+            let cur = el.parentElement;
+            while (cur && cur !== stage && cur !== document.body) {
+              const ccs = window.getComputedStyle(cur);
+              const scY = ccs.overflowY === 'auto' || ccs.overflowY === 'scroll';
+              const scX = ccs.overflowX === 'auto' || ccs.overflowX === 'scroll';
+              if (scY || scX) {
+                const cr = cur.getBoundingClientRect();
+                if (scY && (rect.bottom <= cr.top + 3 || rect.top >= cr.bottom - 3)) return true;
+                if (scX && (rect.right <= cr.left + 3 || rect.left >= cr.right - 3)) return true;
+              }
+              cur = cur.parentElement;
+            }
+            return false;
+          };
+          if (isOutsideScrollViewport(item.el, r)) continue;
+
           // Check viewport edge clip or overflow:hidden ancestor clip (BOTH horizontal AND vertical!)
+          // Respect scrollable ancestors: once an element is inside an explicit overflow:auto/scroll container
+          // on an axis, outer overflow:hidden rounded cards along that axis are NOT clipping it unintentionally.
           let clippedByAnc = r.left < 1 || r.right > window.innerWidth - 1;
           if (!clippedByAnc) {
             let anc: Element | null = item.el.parentElement;
+            let scrollProtectedX = false;
+            let scrollProtectedY = false;
             while (anc && anc !== document.body) {
               const acs = window.getComputedStyle(anc);
               const ar = anc.getBoundingClientRect();
+              if (acs.overflowX === 'auto' || acs.overflowX === 'scroll') scrollProtectedX = true;
+              if (acs.overflowY === 'auto' || acs.overflowY === 'scroll') scrollProtectedY = true;
               const clipsX =
-                acs.overflowX === 'hidden' ||
-                acs.overflowX === 'clip' ||
-                acs.overflow === 'hidden' ||
-                acs.overflow === 'clip';
+                !scrollProtectedX &&
+                (acs.overflowX === 'hidden' ||
+                  acs.overflowX === 'clip' ||
+                  acs.overflow === 'hidden' ||
+                  acs.overflow === 'clip');
               const clipsY =
-                acs.overflowY === 'hidden' ||
-                acs.overflowY === 'clip' ||
-                acs.overflow === 'hidden' ||
-                acs.overflow === 'clip';
+                !scrollProtectedY &&
+                (acs.overflowY === 'hidden' ||
+                  acs.overflowY === 'clip' ||
+                  acs.overflow === 'hidden' ||
+                  acs.overflow === 'clip');
               if (clipsX && ar.width >= 60 && (r.right > ar.right + 5 || r.left < ar.left - 5)) {
                 clippedByAnc = true;
                 break;
@@ -1673,6 +2587,100 @@ async function inspectPageGeometryAtProgress(
               code: 'SVG_TEXT_COLLISION',
               messageVi: `[${vp}] Nhãn chữ "${item.txt.slice(0, 26)}" đang bị một khối đồ họa/cột biểu đồ khác che khuất mất chữ — cấm đặt nhãn position:absolute đè lên cột CSS, hãy dùng EChartsViz/ChartViz hoặc xếp tách rõ bằng Flex/Grid!`,
             });
+          }
+        }
+
+        // 2f. Opaque Box Covering External Text (ported from DeepTutor layout_check.py L135-152,
+        // enhanced with real Chromium elementsFromPoint() paint-order verification for zero false positives!)
+        {
+          const isOpaqueBg = (bg: string): boolean => {
+            const m = (bg || '').match(/rgba?\(([^)]+)\)/i);
+            if (!m) return false;
+            const parts = m[1]
+              .replace(/\//g, ',')
+              .split(/[,\s]+/)
+              .map((v) => parseFloat(v))
+              .filter((v) => Number.isFinite(v));
+            if (parts.length < 3) return false;
+            return parts.length < 4 || parts[3] > 0.65;
+          };
+          const stageArea = Math.max(1, stageRect.width * stageRect.height);
+          const textBoxes: Array<{ el: Element; txt: string; rect: DOMRect }> = [];
+          const tw = document.createTreeWalker(stage, NodeFilter.SHOW_TEXT);
+          for (let tn = tw.nextNode(); tn; tn = tw.nextNode()) {
+            const rawTxt = (tn.textContent || '').replace(/\s+/g, ' ').trim();
+            const pel = tn.parentElement;
+            if (!rawTxt || rawTxt.length < 2 || !pel) continue;
+            if (pel.closest('svg, script, style, .katex-mathml, [aria-hidden="true"], [data-threeviz-el], [data-tactileviz-el]')) continue;
+            if (getEffOpacity(pel) < 0.35) continue;
+            const range = document.createRange();
+            range.selectNodeContents(tn);
+            const rects = range.getClientRects();
+            for (let ri = 0; ri < rects.length; ri += 1) {
+              const r = rects[ri];
+              if (r.width >= 4 && r.height >= 4) {
+                let scrolledOut = false;
+                let cur = pel.parentElement;
+                while (cur && cur !== stage && cur !== document.body) {
+                  const ccs = window.getComputedStyle(cur);
+                  const scY = ccs.overflowY === 'auto' || ccs.overflowY === 'scroll';
+                  const scX = ccs.overflowX === 'auto' || ccs.overflowX === 'scroll';
+                  if (scY || scX) {
+                    const cr = cur.getBoundingClientRect();
+                    if (scY && (r.bottom <= cr.top + 3 || r.top >= cr.bottom - 3)) { scrolledOut = true; break; }
+                    if (scX && (r.right <= cr.left + 3 || r.left >= cr.right - 3)) { scrolledOut = true; break; }
+                  }
+                  cur = cur.parentElement;
+                }
+                if (!scrolledOut) {
+                  textBoxes.push({ el: pel, txt: rawTxt.slice(0, 36), rect: r });
+                }
+              }
+            }
+          }
+          let opaqueCoverCount = 0;
+          const candidateBoxes = Array.from(stage.querySelectorAll<HTMLElement>('div, section, aside'));
+          for (const box of candidateBoxes) {
+            if (opaqueCoverCount >= 2) break;
+            if (box === stage || box.closest('[data-threeviz-el], [data-tactileviz-el], [data-motionkit-penmark], [aria-hidden="true"]')) continue;
+            if (getEffOpacity(box) < 0.35) continue;
+            const bcs = window.getComputedStyle(box);
+            if (!isOpaqueBg(bcs.backgroundColor)) continue;
+            const br = box.getBoundingClientRect();
+            if (br.width < 40 || br.height < 20) continue;
+            if (br.width * br.height > stageArea * 0.85) continue;
+            const boxLabel = (box.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 28);
+            for (const tb of textBoxes) {
+              if (box.contains(tb.el) || tb.el.contains(box)) continue;
+              const ox0 = Math.max(br.left, tb.rect.left);
+              const oy0 = Math.max(br.top, tb.rect.top);
+              const ox1 = Math.min(br.right, tb.rect.right);
+              const oy1 = Math.min(br.bottom, tb.rect.bottom);
+              if (ox1 - ox0 <= 6 || oy1 - oy0 <= 6) continue;
+              // Verify actual browser stacking/paint order so boxes BEHIND text never trigger false positives!
+              const cx = (ox0 + ox1) / 2;
+              const cy = (oy0 + oy1) / 2;
+              let boxIsInFront = false;
+              if (bcs.pointerEvents === 'none') {
+                const bz = parseInt(bcs.zIndex, 10) || 0;
+                const tz = parseInt(window.getComputedStyle(tb.el).zIndex, 10) || 0;
+                const followsDom = Boolean(tb.el.compareDocumentPosition(box) & Node.DOCUMENT_POSITION_FOLLOWING);
+                boxIsInFront = bz > tz || (bz === tz && followsDom);
+              } else {
+                const stack = document.elementsFromPoint(cx, cy);
+                const boxIdx = stack.findIndex((el) => el === box || box.contains(el));
+                const txtIdx = stack.findIndex((el) => el === tb.el || tb.el.contains(el));
+                boxIsInFront = boxIdx !== -1 && (txtIdx === -1 || boxIdx < txtIdx);
+              }
+              if (boxIsInFront) {
+                opaqueCoverCount += 1;
+                out.push({
+                  code: 'OPAQUE_BOX_COVERING_TEXT',
+                  messageVi: `[${vp}] Hộp nền đặc "${boxLabel || 'card'}" (${Math.round(br.left)}–${Math.round(br.right)}, y=${Math.round(br.top)}–${Math.round(br.bottom)}) đang đè che khuất dòng chữ "${tb.txt}" bên ngoài — hãy tách vị trí bằng Flex/Grid thay vì xếp chồng tuyệt đối!`,
+                });
+                break;
+              }
+            }
           }
         }
       }
@@ -1945,7 +2953,7 @@ async function inspectPageGeometryAtProgress(
         };
         const lumC = (c: [number, number, number, number]): number => {
           const v = [c[0] / 255, c[1] / 255, c[2] / 255].map((x) =>
-            x <= 0.03928 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4),
+            x <= 0.04045 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4),
           );
           return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2];
         };
@@ -2042,7 +3050,7 @@ async function inspectPageGeometryAtProgress(
 
       return out;
     },
-    { vp: viewportLabel, prog: progress, checkComplete: checkCompletion },
+    { vp: viewportLabel, prog: progress, checkComplete: checkCompletion, requireInteractiveControls },
   );
 
   return rawIssues.map((iss) => ({
@@ -2158,15 +3166,31 @@ async function captureFilmstrip2x2AndMotion(
  * Verifies a generated H5 HTML document in real headless Chromium across 16:9 and 9:16 viewports.
  * Runs in ~250–400ms using a warm persistent Chromium instance with 0 network and 0 AI tokens.
  */
+export async function requireBrowserH5Verifier(): Promise<void> {
+  if (process.env.VITEST) return;
+  if (process.env.H5_BROWSER_VERIFY === '0' || !(await getWarmBrowser())) {
+    throw new Error('Chưa thể kiểm định H5: Chromium không khả dụng. Hãy khởi động lại trình kiểm định trước khi tạo cảnh.');
+  }
+}
+
+function unavailableBrowserResult(durationMs: number): BrowserH5VerifyResult {
+  return { ok: false, skipped: true, durationMs, issues: [{
+    code: 'VERIFIER_UNAVAILABLE', viewport: '16:9', progress: 0,
+    messageVi: 'Không chạy được kiểm định Chromium; cảnh chưa được kiểm chứng.',
+  }] };
+}
+
 export async function verifyH5InBrowser(
   opts: VerifyH5InBrowserOptions,
 ): Promise<BrowserH5VerifyResult> {
   const t0 = Date.now();
 
   // Skip during Vitest unit tests unless explicitly forced (keeps unit tests pure & fast)
-  if (!opts.forceRun && (process.env.VITEST || process.env.H5_BROWSER_VERIFY === '0')) {
+  if (!opts.forceRun && process.env.VITEST) {
     return { ok: true, skipped: true, durationMs: 0, issues: [] };
   }
+
+  if (process.env.H5_BROWSER_VERIFY === '0') return unavailableBrowserResult(0);
 
   // Reserve activeChecks BEFORE awaiting getWarmBrowser() so concurrent fibers never close the warm browser mid-acquire!
   const pool = getPool();
@@ -2175,9 +3199,11 @@ export async function verifyH5InBrowser(
   let browser = await getWarmBrowser();
   if (!browser) {
     pool.activeChecks = Math.max(0, pool.activeChecks - 1);
-    return { ok: true, skipped: true, durationMs: Date.now() - t0, issues: [] };
+    return unavailableBrowserResult(Date.now() - t0);
   }
 
+  const leases = pool.leases ??= new VerifierBrowserLeases();
+  leases.acquire(browser);
   const issues: BrowserH5Issue[] = [];
   const viewports: Array<{ label: '16:9' | '9:16'; width: number; height: number; aspectRatio: AspectRatio }> =
     opts.checkBothAspectRatios === false
@@ -2193,23 +3219,28 @@ export async function verifyH5InBrowser(
 
   let context: Awaited<ReturnType<Browser['newContext']>> | null = null;
   try {
-    try {
-      context = await browser.newContext({
-        viewport: { width: viewports[0].width, height: viewports[0].height },
-        deviceScaleFactor: 1,
-      });
-    } catch {
-      // Stale browser handle — re-launch once cleanly before giving up
-      await closeBrowserH5Verifier().catch(() => {});
-      browser = await getWarmBrowser();
-      if (!browser) {
-        return { ok: true, skipped: true, durationMs: Date.now() - t0, issues: [] };
+    const html = await inlineLocal3dModelsInHtml(opts.html);
+    const [vendorGlobal, vendorMethod] = opts.requiredVendorMethod?.split('.') ?? [];
+    const vendorScript = VENDOR_REGISTRY.find(spec => spec.globalName === vendorGlobal)?.jsFiles.at(-1);
+    const contextOptions = {viewport:{width:viewports[0].width,height:viewports[0].height},deviceScaleFactor:1};
+    for (let attempt=0; attempt<2; attempt++) {
+      try {
+        context = await openVerifierContext(browser,contextOptions);
+        break;
+      } catch {
+        const failed = browser;
+        const pending = pool.browserPromise;
+        if (pending && await pending.catch(()=>null) === failed && pool.browserPromise === pending) pool.browserPromise=null;
+        leases.retire(failed);
+        leases.release(failed);
+        browser=null;
+        if (attempt===1) return unavailableBrowserResult(Date.now()-t0);
+        browser=await getWarmBrowser();
+        if (!browser) return unavailableBrowserResult(Date.now()-t0);
+        leases.acquire(browser);
       }
-      context = await browser.newContext({
-        viewport: { width: viewports[0].width, height: viewports[0].height },
-        deviceScaleFactor: 1,
-      });
     }
+    if (!context) return unavailableBrowserResult(Date.now()-t0);
     const page = await context.newPage();
     // Compatibility shim for esbuild/tsx `keepNames` (`__name(fn, "...")`) inside page.evaluate callbacks
     await context.addInitScript('window.__name = window.__name || function(fn){ return fn; };');
@@ -2222,7 +3253,72 @@ export async function verifyH5InBrowser(
         const safeRel = path.normalize(rel).replace(/^(\.\.[/\\])+/, '');
         const absPath = path.join(VENDOR_DIR, safeRel);
         if (absPath.startsWith(VENDOR_DIR) && fsSync.existsSync(absPath)) {
-          const body = fsSync.readFileSync(absPath);
+          let body = fsSync.readFileSync(absPath);
+          if (safeRel === 'three-viz.js' && (opts.expectedStl || opts.expectedGlbArea !== undefined)) {
+            body = Buffer.concat([body, Buffer.from(`;(function(){
+              const stages = [];
+              const original = ThreeViz.loadModel;
+              ThreeViz.loadModel = function(target) {
+                const model = original.apply(this,arguments);
+                const host = typeof target === 'string' ? document.querySelector(target) : target;
+                stages.push({model,host});
+                return model;
+              };
+              window.__readGlbAreas = () => stages.flatMap(({model,host}) => {
+                if (!host?.isConnected || !host.checkVisibility({opacityProperty:true}) || host.dataset.threeModelStatus !== 'ready') return [];
+                const areas=[];
+                model.stage.group.traverseVisible(root=>{
+                  if(!root.userData?.glbSource) return;
+                  root.updateWorldMatrix(true,true);
+                  const inverse=new THREE.Matrix4().copy(root.matrixWorld).invert();
+                  let area=0;
+                  const triangle=new THREE.Triangle();
+                  root.traverseVisible(part=>{
+                    if(!part.isMesh) return;
+                    const matrix=new THREE.Matrix4().multiplyMatrices(inverse,part.matrixWorld);
+                    const pos=part.geometry.attributes.position, indices=part.geometry.index;
+                    const count=indices?indices.count:pos.count;
+                    const vertex=(out,i)=>out.fromBufferAttribute(pos,indices?indices.getX(i):i).applyMatrix4(matrix);
+                    for(let i=0;i<count;i+=3){
+                      vertex(triangle.a,i);vertex(triangle.b,i+1);vertex(triangle.c,i+2);
+                      area+=triangle.getArea();
+                    }
+                  });
+                  areas.push(area);
+                });
+                return areas;
+              });
+              window.__readStlVolumes = () => stages.flatMap(({model,host}) => {
+                if (!host?.isConnected || !host.checkVisibility({opacityProperty:true}) || host.dataset.threeModelStatus !== 'ready') return [];
+                const volumes = [];
+                model.stage.group.traverseVisible(obj => {
+                  if (obj.isMesh && obj.geometry && 'closedStlVolume' in obj.geometry) volumes.push(obj.geometry.closedStlVolume);
+                });
+                return volumes;
+              });
+            })();`)]);
+          }
+          if (safeRel === 'editorial-viz.js' && opts.syntaxSource) {
+            body = Buffer.concat([body, Buffer.from(syntaxProofScript(opts.syntaxSource))]);
+          }
+          if (safeRel === 'sim-viz.js' && opts.expectedGroupedQuantity) {
+            body = Buffer.concat([body,Buffer.from(groupedQuantityProofScript(opts.expectedGroupedQuantity))]);
+          }
+          if (safeRel === 'algo-viz.js' && opts.expectedNeuron) {
+            body = Buffer.concat([body, Buffer.from(neuronProofScript(opts.expectedNeuron))]);
+          }
+          if (safeRel === 'math-engine.js' && opts.expectedMath) {
+            body = Buffer.concat([body,Buffer.from(mathProofScript(opts.expectedMath))]);
+            if (opts.expectedMath.rootSurface && /\bMathViz\s*\.\s*drawSurface3D\s*\(/.test(opts.html)) {
+              body = Buffer.concat([body,Buffer.from(rootSurfaceProofScript(opts.expectedMath.rootSurface))]);
+            }
+          }
+          if (safeRel === 'echarts-viz.js' && opts.expectedMetric) {
+            body = Buffer.concat([body,Buffer.from(metricProofScript(opts.expectedMetric))]);
+          }
+          if (safeRel === vendorScript && vendorMethod) {
+            body = Buffer.concat([body, Buffer.from(vendorProofScript(vendorGlobal, vendorMethod, opts.requireFunctionSurface, opts.expectedSort, opts.expectedCandles, opts.expectedFlows, opts.expectedEvm, opts.expectedCpm, opts.expectedScope))]);
+          }
           await route.fulfill({
             status: 200,
             contentType: mimeForVendorFile(absPath),
@@ -2274,17 +3370,34 @@ export async function verifyH5InBrowser(
       page.on('pageerror', onPageError);
 
       await page.setViewportSize({ width: vp.width, height: vp.height });
-      await page.goto('about:blank');
-      const themedHtml = applyThemeToH5Html(opts.html, opts.themeId, {
+      const themedHtml = applyThemeToH5Html(html, opts.themeId, {
+        narration: opts.narration, beatDurationMs: opts.beatDurationMs,
         gsapUrl: `${LOCAL_VENDOR_ORIGIN}/vendor/gsap.min.js`,
         mathVendorBaseUrl: `${LOCAL_VENDOR_ORIGIN}/vendor`,
         aspectRatio: vp.aspectRatio,
         brandPaletteId: opts.brandPaletteId,
         channelDnaId: opts.channelDnaId,
         artStyleId: opts.artStyleId,
+        subtitleBottomPct: opts.subtitleBottomPct,
       });
 
       await page.setContent(themedHtml, { waitUntil: 'load', timeout: 8000 });
+      // State models replace earlier states; requiring every state simultaneously
+      // forces the generator back into static cards. Exempt only elements actually
+      // observed on screen at another sampled time, never merely labelled as states.
+      await page.evaluate(`(() => {
+        if(!document.querySelector('[data-learning-model]'))return;
+        const seen=new WeakSet(); window.__h5ObservedLearningStates=seen;
+        for(const p of [0,.15,.35,.5,.65,.85,1]){
+          try{window.__seek?.(p)}catch{continue}
+          for(const el of document.querySelectorAll('[data-learning-model] svg g,[data-learning-model] .h5-card,[data-learning-model] .dsl-card,[data-learning-model] .dsl-step-card')){
+            const r=el.getBoundingClientRect();let op=1;
+            for(let a=el;a;a=a.parentElement){const c=getComputedStyle(a);if(c.display==='none'||c.visibility==='hidden'){op=0;break}op*=Number(c.opacity)}
+            if(op>=.4&&r.width>4&&r.height>4&&r.right>0&&r.bottom>0&&r.left<innerWidth&&r.top<innerHeight)seen.add(el);
+          }
+        }
+        try{window.__seek?.(0)}catch{}
+      })()`);
       if (vp.label === '9:16') {
         // Ensure polishPortraitHybrid + applyPortraitFontFloor have executed before measuring 9:16 readability
         // (avoids false-positive PORTRAIT_READABILITY rejections before the 180ms refit timer fires!)
@@ -2297,14 +3410,8 @@ export async function verifyH5InBrowser(
         await page.waitForTimeout(80);
       }
 
-      if (pageErrors.length > 0) {
-        issues.push({
-          code: 'JS_RUNTIME_ERROR',
-          viewport: vp.label,
-          progress: 0,
-          messageVi: `[${vp.label}] Lỗi JavaScript lúc chạy: ${pageErrors[0].slice(0, 140)}`,
-        });
-      } else {
+      const errorsAtLoad = pageErrors.length;
+      if (!errorsAtLoad) {
         if (vp.label === '16:9') {
           const midIssues = await inspectPageGeometryAtProgress(page, vp.label, 0.2, false);
           issues.push(...midIssues);
@@ -2346,80 +3453,472 @@ export async function verifyH5InBrowser(
             });
           }
         }
+        const pendingModels = page.locator('[data-three-model-status="loading"]');
+        if (await pendingModels.count()) {
+          await pendingModels.first().waitFor({state:'detached',timeout:2000}).catch(() => {});
+        }
         // Check completion at 0.76 (matching real video playback showcase point; catches late-fading missing branches like B13!)
-        const endIssues = await inspectPageGeometryAtProgress(page, vp.label, 0.76, true);
+        const endIssues = await inspectPageGeometryAtProgress(page, vp.label, 0.76, true, opts.requireInteractiveControls);
         issues.push(...endIssues);
 
         // Reading-time hold audit (ported from lemo-opuscar core/render/readcheck.mjs: CJK/4.5 + Latin/15 + 1.5s)
-        if (vp.label === '16:9') {
-          try {
-            const textMetrics = await page.evaluate(() => {
-              const root = document.querySelector('.h5-stage') || document.body;
-              const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-              let cjk = 0;
-              let latin = 0;
-              let cur: Node | null;
-              while ((cur = walker.nextNode())) {
-                const parent = cur.parentElement;
-                if (!parent) continue;
-                const tag = parent.tagName.toLowerCase();
-                if (tag === 'script' || tag === 'style' || tag === 'noscript') continue;
-                const cs = window.getComputedStyle(parent);
-                if (cs.display === 'none' || cs.visibility === 'hidden' || parseFloat(cs.opacity) < 0.15) continue;
-                const txt = (cur.nodeValue || '').trim();
-                for (const ch of txt) {
-                  if (/\s/.test(ch)) continue;
-                  if (/[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/.test(ch)) cjk += 1;
-                  else latin += 1;
-                }
+        try {
+          const textMetrics = await page.evaluate(() => {
+            const root = document.querySelector('.h5-stage') || document.body;
+            const opacity = new Map<Element,number>();
+            function visibleOpacity(el: Element): number {
+              const cached = opacity.get(el);
+              if (cached !== undefined) return cached;
+              const style = getComputedStyle(el);
+              const ancestor = el.parentElement ? visibleOpacity(el.parentElement) : 1;
+              const value = style.display === 'none' || style.contentVisibility === 'hidden'
+                ? 0 : ancestor * Number(style.opacity);
+              opacity.set(el,value);
+              return value;
+            }
+            const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+            const range = document.createRange();
+            let cjk = 0;
+            let latin = 0;
+            let cur: Node | null;
+            while ((cur = walker.nextNode())) {
+              const parent = cur.parentElement;
+              if (!parent || parent.closest('script,style,noscript,defs,title,desc') ||
+                  visibleOpacity(parent) < 0.15 || getComputedStyle(parent).visibility !== 'visible') continue;
+              range.selectNodeContents(cur);
+              const box = range.getBoundingClientRect();
+              if (box.width <= 0 || box.height <= 0 || box.right <= 0 || box.bottom <= 0 ||
+                  box.left >= innerWidth || box.top >= innerHeight) continue;
+              // Spotlighted code windows, KaTeX formulas, SVG diagram labels, numeric KPIs, UI chips & tables are scanned visually rather than read linearly like prose
+              const txt = (cur.nodeValue || '').trim();
+              const isPureNumericToken = /^[\d.,%+\-×÷=₫$€¥/→←↑↓·•:()–—\s]+$/.test(txt);
+              const weight = isPureNumericToken
+                ? 0.25
+                : parent.closest('.mk-code-win,.code-diff-pane,.dsl-code-diff,pre,code,.katex')
+                  ? 0.3
+                  : parent.closest('svg')
+                    ? 0.35
+                    : parent.closest('table,.mk-tbl,button,label,[data-learning-choice],.h5-badge,.h5-pill,.st-tag,.h5-kicker,.h5-tag')
+                      ? 0.45
+                      : 1;
+              for (const ch of txt) {
+                if (/\s/.test(ch)) continue;
+                if (/[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/.test(ch)) cjk += weight;
+                else latin += weight;
               }
-              return { cjk, latin, total: cjk + latin };
+            }
+            cjk = Math.round(cjk);
+            latin = Math.round(latin);
+            const hasVisualScene = Boolean(root.querySelector('svg,canvas,[_echarts_instance_],button,input,table,.h5-chat,.dialogue-card,[data-vendor-viz]'));
+            return { cjk, latin, total: cjk + latin, hasVisualScene };
+          });
+          // Bilingual foreign-language slides (e.g. Chinese/Japanese + Pinyin/Romaji + Vietnamese gloss) display
+          // phonetic transcription & translation for the SAME spoken sentence — avoid double/triple-counting them!
+          const isBilingualAnnotated = textMetrics.cjk >= 10 && textMetrics.latin >= 40;
+          const rawReadSec = isBilingualAnnotated
+            ? Math.max(textMetrics.cjk / 5.0, textMetrics.latin / 26) * 1.15 + 1.5
+            : textMetrics.cjk / 4.5 + textMetrics.latin / 22 + 1.5;
+          const requiredReadSec = Number(Math.max(1.5, rawReadSec).toFixed(2));
+          const beatSec = opts.beatDurationMs && opts.beatDurationMs > 0 ? opts.beatDurationMs / 1000 : 12;
+          // Visible hold window accounts for initial ~15% reveal animation
+          const availableHoldSec = Number((beatSec * 0.85).toFixed(2));
+          const tightenRatio = isBilingualAnnotated ? 0.52 : textMetrics.hasVisualScene ? 0.56 : 0.72;
+          const charThreshold = isBilingualAnnotated ? 360 : 210;
+          const tight = textMetrics.total >= charThreshold && availableHoldSec < requiredReadSec * tightenRatio;
+          if (!readingTimeCheck || requiredReadSec > readingTimeCheck.requiredReadSec) readingTimeCheck = {
+            totalChars: textMetrics.total,
+            requiredReadSec,
+            availableHoldSec,
+            tight,
+          };
+          if (opts.beatDurationMs && tight) {
+            issues.push({
+              code: 'READING_TIME_TIGHT',
+              viewport: vp.label,
+              progress: 0.76,
+              messageVi: `[${vp.label}] Slide nhồi quá nhiều chữ (${textMetrics.total} ký tự, cần ~${requiredReadSec}s đọc nhưng cảnh chỉ giữ chữ ~${availableHoldSec}s) — hãy cô đọng chữ để người xem đọc kịp!`,
             });
-            const requiredReadSec = Number(Math.max(1.5, textMetrics.cjk / 4.5 + textMetrics.latin / 15 + 1.5).toFixed(2));
-            const beatSec = opts.beatDurationMs && opts.beatDurationMs > 0 ? opts.beatDurationMs / 1000 : 12;
-            // Visible hold window accounts for initial ~15% reveal animation
-            const availableHoldSec = Number((beatSec * 0.85).toFixed(2));
-            const tight = textMetrics.total >= 160 && availableHoldSec < requiredReadSec * 0.72;
-            readingTimeCheck = {
-              totalChars: textMetrics.total,
-              requiredReadSec,
-              availableHoldSec,
-              tight,
-            };
-            if (opts.beatDurationMs && tight) {
+          }
+        } catch {
+          // non-blocking readcheck
+        }
+
+        // Layer 2 Truth-First Audit Gate: verify real rendered DOM arithmetic, % pie totals, T-account balance,
+        // quiz answer alignment, and TTS narration <-> visual numeric sync on the primary viewport pass
+        if (vp.label === viewports[0].label) {
+          try {
+            const renderedVisibleText = await page.evaluate(() => {
+              const root = (document.querySelector('.h5-stage') || document.body) as HTMLElement | null;
+              if (!root) return '';
+              const parts: string[] = [];
+              if (root.innerText) parts.push(root.innerText);
+              const svgTexts = Array.from(root.querySelectorAll('svg text'))
+                .map((el) => (el.textContent || '').trim())
+                .filter(Boolean);
+              if (svgTexts.length > 0) parts.push(svgTexts.join(' · '));
+              return parts.join('\n');
+            });
+            const truth = auditH5TruthChecks({
+              html: opts.html,
+              visibleText: renderedVisibleText,
+              narration: opts.narration,
+            });
+            for (const ti of truth.issues) {
               issues.push({
-                code: 'READING_TIME_TIGHT',
-                viewport: '16:9',
+                code: ti.code,
+                viewport: vp.label,
                 progress: 0.76,
-                messageVi: `[16:9] Slide nhồi quá nhiều chữ (${textMetrics.total} ký tự, cần ~${requiredReadSec}s đọc nhưng cảnh chỉ giữ chữ ~${availableHoldSec}s) — hãy cô đọng chữ để người xem đọc kịp!`,
+                messageVi: `[KIỂM TOÁN SỐ LIỆU] ${ti.messageVi}`,
               });
             }
           } catch {
-            // non-blocking readcheck
+            // non-blocking DOM extract guard
           }
         }
 
-        if (opts.captureScreenshot169 && vp.label === '16:9') {
+        const isSingleStageSim = /data-(?:archetype|shell)=["']frameless-canvas["']/i.test(opts.html);
+        if ((opts.captureScreenshot169 || isSingleStageSim) && vp.label === '16:9') {
           try {
             const cap = await captureFilmstrip2x2AndMotion(page);
-            screenshot169Base64 = cap.screenshot169Base64;
-            filmstrip169Base64 = cap.filmstrip169Base64;
+            if (opts.captureScreenshot169) {
+              screenshot169Base64 = cap.screenshot169Base64;
+              filmstrip169Base64 = cap.filmstrip169Base64;
+            }
             motionDeltaPct = cap.motionDeltaPct;
+
+            // Layer 3 — Motion Liveness Gate (for single-stage simulations):
+            // If timeline motion is dead (< 0.25%), sample 420ms live ambient motion before flagging STATIC_SIMULATION.
+            if (isSingleStageSim && !pageErrors.length && typeof motionDeltaPct === 'number' && motionDeltaPct < 0.25) {
+              await page.evaluate(() => {
+                try {
+                  const w = window as unknown as { __seek?: (v: number) => void };
+                  if (typeof w.__seek === 'function') w.__seek(0.72);
+                } catch {
+                  // ignore
+                }
+              });
+              const shotA = Buffer.from(await page.screenshot({ type: 'jpeg', quality: 72 }));
+              await page.waitForTimeout(420);
+              const shotB = Buffer.from(await page.screenshot({ type: 'jpeg', quality: 72 }));
+              const [ra, rb] = await Promise.all([
+                sharp(shotA).resize(120, 68, { fit: 'fill' }).removeAlpha().raw().toBuffer(),
+                sharp(shotB).resize(120, 68, { fit: 'fill' }).removeAlpha().raw().toBuffer(),
+              ]);
+              const totalPx = Math.min(ra.length, rb.length) / 3;
+              let changed = 0;
+              for (let i = 0; i < totalPx * 3; i += 3) {
+                if (Math.max(Math.abs(ra[i] - rb[i]), Math.abs(ra[i + 1] - rb[i + 1]), Math.abs(ra[i + 2] - rb[i + 2])) >= 18) {
+                  changed += 1;
+                }
+              }
+              const ambientDeltaPct = totalPx > 0 ? Math.round((changed / totalPx) * 1000) / 10 : 0;
+              const bestMotionPct = Math.max(motionDeltaPct, ambientDeltaPct);
+              motionDeltaPct = bestMotionPct;
+              if (bestMotionPct < 0.25) {
+                issues.push({
+                  code: 'STATIC_SIMULATION',
+                  viewport: '16:9',
+                  progress: 0.72,
+                  messageVi: `[16:9] Mô phỏng đang đứng im gần như hoàn toàn (biến thiên hình ảnh ${bestMotionPct.toFixed(1)}% < 0.25%) — hãy bổ sung hoạt cảnh sống động 60fps theo window.__seek(p) và SimMotion.createRafLoop (dòng hạt chảy renderStreamParticles, vẽ nét drawStroke, sóng buildSineWavePath, hoặc Dim & Illuminate từng mốc)!`,
+                });
+              }
+            }
           } catch {
             // Fallback to single screenshot if sharp stitching transiently fails
-            try {
-              const buf = await page.screenshot({ type: 'jpeg', quality: 74 });
-              screenshot169Base64 = buf.toString('base64');
-            } catch {
-              // ignore transient screenshot failure
+            if (opts.captureScreenshot169) {
+              try {
+                const buf = await page.screenshot({ type: 'jpeg', quality: 74 });
+                screenshot169Base64 = buf.toString('base64');
+              } catch {
+                // ignore transient screenshot failure
+              }
             }
           }
         }
       }
 
+      if (opts.expectedTourCost && !pageErrors.length) {
+        const observed = await page.locator('[data-vendor-viz="hospitality-tour"]').evaluateAll(els => {
+          if (els.length !== 1) return null;
+          const panel = els[0];
+          const shown = (el: Element) => el.getClientRects().length && getComputedStyle(el).visibility !== 'hidden' && getComputedStyle(el).opacity !== '0';
+          if (!shown(panel)) return null;
+          const pairs = (selector: string) => Array.from(panel.querySelectorAll(selector), row =>
+            shown(row) ? Array.from(row.children, child => shown(child) ? (child as HTMLElement).innerText.trim() : '') : []);
+          const facts = panel.querySelector('[data-tour-facts]');
+          return {facts:facts && shown(facts) ? (facts as HTMLElement).innerText.trim() : '', rows:pairs('[data-tour-item]'), results:pairs('[data-tour-result]')};
+        });
+        const expected = tourCostDisplay(opts.expectedTourCost);
+        // Currency aliases are equivalent only in monetary values, never in row names.
+        const asSourceUnit = (value: string) => value.replace(/(\d)\s*(?:đồng|VND|₫|đ)(?=\/|$)/iu, '$1 ' + opts.expectedTourCost!.unit);
+        if (observed) {
+          for (const pair of [...observed.rows, ...observed.results]) {
+            if (pair.length === 2) pair[1] = asSourceUnit(pair[1]);
+          }
+        }
+        if (JSON.stringify(observed) !== JSON.stringify(expected)) {
+          issues.unshift({code:'VENDOR_CONTRACT_ERROR',viewport:vp.label,progress:1,
+            messageVi:'Bảng giá tour hiển thị chưa khớp học liệu về khách trả tiền, khách miễn phí, chi phí, đơn vị hoặc kết quả.'});
+        }
+      }
+
+      if (opts.expectedStep && !pageErrors.length && !await renderedStepMatches(page,opts.expectedStep)) {
+        issues.unshift({code:'VENDOR_CONTRACT_ERROR',viewport:vp.label,progress:1,
+          messageVi:'Đường đáp ứng bước chưa khớp mô hình, tham số hoặc khoảng quan sát của nguồn.'});
+      }
+      if (opts.expectedBode && !pageErrors.length && !await renderedBodeMatches(page,opts.expectedBode)) {
+        issues.unshift({code:'VENDOR_CONTRACT_ERROR',viewport:vp.label,progress:1,
+          messageVi:'Chưa đối chiếu được đồ thị Bode với nguồn. Kiểm tra mô hình thông thấp bậc hai, K, ωn (rad/s), ζ và hai đường biên độ, pha.'});
+      }
+
+      if (opts.expectedErd && !pageErrors.length && !await renderedErdMatches(page,opts.expectedErd)) {
+        issues.unshift({code:'VENDOR_CONTRACT_ERROR',viewport:vp.label,progress:1,
+          messageVi:'Chưa đối chiếu được lược đồ với DDL nguồn. Kiểm tra tên bảng, kiểu cột, PK và hai đầu của từng liên kết FK.'});
+      }
+
+      if (opts.expectedTiming && !pageErrors.length && !await renderedTimingMatches(page,opts.expectedTiming)) {
+        issues.unshift({code:'VENDOR_CONTRACT_ERROR',viewport:vp.label,progress:1,
+          messageVi:'Giản đồ xung, cạnh đồng hồ hoặc dữ liệu bus trên hình không khớp bản ghi tín hiệu trong học liệu.'});
+      }
+      if (opts.expectedReplay && !pageErrors.length && !await matchesRenderedReplay(page,opts.expectedReplay)) {
+        issues.unshift({code:'VENDOR_CONTRACT_ERROR',viewport:vp.label,progress:1,
+          messageVi:'Mã nguồn, biến cuối hoặc bản ghi lệnh trên hình không khớp ví dụ trong học liệu.'});
+      }
+      if (opts.expectedObservations && !pageErrors.length && !await renderedChartMatches(page, opts.expectedObservations)) {
+        issues.unshift({code:'VENDOR_CONTRACT_ERROR',viewport:vp.label,progress:1,
+          messageVi:'Các mốc đo, đơn vị, ô thiếu hoặc giá trị biểu đồ không khớp bảng trong học liệu.'});
+      }
+      if (opts.expectedGlbArea !== undefined && !pageErrors.length) {
+        const areas=await page.evaluate(() => (window as unknown as {__readGlbAreas?:()=>number[]}).__readGlbAreas?.() ?? []);
+        const expected=opts.expectedGlbArea;
+        const claims=statedGlbAreas((opts.narration ?? '')+'\n'+await page.locator('body').innerText());
+        const close=(a:number)=>Number.isFinite(a) && Math.abs(a-expected)<=Math.max(a,expected)*1e-6;
+        if (areas.length!==1 || !close(areas[0]) || !claims.every(close)) {
+          issues.unshift({code:'VENDOR_CONTRACT_ERROR',viewport:vp.label,progress:1,
+            messageVi:'Tổng diện tích các mặt GLB hoặc kết quả ghi trên cảnh không khớp học liệu.'});
+        }
+      }
+      if (opts.expectedStl && !pageErrors.length) {
+        const volumes = await page.evaluate(() => {
+          const probe = (window as unknown as {__readStlVolumes?: () => number[]}).__readStlVolumes;
+          return probe?.() ?? [];
+        }).catch(() => []);
+        const measured = volumes[0];
+        const expected = opts.expectedStl.volume;
+        const displayed = expected === undefined ? '' : await page.locator('body').innerText();
+        const claims = statedStlVolumes((opts.narration ?? '')+'\n'+displayed);
+        if (volumes.length !== 1 || !Number.isFinite(measured) || !(measured > 0) ||
+            (expected !== undefined && (Math.abs(measured - expected) > Math.max(expected,measured)*1e-6 ||
+              claims.some(value => Math.abs(value-expected)>Math.max(value,expected)*1e-6)))) {
+          issues.unshift({code:'VENDOR_CONTRACT_ERROR',viewport:vp.label,progress:1,
+            messageVi:'Bài thể tích cần lưới STL kín, nhất quán chiều mặt và khớp thể tích trong hệ tọa độ của nguồn.'});
+        }
+      }
+      if (!pageErrors.length && opts.expectedBoq && !await renderedBoqMatches(page,opts.expectedBoq,opts.narration)) {
+        issues.unshift({code:'VENDOR_CONTRACT_ERROR',viewport:vp.label,progress:1,messageVi:opts.expectedBoq.error || 'Hạng mục, số liệu, đơn vị, thuế suất hoặc tổng dự toán hiển thị khác bảng học liệu.'});
+      }
+      if (!pageErrors.length && opts.expectedParcel && !await renderedParcelMatches(page,opts.expectedParcel,opts.narration)) {
+        issues.unshift({code:'VENDOR_CONTRACT_ERROR',viewport:vp.label,progress:.76,
+          messageVi:opts.expectedParcel.error || 'Kích thước, khoảng lùi, tỷ lệ hoặc giới hạn xây dựng trên hình khác học liệu lô đất.'});
+      }
+      if (!pageErrors.length && opts.expectedZoning && !await renderedZoningMatches(page,opts.expectedZoning)) {
+        issues.unshift({code:'VENDOR_CONTRACT_ERROR',viewport:vp.label,progress:.76,
+          messageVi:opts.expectedZoning.error || 'Các chỉ tiêu, vòng thời gian hoặc khoảng cách hiển thị khác bảng quy hoạch trong học liệu.'});
+      }
+      if (!pageErrors.length && opts.expectedZoning && opts.narration &&
+          !await zoningCursorFollowsSpeech(page,zoningTimeAnchors(opts.narration,opts.expectedZoning))) {
+        issues.unshift({code:'VENDOR_CONTRACT_ERROR',viewport:vp.label,progress:.76,
+          messageVi:'Vị trí di chuyển khi lời giảng đọc số phút chưa khớp thời gian mô hình. Dùng LectureTiming.track với progress bằng số phút tại mốc chia cho mốc lớn nhất.'});
+      }
+      if (!pageErrors.length && opts.expectedRoute && !await renderedRouteMatches(page,opts.expectedRoute)) {
+        issues.unshift({code:'VENDOR_CONTRACT_ERROR',viewport:vp.label,progress:1,
+          messageVi:opts.expectedRoute.error || 'Thứ tự, nhãn hoặc vị trí điểm dừng trên bản đồ khác bảng tọa độ trong học liệu.'});
+      }
+      if (!pageErrors.length && opts.expectedBohr && !await renderedBohrMatches(page,opts.expectedBohr)) {
+        issues.unshift({code:'VENDOR_CONTRACT_ERROR',viewport:vp.label,progress:1,
+          messageVi:'Ký hiệu hạt nhân hoặc số electron trên các lớp của hình Bohr khác học liệu.'});
+      }
+      if (!pageErrors.length && opts.expectedBode && opts.narration && opts.beatDurationMs &&
+        !await bodeCursorMatchesSpeech(page,opts.expectedBode,opts.narration,opts.beatDurationMs)) {
+        issues.unshift({code:'VENDOR_CONTRACT_ERROR',viewport:vp.label,progress:1,
+          messageVi:'Lời giảng đang đọc biên độ hoặc pha tại tần số riêng. Giữ con trỏ tại ωn (setProgress(0.5)) trong toàn câu bằng hai mốc LectureTiming.track start/end.'});
+      }
+      if (!pageErrors.length && opts.expectedBezier && opts.narration && opts.beatDurationMs) {
+        const hold = await checkBezierSpeech(page,opts.narration,opts.beatDurationMs);
+        if (hold) issues.unshift({code:'VENDOR_CONTRACT_ERROR',viewport:vp.label,...hold});
+      }
+      if (!pageErrors.length && await page.locator('[data-python-lab]').count()) {
+        const pythonIssues = await checkPythonLab(page, opts.teachingInteraction === 'parameter');
+        for (const message of pythonIssues) issues.push({code:'INTERACTION_STATE_ERROR',viewport:vp.label,progress:.95,messageVi:message});
+      } else if (!pageErrors.length && opts.teachingInteraction && opts.teachingInteraction !== 'none') {
+        const interaction = await checkTeachingInteraction(page, opts.teachingInteraction);
+        for (const message of interaction.issues) issues.push({code:'INTERACTION_STATE_ERROR',viewport:vp.label,progress:.95,messageVi:message});
+      }
+      if (!pageErrors.length && opts.expectedBezier && !await bezierRenderMatches(page,opts.expectedBezier)) {
+        issues.unshift({code:'VENDOR_CONTRACT_ERROR', viewport:vp.label, progress:1, messageVi:'Điểm điều khiển, tọa độ B(t) hoặc nét Bézier không khớp học liệu.'});
+      }
+      if (!pageErrors.length && opts.expectedContrast?.length) {
+        for (const progress of [0, 0.5, 1]) {
+          const matches = await page.evaluate(async ({ pairs, progress }) => {
+            (window as unknown as { __seek?: (p: number) => void }).__seek?.(progress);
+            await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+            const cards = [...document.querySelectorAll('[data-design-pair]')];
+            return cards.length === pairs.length && pairs.every(pair => {
+              const index = cards.findIndex(card => {
+                const grade = card.firstElementChild, sample = card.lastElementChild;
+                const result = card.parentElement?.querySelector('[data-wcag-ratio]');
+                return grade && sample && result?.checkVisibility({checkOpacity: true, checkVisibilityCSS: true}) &&
+                  getComputedStyle(grade).color === pair.foreground && getComputedStyle(sample).color === pair.foreground &&
+                  getComputedStyle(card).backgroundColor === pair.background &&
+                  grade.textContent === pair.grade && result.textContent === pair.displayed;
+              });
+              if (index < 0) return false;
+              cards.splice(index, 1);
+              return true;
+            });
+          }, { pairs: opts.expectedContrast, progress });
+          if (!matches) {
+            issues.unshift({code:'VENDOR_CONTRACT_ERROR', viewport:vp.label, progress, messageVi:'Màu chữ, màu nền, tỷ lệ hoặc phân hạng WCAG hiển thị không khớp cặp màu trong học liệu.'});
+            break;
+          }
+        }
+      }
+      if (!pageErrors.length && opts.expectedCashflow) {
+        await page.evaluate(() => (window as Window & {__seek?:(p:number)=>void}).__seek?.(1));
+        if (!await page.evaluate(cashflowMatches,opts.expectedCashflow))
+          issues.unshift({code:'VENDOR_CONTRACT_ERROR',viewport:vp.label,progress:1,messageVi:'['+vp.label+'] Dòng tiền, lãi suất, hiện giá hoặc kết quả trên biểu đồ khác bảng nguồn.'});
+      }
+      if (!pageErrors.length && opts.expectedMarket) {
+        await page.evaluate(() => (window as Window & {__seek?:(p:number)=>void}).__seek?.(1));
+        if (!await page.evaluate(marketMatches, opts.expectedMarket))
+          issues.unshift({code:'VENDOR_CONTRACT_ERROR',viewport:vp.label,progress:1,
+            messageVi:'['+vp.label+'] Đường cung cầu, điểm cân bằng hoặc kết quả chính sách giá khác bảng nguồn.'});
+      }
+      if (!pageErrors.length && opts.expectedRelations) {
+        await page.evaluate(() => (window as Window & {__seek?:(p:number)=>void}).__seek?.(1));
+        if (!await page.evaluate(relationsMatch,opts.expectedRelations))
+          issues.unshift({code:'VENDOR_CONTRACT_ERROR',viewport:vp.label,progress:1,
+            messageVi:'['+vp.label+'] Đối tượng, hướng mũi tên hoặc nhãn quan hệ trên hình khác bảng nguồn.'});
+      }
+      if (!pageErrors.length && opts.expectedWhiteboard) {
+        await page.evaluate(() => (window as Window & {__seek?:(p:number)=>void}).__seek?.(1));
+        if (!await page.evaluate(whiteboardMatches, opts.expectedWhiteboard))
+          issues.unshift({code:'VENDOR_CONTRACT_ERROR',viewport:vp.label,progress:1,
+            messageVi:'['+vp.label+'] Nhãn hoặc hướng mũi tên của sơ đồ bảng trắng không khớp trích đoạn nguồn.'});
+      }
+      if (!pageErrors.length && opts.expectedGraph) {
+        const match=await page.evaluate(async ref=>{
+          if(ref.issue)return false;
+          (window as unknown as {__seek?:(p:number)=>void}).__seek?.(1);
+          await new Promise<void>(r=>requestAnimationFrame(()=>r()));
+          return Array.from(document.querySelectorAll('svg[data-graph-algorithm]')).some(svg=>{
+            if(!svg.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}) || svg.getAttribute('data-graph-algorithm')!==ref.algorithm || svg.getAttribute('data-graph-directed')!==String(ref.directed))return false;
+            const ids=Array.from(svg.querySelectorAll('[data-node-id]'),el=>el.getAttribute('data-node-id'));
+            if(ids.length!==ref.nodes.length || !ref.nodes.every(n=>ids.includes(n)))return false;
+            const drawn=Array.from(svg.querySelectorAll('[data-tree-edge]'));
+            if(drawn.length!==ref.edges.length || !ref.edges.every(([a,b,w],i)=>{
+              const line=drawn[i],weight=svg.querySelector('[data-edge-weight="'+i+'"]')?.textContent;
+              return line.getAttribute('data-from')===a && line.getAttribute('data-to')===b && (w===undefined?weight===undefined:weight!==undefined && Number(weight)===w);
+            }))return false;
+            const figure=svg.parentElement;
+            const order=figure?.querySelector('[data-visit-order]');
+            if(!order?.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}) || !(order.textContent||'').startsWith('Thứ tự duyệt: '+ref.start) || JSON.parse(order.getAttribute('data-visit-order')||'[]')[0]!==ref.start)return false;
+            const sequence=JSON.parse(order.getAttribute('data-visit-order')||'[]') as string[];
+            if(order.textContent!=='Thứ tự duyệt: '+sequence.join(' → '))return false;
+            if(ref.order)return JSON.stringify(sequence)===JSON.stringify(ref.order);
+            if(!ref.distances)return false;
+            const reachable=ref.nodes.filter(id=>ref.distances![id]!==null);
+            if(sequence.length!==reachable.length || !reachable.every(id=>sequence.includes(id)) ||
+               sequence.some((id,i)=>i>0 && ref.distances![sequence[i-1]]!>ref.distances![id]!))return false;
+            const result=figure?.querySelector('[data-distances]');
+            return !!result?.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}) && result.textContent==='Khoảng cách từ '+ref.start+': '+ids.map(id=>id+' = '+(ref.distances![id!]??'∞')).join(' · ');
+          });
+        },opts.expectedGraph);
+        if(!match)issues.unshift({code:'VENDOR_CONTRACT_ERROR',viewport:vp.label,progress:1,messageVi:'['+vp.label+'] Mô hình đồ thị, thuật toán hoặc khoảng cách cuối không khớp học liệu.'});
+      }
+      if (!pageErrors.length && opts.expectedMath) {
+        const mismatches = await page.evaluate(async () => {
+          const w = window as unknown as {__seek?:(p:number)=>void;__lectureCheckMath?:()=>string[]};
+          if (!w.__lectureCheckMath) return [];
+          try {
+            w.__seek?.(1);
+            await new Promise<void>(resolve=>requestAnimationFrame(()=>resolve()));
+            const mismatches = w.__lectureCheckMath();
+            const surface = (window as unknown as {__checkRootSurface?:()=>boolean}).__checkRootSurface;
+            if (surface && !surface()) mismatches.push('MathViz.drawSurface3D');
+            return mismatches;
+          } catch {return ['MathViz'];}
+        });
+        for (const method of mismatches) issues.unshift({code:'VENDOR_CONTRACT_ERROR',viewport:vp.label,progress:1,
+          messageVi:`[${vp.label}] ${method}: mô hình ở cuối cảnh không khớp dữ liệu hoặc hình học ở nguồn.`});
+      }
+      if (!pageErrors.length && opts.expectedScope) {
+        if (/^\s*(?:trục (?:ngang|đứng|thời gian)|(?:hãy )?quan sát (?:hai trục|máy hiện sóng))/iu.test(opts.narration??'')) {
+          const visible=await page.evaluate(async()=>{
+            const win=window as unknown as {__seek?:(p:number)=>void};
+            win.__seek?.(.05);
+            await new Promise<void>(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve())));
+            const graphs=Array.from(document.querySelectorAll('svg[data-scope-scale]'));
+            const readable=graphs.some(graph=>{
+              if(!graph.getBoundingClientRect().width || !graph.getBoundingClientRect().height)return false;
+              let opacity=1;
+              for(let el:Element|null=graph;el;el=el.parentElement){
+                const style=getComputedStyle(el);
+                if(style.display==='none' || style.visibility==='hidden')return false;
+                opacity*=Number(style.opacity);
+              }
+              return opacity>=.5;
+            });
+            win.__seek?.(.76);
+            return readable;
+          });
+          if(!visible)issues.unshift({code:'VENDOR_NOT_RENDERED',viewport:vp.label,progress:.05,
+            messageVi:`[${vp.label}] Lời mở đầu đang chỉ các trục nhưng máy hiện sóng còn bị ẩn. Hiện trục ngay và chỉ cho đường tín hiệu quét theo lời.`});
+        }
+        const labels=await page.locator('svg[data-scope-scale] text').allTextContents();
+        for(const detail of oscilloscopeClaimIssues(labels.join('\n'),opts.expectedScope))
+          issues.unshift({code:'VENDOR_CONTRACT_ERROR',viewport:vp.label,progress:.76,messageVi:`[${vp.label}] ${detail}`});
+      }
+      if (/\bHanziViz\b/.test(opts.html)) {
+        const packaged = new Set(hanziStrokeCharacters(opts.html));
+        const errors = await page.locator('[data-hanzi-error]').evaluateAll(nodes =>
+          nodes.map(node => node.getAttribute('data-hanzi-error')));
+        const chars = await page.locator('[data-hanzi-char]').evaluateAll(nodes =>
+          nodes.map(node => ({char: node.getAttribute('data-hanzi-char') || '', status: node.getAttribute('data-hanzi-status')})));
+        for (const item of chars) {
+          if (opts.hanziSource && !opts.hanziSource.includes(item.char)) errors.push('Chữ ' + item.char + ' thiếu trong nguồn của cảnh.');
+          if (item.status === 'loading' || !packaged.has(item.char)) errors.push('Chưa xác nhận được dữ liệu nét ngoại tuyến cho ' + item.char);
+        }
+        for (const detail of new Set(errors)) issues.unshift({code:'VENDOR_CONTRACT_ERROR', viewport:vp.label,
+          progress:.76, messageVi:'[' + vp.label + '] ' + detail});
+      }
+      if (!pageErrors.length && opts.requiredVendorMethod) {
+        const vendorMounted = await page.evaluate(() => {
+          const proof = (window as unknown as {__lectureVendorMounted?: () => boolean}).__lectureVendorMounted;
+          return Boolean(proof?.());
+        });
+        if (!vendorMounted) issues.unshift({
+          code:'VENDOR_NOT_RENDERED',viewport:vp.label,progress:.76,
+          messageVi:`[${vp.label}] ${opts.requiredVendorMethod} chưa dựng được mô hình nhìn thấy trong cảnh.`,
+        });
+      }
       page.off('pageerror', onPageError);
-      // If JS crashed on 16:9, no need to repeat on 9:16
-      if (issues.some((i) => i.code === 'JS_RUNTIME_ERROR')) break;
+      if (pageErrors.length) {
+        // A vendor can record a specific data error and then throw during startup, before geometry checks run.
+        const contractErrors = await page.evaluate(() => {
+          const errors = (window as unknown as {__H5_CONTRACT_ERRORS__?:unknown}).__H5_CONTRACT_ERRORS__;
+          return Array.isArray(errors) ? errors.slice(0,2).map(String) : [];
+        });
+        for (const detail of contractErrors) issues.unshift({
+          code:'VENDOR_CONTRACT_ERROR',viewport:vp.label,progress:0,
+          messageVi:`[${vp.label}] Lỗi hợp đồng dữ liệu thư viện: ${detail}`,
+        });
+        issues.unshift({
+          code: 'JS_RUNTIME_ERROR', viewport: vp.label, progress: errorsAtLoad ? 0 : 0.76,
+          messageVi: `[${vp.label}] Lỗi JavaScript lúc chạy: ${pageErrors[0].slice(0, 140)}`,
+        });
+      }
+      if (issues.some(issue => issue.code === 'JS_RUNTIME_ERROR')) break;
     }
 
     // Deduplicate identical messages
@@ -2442,12 +3941,13 @@ export async function verifyH5InBrowser(
     };
   } catch {
     // Never break generation if Chromium transiently crashes — degrade gracefully
-    return { ok: true, skipped: true, durationMs: Date.now() - t0, issues: [] };
+    return unavailableBrowserResult(Date.now() - t0);
   } finally {
     if (context) {
       await context.close().catch(() => {});
     }
     pool.activeChecks = Math.max(0, pool.activeChecks - 1);
+    if (browser) leases.release(browser);
     pool.completedChecks = (pool.completedChecks || 0) + 1;
     if (pool.activeChecks === 0 && pool.completedChecks >= MAX_CHECKS_BEFORE_RECYCLE) {
       pool.completedChecks = 0;

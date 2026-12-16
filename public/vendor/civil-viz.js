@@ -1009,6 +1009,7 @@
       svg.appendChild(g);
 
       function renderNodeState() {
+        lblTxt.textContent = nd.label;
         var pressure = Math.round((Number(nd.headM) - Number(nd.elevM)) * 10) / 10;
         var low = !nd.isPump && pressure < minP;
         var col = nd.isPump ? '#0369A1' : low ? '#DC2626' : '#059669';

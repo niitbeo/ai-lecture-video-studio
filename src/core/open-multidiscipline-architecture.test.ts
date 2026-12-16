@@ -44,18 +44,24 @@ import {
 } from '@/core/textbook-outline-parser';
 
 describe('Open Multi-Discipline Architecture (7 Core Skins + 24 Auto Sim Libraries + 4 Chapter Pedagogies)', () => {
-  it('exposes 7 discipline-free Core Visual Backgrounds with 0-token CSS skin switching and smart light default', () => {
-    expect(CORE_VISUAL_BACKGROUNDS).toHaveLength(7);
+  it('distinguishes an IP prefix from a word affix and assigns the syntax plugin for English negation', () => {
+    expect(detectBeatDomainSimCandidates('Bảng tuyến R1 và tiền tố khớp dài nhất')).not.toContain('WhiteboardViz.conceptPin');
+    expect(detectBeatDomainSimCandidates('Tiền tố un- và hậu tố -less')).toContain('WhiteboardViz.conceptPin');
+    const plan=planEpisodeVisualVariety([{id:'syntax',title:'Cấu trúc phủ định trong tiếng Anh',
+      narration:'I do not agree. Giữ đúng thứ tự của từng từ.',visualMode:'h5-scene'}])[0];
+    expect(plan.teachingDesign?.engine).toBe('EditorialViz.syntaxTree');
+  });
+  it('exposes 4 canonical Light/Dark Core Visual Backgrounds with 0-token CSS skin switching and smart light default', () => {
+    expect(CORE_VISUAL_BACKGROUNDS).toHaveLength(4);
     const ids = CORE_VISUAL_BACKGROUNDS.map((b) => b.artStyleId);
     expect(ids).toEqual([
-      'editorial-flat-vector',
-      'edu-whiteboard',
-      'edu-swiss-academic',
       'classic-clean',
+      'editorial-flat-vector',
       'edu-dark-keynote',
-      'edu-chalkboard',
       'edu-blueprint',
     ]);
+    expect(CORE_VISUAL_BACKGROUNDS.filter((b) => b.toneTagVi === 'Nền Sáng')).toHaveLength(2);
+    expect(CORE_VISUAL_BACKGROUNDS.filter((b) => b.toneTagVi === 'Nền Tối')).toHaveLength(2);
 
     for (const bg of CORE_VISUAL_BACKGROUNDS) {
       // Every core background MUST emit instant 0-token skin CSS in Edit Video
@@ -446,6 +452,41 @@ describe('Open Multi-Discipline Architecture (7 Core Skins + 24 Auto Sim Librari
       }),
     ).toBe(true);
 
+    // Context-aware selective photo mode in auto-hybrid:
+    // Real-world physical contexts (ports/logistics, retail business, hospitality/travel, interior spaces) allow 1–2 selective split photo slides,
+    // while strict-source PDFs and abstract formulas/code/ledgers stay 100% H5!
+    for (const [domain, prompt] of [
+      ['Logistics', 'Giải mã trực quan Incoterms 2020: container từ cảng bốc lên tàu biển đến cảng dỡ'],
+      ['Quản trị Kinh doanh', '5 áp lực Michael Porter và Ma trận SWOT cho doanh nghiệp bán lẻ siêu thị'],
+      ['Du lịch - Khách sạn', 'Quy trình đón tiếp khách tại khách sạn 5 sao và hành trình du lịch di sản'],
+    ]) {
+      expect(
+        shouldEnableInternetRealPhotos({
+          visualMixMode: 'auto-hybrid',
+          domain,
+          prompt,
+          hasUploadedImages: false,
+        }),
+      ).toBe(true);
+    }
+    expect(
+      shouldEnableInternetRealPhotos({
+        visualMixMode: 'auto-hybrid',
+        domain: 'Logistics',
+        prompt: 'Incoterms 2020 từ giáo trình PDF',
+        hasUploadedImages: false,
+        hasStrictSourceDocs: true,
+      }),
+    ).toBe(false);
+    expect(
+      shouldEnableInternetRealPhotos({
+        visualMixMode: 'auto-hybrid',
+        domain: 'Kế toán',
+        prompt: 'Phương trình kế toán cơ bản và định khoản Nợ – Có trên tài khoản chữ T',
+        hasUploadedImages: false,
+      }),
+    ).toBe(false);
+
     // 2. Full-page A4 scanned PDF pages (`— Trang X (Hình Y)` at ~566×800) are detected so raw page scans never flood slides
     expect(
       isFullPagePdfScanAsset({
@@ -539,7 +580,8 @@ describe('Open Multi-Discipline Architecture (7 Core Skins + 24 Auto Sim Librari
     const pomoJit = buildJustInTimeMicroRecipe(pomoPlans[1], neutralDna, pomoBeats[1].narration);
     expect(pomoJit).not.toContain('ThreeViz.cylinderCutaway');
     expect(pomoJit).not.toContain('ThreeViz.customAssembly');
-    expect(pomoJit).toContain('<svg viewBox=');
+    expect(pomoJit).toContain('data-learning-model="event-trace"');
+    expect(pomoJit).toContain('window.__seek(p)');
 
     // If an LLM ever tries to emit ThreeViz.cylinderCutaway on Pomodoro, auditH5VarietyCompliance rejects it immediately
     const rogueCylinder = auditH5VarietyCompliance(
@@ -641,7 +683,7 @@ describe('Open Multi-Discipline Architecture (7 Core Skins + 24 Auto Sim Librari
       { topic: 'Truyền động Cầu H', text: 'Mạch cầu H đảo chiều động cơ một chiều bằng 4 khóa bán dẫn', expected: 'PhysicsViz.hBridge' },
       { topic: 'Điều khiển tự động PID', text: 'Đáp ứng quá độ bộ điều khiển tự động PID giảm độ vọt lố overshoot', expected: 'PhysicsViz.pidStepResponse' },
       { topic: 'Hệ thống điện Cao áp', text: 'Sơ đồ đơn tuyến lưới điện trạm biến áp 220kV và trào lưu công suất', expected: 'PhysicsViz.powerGrid' },
-      { topic: 'Sức bền vật liệu Dầm', text: 'Biểu đồ mô-men uốn, lực cắt và độ võng của dầm chịu tải phân bố', expected: 'PhysicsViz.beamStress' },
+      { topic: 'Sức bền vật liệu Dầm', text: 'Biểu đồ mô-men uốn và độ võng của dầm chịu tải tập trung giữa nhịp', expected: 'PhysicsViz.beamStress' },
       { topic: 'Vi điều khiển Giao thức I2C', text: 'Giản đồ xung số đồng bộ tín hiệu Clock và Data trên bus I2C', expected: 'WaveViz.timing' },
       { topic: 'Hóa hữu cơ Phân tử', text: 'Cấu tạo phân tử vòng benzen C6H6 và liên kết cộng hóa trị', expected: 'ChemViz.molecule' },
       { topic: 'Hóa đại cương Phản ứng', text: 'Phương trình phản ứng hóa học oxi hóa khử có chất xúc tác tạo kết tủa', expected: 'ChemViz.reaction' },
@@ -710,9 +752,13 @@ describe('Open Multi-Discipline Architecture (7 Core Skins + 24 Auto Sim Librari
         engineHint: 'ThreeViz.cylinderCutaway', // Rogue 3D hint on Law topic -> MUST be overridden!
       },
     ]);
-    expect(tierPlans[1].preferredSimEngine).toBe('EChartsViz.funnel');
+    // A named chart hint does not supply measurements. Keep the learning process
+    // rather than inventing funnel values just to honor a cosmetic engine quota.
+    expect(tierPlans[1].preferredSimEngine).toBe('custom-svg-metaphor');
+    expect(tierPlans[1].teachingDesign?.representation).toBe('condition-evaluation');
     const funnelJit = buildJustInTimeMicroRecipe(tierPlans[1], neutralDna, 'Khách hàng đi từ chú ý đến quyết định mua');
-    expect(funnelJit).toContain('EChartsViz.funnel("#sim"');
+    expect(funnelJit).toContain('data-learning-role');
+    expect(funnelJit).not.toContain('EChartsViz.funnel("#sim"');
 
     expect(tierPlans[2].preferredSimEngine).toBe('custom-svg-metaphor');
     const maslowJit = buildJustInTimeMicroRecipe(tierPlans[2], neutralDna, 'Năm bậc tháp nhu cầu Maslow');
@@ -840,14 +886,15 @@ describe('Open Multi-Discipline Architecture (7 Core Skins + 24 Auto Sim Librari
     expect(themedErdShell).not.toMatch(/\.h5-stage\[data-shell="sim-right-notes-left"\]\s*\.h5-sim-pane\s*\{[^}]*flex-direction:\s*column\s*!important/);
     expect(themedErdShell).toContain(':where(.h5-sim-pane)');
 
-    // 6. Warm cream editorial skin must use subtle 36px square grid + explicit background-size !important (NEVER horizontal 26px zebra stripes!)
+    // 6. Warm cream editorial skin must use clean canonical surface tokens + radial background (NEVER horizontal 26px zebra stripes!)
     for (const bg of CORE_VISUAL_BACKGROUNDS) {
       const skinCss = buildVisualArtStyleSkinCss(bg.artStyleId);
       expect(skinCss).toContain('background-size:');
       expect(skinCss).not.toContain('100% 26px');
     }
     const editorialSkin = buildVisualArtStyleSkinCss('editorial-flat-vector');
-    expect(editorialSkin).toContain('36px 36px, 36px 36px, 100% 100% !important');
+    expect(editorialSkin).toContain('#F6F5F0');
+    expect(editorialSkin).toContain('--st-bg: #F6F5F0');
   });
 
   it('enforces Motion-First & Zero-CSS-War 5-Pillar Architecture (7 Cinematic Archetypes >=30% frameless, @layer studio-stagekit 0 !important, defensive polyfill auto-strip, and single-beat regen freedom)', () => {
@@ -872,10 +919,10 @@ describe('Open Multi-Discipline Architecture (7 Core Skins + 24 Auto Sim Librari
 
     expect(uniqueArchetypes.size).toBeGreaterThanOrEqual(4);
     expect(framelessCount / h5Plans.length).toBeGreaterThanOrEqual(0.3);
-    expect(h5Plans[h5Plans.length - 1].sceneArchetype).toBe('editorial-takeaway');
-    for (let i = 1; i < archetypes.length; i++) {
-      expect(archetypes[i], `Adjacent duplicate archetype at H5 beat #${i}`).not.toBe(archetypes[i - 1]);
-    }
+    expect(h5Plans.at(-1)?.teachingDesign?.phase).toBe('closing');
+    expect(h5Plans.at(-1)?.sceneArchetype).not.toBe('editorial-takeaway');
+    expect(h5Plans.at(-1)?.teachingDesign?.preserveModel).toBe(true);
+    expect(h5Plans.every(p=>p.teachingDesign?.operation && p.teachingDesign?.representation)).toBe(true);
 
     // enforceStageShellInHtml preserves open StageKit DOM (.st-canvas) and stamps data-archetype cleanly
     const framelessPlan = h5Plans.find((p) => p.sceneArchetype === 'frameless-canvas')!;

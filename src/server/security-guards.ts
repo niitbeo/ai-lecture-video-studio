@@ -171,8 +171,8 @@ export function resolveSafeApiKeyForProbe(params: {
     return { ok: true, apiKeyToUse: savedKey };
   }
   try {
-    const origHost = new URL(origBase).hostname.toLowerCase();
-    const nextHost = new URL(nextBase).hostname.toLowerCase();
+    const origHost = new URL(origBase).origin.toLowerCase();
+    const nextHost = new URL(nextBase).origin.toLowerCase();
     if (origHost !== nextHost) {
       return {
         ok: false,

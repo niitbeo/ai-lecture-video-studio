@@ -54,6 +54,19 @@ pnpm tts:local
 
 ---
 
+### Bảo vệ Studio và chạy worker (bản sửa 11/12/2026)
+
+- Khi mở Studio cho máy khác, đặt `STUDIO_ACCESS_TOKEN` trong `.env.local` rồi khởi động lại. Trình duyệt đăng nhập tại `/studio-login` bằng token này; API nội bộ hỗ trợ header `x-studio-token`. Nếu để trống, Studio giữ chế độ local không yêu cầu đăng nhập. API `/api/v1/*` vẫn dùng API key/scopes riêng.
+- `allowedFrameAncestors` trong chính sách embed được áp dụng thành CSP trên trang embed và HTML export. `publicByLink` quyết định việc mở bài qua link; tệp audio/model riêng được cấp URL ký có hạn một giờ cho player/renderer.
+- Public generation và public MP4 export lưu task/checkpoint trong bảng PostgreSQL `studio_tasks`; nếu không cấu hình PostgreSQL, lưu ở `data/durable-tasks/` trên đĩa bền vững của cùng máy. Worker tự chạy cùng server Node. Worker riêng: `pnpm worker`; đặt `DISABLE_EMBEDDED_WORKERS=1` cho tiến trình web nếu dùng worker riêng. Các tiến trình phải dùng cùng DB, thư mục media và `STUDIO_SIGNING_SECRET` (hoặc cùng `STUDIO_ACCESS_TOKEN`). Pool PostgreSQL tối thiểu 4 connection.
+- Worker tiếp tục task chưa hoàn tất sau restart, tái sử dụng storyboard/H5 đã checkpoint và lưu sau từng wave. Cuộc gọi AI/TTS bị ngắt trước khi ghi checkpoint có thể phải gọi lại. Webhook có retry bền vững và header `X-ALV-Event-Id`; bên nhận cần chống xử lý trùng theo ID này. Không cam kết exactly-once với dịch vụ ngoài.
+- Chạy worker dưới process supervisor để tự khởi động lại. Môi trường serverless không có đĩa bền vững cần PostgreSQL và worker Node riêng; fallback file chỉ dành cho cùng một máy.
+- Dự án có `revision`; `PATCH /api/projects` với revision cũ trả `409 CONFLICT`. Tải lại dự án trước khi gửi tiếp; không tự ghi đè khi có xung đột. Chi phí provider được ghi bằng event ID để tránh ghi trùng khi tiếp tục checkpoint.
+- Khi Chrome không chạy hoặc `H5_BROWSER_VERIFY=0`, hệ thống báo không thể kiểm chứng H5 thay vì coi là đạt. Kiểm thử unit vẫn có chế độ bỏ qua Chrome; kiểm thử thật: `H5_VISUAL_REGRESSION=1 pnpm exec vitest run src/server/browser-h5-verifier.visual.test.ts src/core/h5-frame-bridge.visual.test.ts`.
+- Kiểm tra PostgreSQL tùy chọn: `pnpm exec tsx scripts/verify-persistence.mts`. Lệnh tạo schema tạm riêng và xóa sau khi chạy, cần quyền tạo schema.
+
+Chi tiết sửa lỗi và bằng chứng: [Báo cáo khắc phục 11/12/2026](docs/FIX_REPORT_2026-12-11.md).
+
 ## 3. Cẩm Nang Kỹ Thuật Triển Khai Thực Tế Cho Trường Đại Học (400 Giảng Viên)
 
 Phần này tổng hợp từ **số liệu đo tải thực tế 10 người dùng đồng thời** trên `Apple M2 (8 cores, 16GB RAM, PostgreSQL 16.15)` và ngoại suy chuẩn kỹ thuật cho **400 giảng viên soạn bài thường xuyên**.
@@ -205,3 +218,96 @@ server {
   3. **Chuyển hàng đợi in-memory (`concurrency-queue.ts`) sang `Redis + BullMQ`:** Tách Worker MP4 sang Server 2 và giữ nguyên trạng thái job khi restart server.
   4. **Chạy cụm 4–6 process `local-tts/server.py`** (systemd/supervisor) phía sau Nginx `upstream vieneu_tts_pool`.
   5. **Đặt hạn mức (Quota) theo Giảng viên / Khoa** dựa trên bảng `token_usage_ledger` có sẵn trong PostgreSQL.
+
+---
+
+## 4. Hồ sơ Lĩnh vực Ngoại ngữ — Kiến trúc & Quy chuẩn Đã Hoàn thiện (15/12/2026)
+
+Phần này chốt lại toàn bộ những gì đã xây dựng và kiểm định cho mảng **Ngoại ngữ (Tiếng Anh · Tiếng Trung · Tiếng Nhật)** để làm chuẩn tham chiếu lâu dài, tránh trùng lặp hoặc vô tình làm hỏng khi phát triển sang các lĩnh vực khác (CNTT, Kinh tế, Kiến trúc…).
+
+### 4.1. Thư viện Sư phạm Ngoại ngữ `LangViz` (`public/vendor/lang-viz.js`)
+Hệ thống không dùng biểu đồ kỹ thuật/sơ đồ máy móc cho bài Ngoại ngữ mà dùng bộ 7 mô-đun tương tác riêng trong `LangViz`:
+- `LangViz.sentenceSurgery`: mổ xẻ câu sai → câu chuẩn bản xứ (hỗ trợ 1–4 câu qua `opts.items`, tự động diff cụm từ khác biệt, tự xếp lưới `2×2` trên `16:9` kể cả trong khung `hero-stat-spotlight` khi `hostW >= 370px`, và xếp 1 cột thoáng trên `9:16`).
+- `LangViz.tenseTimeline`: trục thời gian thì/trạng thái (vẽ đường `NOW` đứt nét tách khỏi vùng nhãn chữ + nền pill bảo vệ chữ + giới hạn chiều cao SVG `<= 178px`, không cắt ngang văn bản).
+- `LangViz.conjugationBoard`: bảng chia động từ/quy tắc (hỗ trợ cả `opts.rows` lẫn `opts.groups` theo nhóm ngôi/thì/cách).
+- `LangViz.syntaxLego`: ghép khối trật tự từ / cấu trúc câu từng mảnh theo nhịp giọng nói.
+- `LangViz.dialogueStage`: sân khấu hội thoại 2 vai thực tế có highlight lượt nói theo tiến độ.
+- `LangViz.idiomCard`: thẻ từ vựng / thành ngữ / quy tắc chính tả kèm phiên âm IPA / Pinyin / Romaji.
+- `LangViz.contrastMatrix`: bảng đối chiếu cặp từ dễ nhầm (Homonyms, sắc thái, thể lịch sự/thân mật).
+- **Chống rơi về dữ liệu mẫu mặc định:** cả 7 hàm đều gắn cờ `data-vendor-fallback-demo="1"` nếu AI truyền sai tên khóa dữ liệu, và `src/server/browser-h5-verifier.ts` chặn ngay bằng lỗi `VENDOR_CONTRACT_ERROR`.
+
+### 4.2. Luật Đa dạng, Chống lặp & Chống nhiễu Kỹ thuật
+- **Cấm ẩn dụ kỹ thuật trên toàn bộ tập Ngoại ngữ** (`src/core/episode-visual-variety.ts` — `isLanguageEpisode`): chặn `MetaphorViz.prismFilter`, `nestedLayers`, `xrayDiff`, `balanceScale`, `entityFlow`, `documentErosion`, `anchorDrift`, `SimViz.*` và biểu đồ `EChartsViz` không có số liệu trên mọi cảnh của bài Ngoại ngữ.
+- **Chống lặp engine liên tiếp** (`src/core/episode-visual-variety.ts`): vòng `planTeachingDesign` cấm lặp cùng một engine `LangViz.*` ở 2 cảnh liền kề và giới hạn trần mỗi tập (`<= 3` lần/engine, `<= 2` lần cho `tenseTimeline`).
+- **Nhận diện rộng bài Ngoại ngữ** (`src/core/teaching-design.ts`): mở rộng regex nhận diện chính tả, từ đồng âm, viết hoa, dấu câu, bài tập thực hành (`spelling`, `homonym`, `exercise`, `capitalization`…) để luôn định tuyến sang `LangViz`.
+- **Bảo vệ dấu nháy đơn tiếng Anh** (`src/core/source-validation.ts`): dùng lookbehind `(?<!['’A-Za-z])` để các dạng viết tắt như `It's = It + is` không bị nhận nhầm là công thức toán học.
+
+### 4.3. Chuẩn Bố cục `16:9` · `9:16` & 4 Giao diện (2 Sáng · 2 Tối)
+- **4 giao diện thống nhất** (2 Sáng: `cream-editorial`, `paper-clean` · 2 Tối: `obsidian-dark`, `midnight-navy`):
+  - Bảo vệ tương phản nền tối trong `src/core/video-dsl.ts` (`harmonizeDarkSurfaces()`, chạy kiểm tra lại ở cuối tiến trình `p >= 0.70`, tắt transition gây mờ chữ và giữ nút tương tác chữ trắng `#F8FAFC`).
+  - Các cảnh DSL `language-indigo` tự nhận bảng màu giấy kem ấm `cream-editorial` thay vì nền xám lạnh (`src/core/scene-dsl-compiler.ts`).
+- **Chuẩn điện thoại dọc `9:16` (`540×960` & khung Studio `350×622`):**
+  - Tiêu đề `.h5-hdr` neo gọn phía trên (`justify-content: flex-start; padding: 36px 18px 112px`).
+  - Nội dung `.h5-body` tự căn giữa thoáng đều ở vùng giữa (`flex: 1 1 auto; justify-content: safe center; gap: 20px`), `subtitleReserve = 11.8%` chống chạm phụ đề, và khóa `safe center !important` chống tràn ngược lên tiêu đề.
+  - `LangViz` có bộ quy tắc `@media (max-aspect-ratio: 1 / 1)` giãn padding thẻ và khoảng cách hàng riêng cho điện thoại.
+
+### 4.4. Kho Mẫu & Giáo trình Ngoại ngữ Đã Kiểm định
+- **Trang chủ (`src/components/OpenMaicHomeHub.tsx`):** Khối **Mẫu bài giảng Ngoại ngữ (3 Anh · 3 Trung · 3 Nhật)** sẵn sàng bấm demo ngay.
+- **Chuỗi giáo trình theo chương trong PostgreSQL:**
+  - *Tiếng Anh: Business English for Success* (đã sinh & kiểm định trọn vẹn từ **C1.1 → C2.4**, gồm 45/45 slide gần nhất ở C2.2–C2.4 đạt 0 lỗi tương phản nền tối, 0 lặp liền kề, 0 đè phụ đề).
+  - *Tiếng Nhật Sơ cấp (N5): Beginning Japanese I* & *Tiếng Trung Sơ cấp (HSK 1): Elementary Chinese I*.
+- **Lệnh kiểm thử hồi quy nhanh khi nâng cấp các ngành khác:**
+  ```bash
+  pnpm vitest run src/core/episode-visual-variety.test.ts
+  ```
+  *(Khi chỉnh sửa `video-dsl.ts` hoặc `lang-viz.js`, luôn kiểm chứng bằng `verifyH5InBrowser(..., { checkBothAspectRatios: true })` trên cả `16:9` và `9:16`, cả giao diện sáng và tối để không làm hồi quy mảng Ngoại ngữ.)*
+
+---
+
+## 5. Nâng cấp Kiến trúc Đa ngành, Đa dạng Mô phỏng & Tối ưu LMS HTML (15–16/12/2026)
+
+### 5.1. Kiến trúc 5 Skill Packs theo Đúng Khối Ngành Đào Tạo (`src/core/skill-packs/packs.ts`)
+Hệ thống phân luồng sư phạm, bộ công cụ trực quan hóa và luật hậu kiểm riêng cho từng khối ngành (kiểm thử tự động qua `pnpm verify:domains` — **63/63 tests**):
+
+| Khối ngành | Thư viện / Engine chuyên biệt (100% offline) | Kho Prompt mẫu & Giáo trình tích hợp |
+|---|---|---|
+| **Ngoại ngữ** *(Anh · Trung · Nhật)* | `LangViz` (7 mô-đun) · `HanziViz` (nét chữ Hán) | 9 mẫu (3 Anh · 3 Trung · 3 Nhật) + 3 giáo trình PDF theo chương |
+| **CNTT** *(Mạng · Lập trình · CTDL · AI)* | `AlgoViz` · `FlowLayout` · `TechIcons` (155+ icon Lucide & CNTT) · `Cyber3DViz` · `PythonLab` | 9 mẫu (Mạng · Lập trình · AI) + 3 giáo trình PDF (*Computer Networks*, *Open Data Structures*, *Machine Learning*) |
+| **Kinh tế** *(Kế toán · QTKD · Tài chính – NH · Logistics)* | `FinanceViz` · `EChartsViz` (**11 loại biểu đồ**) · `MetaphorViz` · Ảnh thật chọn lọc (`canva-split`) | 12 mẫu chia 4 cột (KT · QTKD · TC-NH · Logistics) + 4 bài mẫu kiểm định 36/36 cảnh |
+| **Kiến trúc · Nội thất · Thiết kế Đồ họa** | `SketchViz` (Rough.js) · `InteriorViz` · `ThreeViz` · `Cad3DViz` · `DesignViz` | Hỗ trợ mặt cắt 3D, sa bàn nắng/gió, bản vẽ kỹ thuật |
+| **Điện – Điện tử · Xây dựng – Cầu đường · Du lịch** | `PhysicsViz` · `CivilViz` · `GeoViz` · `HospitalityViz` · `ProjectViz` · `MathViz` | Hỗ trợ mạch điện, đáp ứng bước/Bode, kết cấu, hành trình & dự toán |
+
+### 5.2. Đa dạng hóa Mô phỏng & Ảnh thật Có Chọn Lọc
+- **Mở khóa đủ 11 loại biểu đồ `EChartsViz`** (`waterfall`, `stackedBar`, `horizontalBar`, `donut`, `radar`, `funnel`, `scatter`, `gauge`, `line`, `bar`, `pie`) kết hợp cơ chế giới hạn tần suất `DOMAIN_WIDGET_CAPS` trong `src/core/episode-visual-variety.ts` (`FinanceViz.* <= 2` lần/tập, `MetaphorViz.balanceScale <= 1` lần/tập, cấm lặp engine ở 2 cảnh liền kề).
+- **Chèn ảnh thật có chọn lọc theo ngữ cảnh** (`src/server/llm-storyboard-engine.ts`): chỉ bật `canva-split` (ảnh thật Pexels/Pixabay/Wikimedia, 0 token AI) tối đa 1–2 cảnh khi chủ đề gắn với thực tế vật lý (cảng biển, container, công trình, du lịch, thiết bị…); tuyệt đối không chèn ảnh vào cảnh mở đầu, cảnh tổng kết, 2 cảnh liền nhau hoặc chế độ khóa giáo trình `strict-source`.
+- **Tách bạch 2 luồng sản phẩm:** Tab **Bài giảng Video** chạy thụ động chuẩn video (không đòi hỏi nút tương tác/Reset/Python Lab); Tab **Mô phỏng Động** giữ nguyên sân khấu đơn tương tác có thanh trượt, xoay 3D và câu hỏi kiểm chứng.
+- **Hậu kiểm pixel thật trên cả `16:9` & `9:16`** (`src/server/browser-h5-verifier.ts`): tự động kiểm tra chồng chữ, tràn khung, mũi tên đứt đoạn, thời gian đọc và độ tương phản trên cả 4 bảng màu nền chuẩn chống mỏi mắt (*Giấy Kem Ấm*, *Giấy Mỹ Thuật Trắng Ngà*, *Đá Phiến Tối*, *Xanh Bản Vẽ Đậm*).
+
+### 5.3. Nâng cấp Trình dựng Timeline & Nén Siêu nhẹ Gói HTML5 LMS Offline
+- **Trình dựng bài giảng (`src/components/VideoStudioApp.tsx`):**
+  - Kim đỏ trên timeline luôn bắt đầu đúng tại **`00:00.0`** khi mở/tạo bài giảng, đồng thời khung xem trước hiển thị trọn vẹn trạng thái đã vẽ đủ của cảnh #1 (`progress = 0.85` khi tạm dừng ở `00:00.0`).
+  - Thanh thông báo lỗi/trạng thái cố định trên cùng (`sticky top-0 z-40`); khi bấm **`</> LMS`** lúc bài chưa duyệt hoặc chưa có giọng đọc, tự chuyển sang Tab 3 kèm thông báo rõ lý do và nút **`Tải bản xem thử HTML (chưa duyệt)`** (giữ nguyên hàng rào kiểm duyệt `assertLectureReady` cho bản xuất LMS chính thức và Public API `/api/v1/*`).
+- **Tối ưu dung lượng gói HTML5 LMS offline (`src/server/lms-html-exporter.ts` & `src/core/video-dsl.ts`):**
+  - Quét thư viện trên H5 gốc (trước khi chèn `h5FrameBridgeScript` & `vendorContractGuardScript`), loại bỏ triệt để tình trạng nhúng nhầm 29 thư viện và gần 1 MB KaTeX/MathEngine vào các bài không có công thức toán.
+  - Khử trùng lặp toàn bộ khối `<style>`/`<script>` khung giao diện lặp lại giữa các cảnh (`SHARED_BLOCKS`) và nén Gzip level 9 (`BUNDLE_GZ`, giải nén tự động trong trình duyệt bằng `DecompressionStream('gzip')` trong ~15 ms).
+  - **Kết quả đo thực tế:**
+    - Bài giảng 9 cảnh không audio: **`7.74 MB` → `0.88 MB`** (*giảm 8.8×*).
+    - Bài giảng 9 cảnh kèm đầy đủ 9 file MP3 giọng đọc: **`9.63 MB` → `2.85 MB`** (*mã HTML/CSS/JS + ECharts + FinanceViz + GSAP chỉ còn ~0.90 MB*).
+    - Bài giảng 15 cảnh kèm 15 file MP3 giọng đọc: **`14.23 MB` → `6.20 MB`** (*giảm 8.0 MB*).
+
+### 5.4. Bộ Lệnh Kiểm thử Chuẩn Trước Khi Push / Phát hành
+```bash
+# 1. Kiểm thử toàn bộ Skill Packs, luật đa dạng & sư phạm 5 khối ngành (63 tests)
+pnpm verify:domains
+
+# 2. Kiểm thử chống phình dung lượng LMS, tương tác offline, H5 bridge & core engine (52 tests)
+H5_VISUAL_REGRESSION=1 pnpm vitest run \
+  src/server/lms-bundle-size.test.ts \
+  src/server/lms-interaction.visual.test.ts \
+  src/server/teaching-public-export.test.ts \
+  src/core/h5-frame-bridge.visual.test.ts \
+  src/core/video-dsl.test.ts
+
+# 3. Kiểm tra biên dịch & đóng gói production
+pnpm build
+```

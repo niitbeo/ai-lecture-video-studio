@@ -49,7 +49,23 @@
   function ensureCanvas(target, opts) {
     var el = elOf(target);
     if (!el) return null;
-    if (el.tagName && el.tagName.toLowerCase() === 'canvas') {
+    // A single plot and its caption can use the vertical space of the slide.
+    // Keep explicit dashboard, split-panel and multi-chart layouts intact.
+    var isCanvas = el.tagName.toLowerCase() === 'canvas';
+    var host = isCanvas ? el.parentElement : el;
+    var body = host && host.closest('.h5-stage > .h5-body');
+    if (body && Array.from(body.children).every(function (child) {
+      return child === host || (child.matches('.st-canvas,.st-arena') && child.children.length === 1 && child.firstElementChild === host) || child.matches('.st-caption');
+    }) && host !== body) {
+      host.setAttribute('data-chartviz-main', '');
+      if (!document.getElementById('chartviz-portrait-plot')) {
+        var style = document.createElement('style');
+        style.id = 'chartviz-portrait-plot';
+        style.textContent = '@media(max-aspect-ratio:1/1){.h5-stage [data-chartviz-main]{height:min(54vh,128vw)!important;min-height:min(54vh,128vw)!important}}';
+        document.head.appendChild(style);
+      }
+    }
+    if (isCanvas) {
       return el;
     }
     el.style.position = el.style.position || 'relative';
@@ -68,28 +84,55 @@
     return 1 - Math.pow(1 - x, 3);
   }
 
-  function formatNum(v, unit) {
-    var n = Number(v) || 0;
-    var abs = Math.abs(n);
+  // Empty cells are unobserved. Preserve them through every animation frame.
+  function observation(value) {
+    if (value == null || (typeof value === 'string' && !value.trim())) return null;
+    var n = typeof value === 'number' || typeof value === 'string' ? Number(value) : NaN;
+    if (!Number.isFinite(n)) throw new Error('ChartViz: giá trị biểu đồ phải là số hữu hạn hoặc ô trống.');
+    return n;
+  }
+
+  var numberFormat = new Intl.NumberFormat('vi-VN', {maximumSignificantDigits: 17});
+  function formatNum(n, unit) {
     var u = String(unit || '').trim();
-    // Auto-compact large VND/currency values so adjacent waterfall/bar labels NEVER collide!
-    if (abs >= 1000000) {
-      var m = n / 1000000;
-      var mTxt = Math.abs(m - Math.round(m)) < 0.05 ? String(Math.round(m)) : m.toFixed(1);
-      return mTxt + (/vnd|đ|vnđ/i.test(u) || !u ? ' tr' : 'M ' + u);
-    }
-    if (abs >= 100000 && /vnd|đ|vnđ/i.test(u)) {
-      var k = Math.round(n / 1000);
-      return k + 'k';
-    }
-    var txt =
-      abs >= 1000
-        ? Math.round(n).toLocaleString('vi-VN')
-        : Math.abs(n - Math.round(n)) < 0.05
-          ? String(Math.round(n))
-          : n.toFixed(1);
-    if (!u) return txt;
-    return u === '%' || u === '°' || u === 'đ' ? txt + u : txt + ' ' + u;
+    return numberFormat.format(n) + (u && !['%', '°', 'đ'].includes(u) ? ' ' : '') + u;
+  }
+
+  // Chart.js accepts an array of lines for a category tick. Keep the underlying
+  // category string intact so tooltips, seeking and source comparisons use it.
+  function categoryTick(value) {
+    var label = this.getLabelForValue(value);
+    if (typeof label !== 'string') return label;
+    var ctx = this.chart.ctx;
+    var count = Math.max(1, this.chart.data.labels.length);
+    var width = this.axis === 'y' ? this.chart.width * 0.34 : (this.chart.width - 68) / count - 8;
+    width = Math.max(46, Math.min(200, width));
+    ctx.save();
+    ctx.font = '600 11px system-ui, sans-serif';
+    try {
+      if (ctx.measureText(label).width <= width) return label;
+      var lines = [], line = '';
+      label.split(/\s+/).forEach(function (word) {
+        var joined = line ? line + ' ' + word : word;
+        if (line && ctx.measureText(joined).width > width) {
+          lines.push(line);
+          line = '';
+        }
+        if (ctx.measureText(word).width <= width) {
+          line = line ? line + ' ' + word : word;
+        } else {
+          Array.from(word).forEach(function (letter) {
+            if (line && ctx.measureText(line + letter).width > width) {
+              lines.push(line);
+              line = '';
+            }
+            line += letter;
+          });
+        }
+      });
+      if (line) lines.push(line);
+      return lines;
+    } finally { ctx.restore(); }
   }
 
   function resolveHexColor(color, fallbackHex) {
@@ -142,7 +185,7 @@
             var rawVal = ds._displayValues ? ds._displayValues[idx] : ds.data[idx];
             if (rawVal === null || rawVal === undefined) return;
             var numVal = Array.isArray(rawVal) ? rawVal[1] - rawVal[0] : Number(rawVal);
-            if (!Number.isFinite(numVal) || (Math.abs(numVal) < 0.001 && !isWaterfall)) return;
+            if (!Number.isFinite(numVal)) return;
             var prefix = isWaterfall && ds._isDelta && ds._isDelta[idx] && numVal > 0 ? '+' : '';
             var label = prefix + formatNum(numVal, unit);
             ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
@@ -261,11 +304,11 @@
           ? opts.categories
           : [];
     var rawDatasets = normalizeChartDatasets(opts, 'Giá trị');
+    rawDatasets.forEach(function (ds) { ds.data = Array.from(ds.data, observation); });
     var unit = (opts && opts.unit) || '';
     var horizontal = Boolean(opts && opts.horizontal);
     var isStacked = Boolean(opts && (opts.stack || opts.stacked) && rawDatasets.length > 1);
 
-    var maxAbs = 1;
     var minVal = 0;
     var maxVal = 0;
     if (isStacked) {
@@ -281,7 +324,6 @@
           if (n >= 0) posS += n;
           else negS += n;
         });
-        maxAbs = Math.max(maxAbs, Math.abs(posS), Math.abs(negS));
         if (posS > maxVal) maxVal = posS;
         if (negS < minVal) minVal = negS;
       }
@@ -289,7 +331,6 @@
       rawDatasets.forEach(function (ds) {
         (ds.data || []).forEach(function (v) {
           var n = Number(v) || 0;
-          maxAbs = Math.max(maxAbs, Math.abs(n));
           if (n < minVal) minVal = n;
           if (n > maxVal) maxVal = n;
         });
@@ -311,7 +352,7 @@
       return {
         label: ds.label || 'Series ' + (i + 1),
         data: (ds.data || []).map(function () { return 0; }),
-        _target: (ds.data || []).map(function (v) { return Number(v) || 0; }),
+        _target: ds.data,
         _displayValues: (ds.data || []).map(function () { return 0; }),
         backgroundColor: c,
         borderColor: c,
@@ -340,16 +381,18 @@
         scales: {
           x: {
             stacked: isStacked,
+            title: {display: horizontal && Boolean(unit), text: unit, color: tk.ink},
             grid: { display: horizontal, color: tk.grid },
-            ticks: { color: tk.muted, font: { size: 11, weight: '600' } },
+            ticks: Object.assign({ color: tk.muted, font: { size: 11, weight: '600' } }, horizontal ? {} : {callback:categoryTick,maxRotation:0}),
             suggestedMin: horizontal && hasNegative ? minVal - Math.max(Math.abs(minVal) * 0.36, span * 0.24) : undefined,
             suggestedMax: horizontal ? Math.max(maxVal * (isStacked ? 1.14 : 1.28), hasPositive ? maxVal + span * (isStacked ? 0.12 : 0.22) : 0) : undefined,
           },
           y: {
             stacked: isStacked,
+            title: {display: !horizontal && Boolean(unit), text: unit, color: tk.ink},
             beginAtZero: !hasNegative,
             grid: { display: !horizontal, color: tk.grid },
-            ticks: { color: tk.muted, font: { size: 11, weight: horizontal ? '600' : '500' } },
+            ticks: Object.assign({ color: tk.muted, font: { size: 11, weight: horizontal ? '600' : '500' } }, horizontal ? {callback:categoryTick} : {}),
             suggestedMin: !horizontal && hasNegative ? minVal - Math.max(Math.abs(minVal) * 0.28, span * 0.18) : undefined,
             suggestedMax: !horizontal ? Math.max(maxVal * (isStacked ? 1.14 : 1.22), hasPositive ? maxVal + span * (isStacked ? 0.10 : 0.16) : 0) : undefined,
           },
@@ -366,7 +409,7 @@
         for (var i = 0; i < ds._target.length; i++) {
           var start = (i / count) * 0.28;
           var local = easeOutCubic((clamped - start) / 0.26);
-          ds.data[i] = ds._target[i] * local;
+          ds.data[i] = ds._target[i] === null ? null : ds._target[i] * local;
           // Always show exact target value fading in (NEVER fake mid-animation fractional numbers!)
           ds._displayValues[i] = ds._target[i];
           ds._labelAlpha[i] = local < 0.55 ? 0 : Math.min(1, (local - 0.55) / 0.35);
@@ -396,13 +439,14 @@
       ? wfItems.map(function (it, i) { return it.label || it.name || it.title || ('Mục ' + (i + 1)); })
       : (opts && (opts.labels || opts.categories)) || [];
     var values = wfItems
-      ? wfItems.map(function (it) { return Number(it.value) || 0; })
+      ? wfItems.map(function (it) { return it.value; })
       : (opts && (opts.values || opts.data)) || [];
     var isTotal = wfItems && wfItems.some(function (it) { return typeof it.isTotal === 'boolean'; })
       ? wfItems.map(function (it) { return Boolean(it.isTotal); })
       : (opts && opts.isTotal) || labels.map(function (_, i) { return i === 0 || i === labels.length - 1; });
     var unit = (opts && opts.unit) || '';
 
+    values = Array.from(values, observation);
     var ranges = [];
     var colors = [];
     var isDelta = [];
@@ -411,9 +455,16 @@
     var minY = 0;
 
     for (var i = 0; i < values.length; i++) {
-      var val = Number(values[i]) || 0;
+      var val = values[i];
+      if (val === null || (running === null && !isTotal[i])) {
+        running = null;
+        ranges.push(null);
+        colors.push(tk.muted);
+        isDelta.push(!isTotal[i]);
+        continue;
+      }
       if (isTotal[i]) {
-        var tot = i === 0 ? val : (val !== 0 ? val : running);
+        var tot = val;
         running = tot;
         ranges.push([0, tot]);
         colors.push(i === 0 ? tk.total : (tot >= 0 ? tk.positive : tk.negative));
@@ -433,10 +484,10 @@
 
     var ds = {
       label: 'Dòng tiền',
-      data: ranges.map(function (r) { return [r[0], r[0]]; }),
+      data: ranges.map(function (r) { return r === null ? null : [r[0], r[0]]; }),
       _ranges: ranges,
-      _rawValues: values.map(function (v) { return Number(v) || 0; }),
-      _displayValues: values.map(function (v) { return Number(v) || 0; }),
+      _rawValues: values.slice(),
+      _displayValues: values.slice(),
       _labelAlpha: values.map(function () { return 0; }),
       _isDelta: isDelta,
       backgroundColor: colors,
@@ -457,7 +508,7 @@
         scales: {
           x: {
             grid: { display: false },
-            ticks: { color: tk.ink, font: { size: 11, weight: '700' } },
+            ticks: { color: tk.ink, font: { size: 11, weight: '700' }, callback:categoryTick, maxRotation:0 },
           },
           y: {
             suggestedMin: minY < 0 ? minY * 1.15 : 0,
@@ -477,6 +528,7 @@
         var start = (i / n) * 0.28;
         var local = easeOutCubic((clamped - start) / 0.24);
         var r = ranges[i];
+        if (r === null) continue;
         var base = ds._rawValues[i] < 0 && isDelta[i] ? r[1] : r[0];
         var end = ds._rawValues[i] < 0 && isDelta[i] ? r[0] : r[1];
         var curEnd = base + (end - base) * local;
@@ -501,13 +553,14 @@
     var tk = themeTokens(opts);
     var labels = (opts && (opts.labels || opts.categories)) || [];
     var rawDatasets = normalizeChartDatasets(opts, 'Chuỗi');
+    rawDatasets.forEach(function (ds) { ds.data = Array.from(ds.data, observation); });
 
     var maxY = -Infinity;
     var minY = Infinity;
     rawDatasets.forEach(function (ds) {
       (ds.data || []).forEach(function (v) {
-        var n = Number(v);
-        if (Number.isFinite(n)) {
+        var n = v;
+        if (n !== null) {
           maxY = Math.max(maxY, n);
           minY = Math.min(minY, n);
         }
@@ -520,19 +573,35 @@
       return {
         label: ds.label || 'Series ' + (i + 1),
         data: [],
-        _target: (ds.data || []).map(function (v) { return Number(v); }),
+        _target: ds.data,
         borderColor: c,
         backgroundColor: ds.fill ? hexWithAlpha(c, tk.isDark ? 0.22 : 0.14) : 'transparent',
         fill: Boolean(ds.fill),
         borderWidth: 3,
         pointRadius: 4,
         pointBackgroundColor: c,
-        tension: typeof ds.tension === 'number' ? ds.tension : 0.34,
+        tension: 0,
       };
     });
 
+    // Reveal the line in chart coordinates. Keep the true endpoints so a time
+    // between observations cannot turn into a new measurement at the next label.
+    var reveal = 1;
+    var revealClip = {
+      id: 'alvLineReveal',
+      beforeDatasetsDraw: function (chart) {
+        var area = chart.chartArea;
+        var ctx = chart.ctx;
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(area.left - 6, area.top - 6, 12 + (area.right - area.left) * reveal, area.height + 12);
+        ctx.clip();
+      },
+      afterDatasetsDraw: function (chart) { chart.ctx.restore(); },
+    };
     var chart = new global.Chart(canvas.getContext('2d'), {
       type: 'line',
+      plugins: [revealClip],
       data: { labels: labels, datasets: chartDatasets },
       options: {
         responsive: true,
@@ -547,8 +616,9 @@
           tooltip: { enabled: false },
         },
         scales: {
-          x: { grid: { color: tk.grid }, ticks: { color: tk.muted, font: { size: 11, weight: '600' } } },
+          x: { grid: { color: tk.grid }, ticks: { color: tk.muted, font: { size: 11, weight: '600' }, callback:categoryTick,maxRotation:0 } },
           y: {
+            title: {display: Boolean(opts && opts.unit), text: opts && opts.unit, color: tk.ink},
             suggestedMin: minY >= 0 ? 0 : minY * 1.12,
             suggestedMax: maxY * 1.15,
             grid: { color: tk.grid },
@@ -559,30 +629,18 @@
     });
 
     function setProgress(p) {
-      var clamped = Math.max(0.05, Math.min(1, (Number(p) || 0) / 0.72));
-      var n = Math.max(1, labels.length);
-      var exact = clamped * (n - 1);
-      var fullIdx = Math.floor(exact);
-      var frac = exact - fullIdx;
+      reveal = Math.max(0, Math.min(1, Number(p) || 0));
+      var n = labels.length;
+      var last = Math.ceil(reveal * (n - 1));
       chart.data.datasets.forEach(function (ds) {
-        var out = [];
-        for (var i = 0; i < n; i++) {
-          if (i <= fullIdx) {
-            out.push(ds._target[i]);
-          } else if (i === fullIdx + 1 && frac > 0.02) {
-            var prev = ds._target[fullIdx];
-            var next = ds._target[i];
-            out.push(prev + (next - prev) * frac);
-          } else {
-            out.push(null);
-          }
-        }
-        ds.data = out;
+        ds.data = Array.from({length:n}, function (_, i) {
+          return i <= last && i < ds._target.length ? ds._target[i] : null;
+        });
       });
       chart.update('none');
     }
 
-    setProgress(0.85);
+    setProgress(1);
     return { chart: chart, setProgress: setProgress, destroy: function () { chart.destroy(); } };
   }
 
@@ -591,7 +649,7 @@
    *    smooth sequential 360° radial sweep, subtle track ring, per-slice % badges,
    *    and animated Center KPI count-up!
    */
-  function donut(target, opts) {
+  function circularChart(target, opts, isPie) {
     var canvas = ensureCanvas(target, opts);
     if (!canvas || !global.Chart) return { setProgress: function () {}, destroy: function () {} };
     var tk = themeTokens(opts);
@@ -607,48 +665,17 @@
     var rawVals = sliceItems
       ? sliceItems.map(function (it) { return it.value; })
       : (opts && (opts.values || opts.data)) || [];
-    var values = rawVals.map(function (v) { return Math.max(0, Number(v) || 0); });
-    var total = values.reduce(function (acc, v) { return acc + v; }, 0) || 1;
+    var values = Array.from(rawVals, observation);
+    if (labels.length !== values.length || values.some(function (v) { return v === null || v < 0; })) {
+      throw new Error('ChartViz: mỗi nhóm trong biểu đồ tỷ trọng cần một giá trị không âm.');
+    }
+    var total = values.reduce(function (acc, v) { return acc + v; }, 0);
     var colors = sliceItems && sliceItems.some(function (it) { return Boolean(it.color || it.tone); })
       ? sliceItems.map(function (it, i) { return resolveHexColor(it.color || it.tone, tk.colors[i % tk.colors.length]); })
       : (opts && opts.colors) || labels.map(function (_, i) { return tk.colors[i % tk.colors.length]; });
     var centerText = (opts && opts.centerText) || '';
     var centerSub = (opts && opts.centerSub) || '';
     var trackColor = tk.isDark ? 'rgba(148,163,184,0.12)' : 'rgba(15,23,42,0.065)';
-
-    // Parse leading number inside centerText (e.g. "100%" or "1.000 tỷ") for smooth count-up
-    var centerMatch = String(centerText).match(/^([^\d-]*)(-?[\d.,]+)(.*)$/);
-    var centerNum = null;
-    var centerDecimals = 0;
-    var centerUseDotThousands = false;
-    if (centerMatch) {
-      var rawDigits = centerMatch[2];
-      centerUseDotThousands = /^\d{1,3}(\.\d{3})+$/.test(rawDigits);
-      var normalized = centerUseDotThousands ? rawDigits.replace(/\./g, '') : rawDigits.replace(/,/g, '');
-      var parsed = parseFloat(normalized);
-      if (Number.isFinite(parsed)) {
-        centerNum = parsed;
-        if (!centerUseDotThousands && normalized.indexOf('.') !== -1) {
-          centerDecimals = normalized.split('.')[1].length;
-        }
-      }
-    }
-
-    var state = { sweep: 0.85, p: 0.85 };
-
-    function formatCenterDisplay(frac) {
-      if (centerNum === null || !centerMatch) return centerText;
-      var cur = centerNum * frac;
-      var formatted;
-      if (centerUseDotThousands) {
-        formatted = Math.round(cur).toLocaleString('vi-VN');
-      } else if (centerDecimals > 0) {
-        formatted = cur.toFixed(centerDecimals);
-      } else {
-        formatted = String(Math.round(cur));
-      }
-      return centerMatch[1] + formatted + centerMatch[3];
-    }
 
     var centerAndPctPlugin = {
       id: 'alvDonutPro',
@@ -659,19 +686,21 @@
         var firstArc = meta.data[0];
         var cx = firstArc.x;
         var cy = firstArc.y;
-        var innerR = firstArc.innerRadius || 48;
+        var innerR = firstArc.innerRadius;
         var outerR = firstArc.outerRadius || 96;
 
         ctx.save();
 
         // 1. Delicate inner halo ring inside the donut hole
-        ctx.beginPath();
-        ctx.arc(cx, cy, Math.max(12, innerR - 7), 0, Math.PI * 2);
-        ctx.strokeStyle = tk.isDark ? 'rgba(148,163,184,0.18)' : 'rgba(15,23,42,0.09)';
-        ctx.lineWidth = 1.2;
-        ctx.setLineDash([3, 4]);
-        ctx.stroke();
-        ctx.setLineDash([]);
+        if (innerR > 8) {
+          ctx.beginPath();
+          ctx.arc(cx, cy, innerR - 7, 0, Math.PI * 2);
+          ctx.strokeStyle = tk.grid;
+          ctx.lineWidth = 1.2;
+          ctx.setLineDash([3, 4]);
+          ctx.stroke();
+          ctx.setLineDash([]);
+        }
 
         // 2. Crisp white % badge inside each revealed slice (never on the trailing track slice)
         ctx.font = '800 11px system-ui, -apple-system, sans-serif';
@@ -697,9 +726,9 @@
         ctx.shadowBlur = 0;
         ctx.globalAlpha = 1;
 
-        // 3. Center KPI with smooth count-up
-        if (centerText) {
-          var mainTxt = formatCenterDisplay(state.sweep);
+        // Preserve the source formatting, precision and unit of the center KPI.
+        if (!isPie && centerText) {
+          var mainTxt = centerText;
           var fontPx = Math.max(15, Math.min(22, Math.round(innerR * 0.34)));
           ctx.fillStyle = tk.ink;
           ctx.font = '900 ' + fontPx + 'px system-ui, -apple-system, sans-serif';
@@ -737,14 +766,19 @@
         responsive: true,
         maintainAspectRatio: false,
         animation: false,
-        cutout: (opts && opts.cutout) || '62%',
+        cutout: isPie ? 0 : ((opts && opts.cutout) ?? '62%'),
         // LOCK circumference at 360 forever so Chart.js NEVER jumps or oversizes the radius during reveal!
         circumference: 360,
         rotation: -90,
         layout: { padding: { top: 6, bottom: 6, left: 6, right: 6 } },
         plugins: {
+          title: {
+            display: !total || Boolean(isPie && (centerText || centerSub)),
+            text: [isPie && centerText, isPie && centerSub, !total && 'Tổng bằng 0 · chưa xác định tỷ trọng'].filter(Boolean),
+            color: tk.ink,
+          },
           legend: {
-            position: (opts && opts.legendPosition) || 'right',
+            position: (opts && opts.legendPosition) || (canvas.parentElement.clientWidth < 420 ? 'bottom' : 'right'),
             labels: {
               color: tk.ink,
               font: { size: 11, weight: '600' },
@@ -765,8 +799,6 @@
       var clamped = Math.max(0, Math.min(1, Number(p) || 0));
       // Smoothly complete the full 360° sequential radial sweep by p = 0.72
       var sweep = easeOutCubic(Math.min(1, clamped / 0.72));
-      state.p = clamped;
-      state.sweep = sweep;
 
       var drawnTotal = total * sweep;
       var cum = 0;
@@ -807,7 +839,7 @@
     horizontalBar: horizontalBar,
     waterfall: waterfall,
     line: line,
-    donut: donut,
-    pie: donut,
+    donut: function (target, opts) { return circularChart(target, opts, false); },
+    pie: function (target, opts) { return circularChart(target, opts, true); },
   };
 })(typeof window !== 'undefined' ? window : globalThis);

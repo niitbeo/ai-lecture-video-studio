@@ -1,17 +1,21 @@
+import {findRenderedPresentationRepeat} from '@/server/presentation-render-audit';
+import { auditEpisodeCompositions, fingerprintH5Composition, findCandidateSvgRepeat, type CompositionFingerprint } from '@/core/visual-composition';
 import { NextRequest, NextResponse } from 'next/server';
 import { hasConfiguredLiveAiProvider, readStudioSettings } from '@/server/studio-settings';
-import { getProjectById, listProjectsSummary, updateProject } from '@/server/project-repository';
+import { getProjectById, listProjectsSummary, updateProjectFromSnapshot } from '@/server/project-repository';
 import { generateH5SceneWithSettings, suggestH5PromptsWithSettings } from '@/server/h5-generator';
 import { aiGenerationQueue } from '@/server/concurrency-queue';
-import type { TokenUsageRecord, VideoBeat } from '@/core/video-dsl';
+import { isSingleStageSimulation, type TokenUsageRecord, type VideoBeat } from '@/core/video-dsl';
 import type { H5RenderMode } from '@/core/scene-dsl-compiler';
 import {
   extractUsedSimEngines,
+  renderedTeachingMetadata,
   planEpisodeVisualVariety,
   type BeatVarietyPlan,
 } from '@/core/episode-visual-variety';
 import { resolveChannelDna } from '@/core/channel-dna';
-import { extractSourceExcerptForBeat } from '@/core/source-grounding';
+import { interactionRequirement } from '@/core/teaching-design';
+import { resolveBeatSource, resolveEffectiveGroundingMode } from '@/core/source-grounding';
 import { extractRecentSeriesVisualHistory, findSectionById } from '@/core/textbook-outline-parser';
 import { getTextbookSeriesById, recordCompletedSeriesEpisode } from '@/server/series-repository';
 
@@ -34,6 +38,7 @@ export async function POST(req: NextRequest) {
       stageShell?: VideoBeat['stageShell'];
       usedEngines?: string[];
       hasGiantCircle?: boolean;
+      composition?: CompositionFingerprint;
     }>;
   };
 
@@ -81,19 +86,15 @@ export async function POST(req: NextRequest) {
   }
 
   const uploadedImages = project.assets.filter((a) => a.kind === 'image' && a.dataUrl);
-  const combinedSourceText = project.assets
-    .map((a) => a.extractedText || '')
-    .filter(Boolean)
-    .join('\n\n');
-  const resolveExcerptForBeat = (beat: VideoBeat): string | undefined => {
-    if (!project.groundingMode || project.groundingMode === 'open-knowledge') return undefined;
-    // Prefer fresh 1800-char semantic excerpt from full document when stored beat excerpt was old/short (< 850 chars)
-    if (beat.sourceExcerpt?.trim() && beat.sourceExcerpt.trim().length >= 850) return beat.sourceExcerpt.slice(0, 1800);
-    if (combinedSourceText) {
-      return extractSourceExcerptForBeat({ beat, sourceText: combinedSourceText, maxChars: 1800 });
-    }
-    return beat.sourceExcerpt?.trim() || undefined;
-  };
+  const groundingMode = resolveEffectiveGroundingMode({
+    requestedMode: project.groundingMode,
+    hasTextDocs: project.assets.some(
+      (asset) => !asset.id.startsWith('factsheet_') && Boolean(asset.extractedText?.trim()),
+    ),
+  });
+  const generationSource = (beat: VideoBeat) => groundingMode === 'open-knowledge'
+    ? {sourceExcerpt: beat.sourceExcerpt, fullSourceText: undefined, issues: []}
+    : resolveBeatSource(project.assets, beat, 1800);
   const pickRefImageForBeat = (beat: VideoBeat) => {
     if (uploadedImages.length === 0) return undefined;
     // ONLY pass a reference image to H5 when this beat explicitly links to an assetId.
@@ -105,12 +106,14 @@ export async function POST(req: NextRequest) {
   const resolveCrossEpisodeVarietyOpts = async (): Promise<{
     priorEpisodeFamilies?: string[];
     priorEpisodeEngines?: string[];
+    priorCompositions?: Array<{beatId:string;fingerprint:CompositionFingerprint}>;
+    priorScenes?: Array<{beatId:string;html:string}>;
     episodeOrdinal?: number;
     nextSeriesEpisode?: { episodeCode: string; title: string; keyEntities?: string[] } | null;
   }> => {
     const collectRecentProjectEnginesAndFamilies = async (
       excludeProjectId: string,
-    ): Promise<{ engines: string[]; families: string[]; totalOtherCount: number }> => {
+    ): Promise<{ engines: string[]; families: string[]; totalOtherCount: number; compositions: Array<{beatId:string;fingerprint:CompositionFingerprint}>;scenes:Array<{beatId:string;html:string}> }> => {
       try {
         const summary = await listProjectsSummary();
         const others = (summary.projects || []).filter((p) => p.id !== excludeProjectId);
@@ -118,21 +121,26 @@ export async function POST(req: NextRequest) {
         const loaded = await Promise.all(recentSlice.map((p) => getProjectById(p.id).catch(() => null)));
         const engines: string[] = [];
         const families: string[] = [];
+        const compositions: Array<{beatId:string;fingerprint:CompositionFingerprint}> = [];
+        const scenes:Array<{beatId:string;html:string}>=[];
         for (const full of loaded) {
-          if (!full) continue;
+          if (!full || (project.seriesId ? full.seriesId !== project.seriesId : full.domain !== project.domain)) continue;
           const contentBeats = (full.beats || []).filter((b) => b.visualMode !== 'title-card');
           for (const b of contentBeats.slice(0, 4)) {
             if (b.simulationFamily) families.push(b.simulationFamily);
           }
           for (const b of contentBeats) {
+            if(b.h5Html)scenes.push({beatId:`${full.id}:${b.id}`,html:b.h5Html});
+            const fingerprint = fingerprintH5Composition(b.h5Html);
+            if (fingerprint) compositions.push({beatId:`${full.id}:${b.id}`,fingerprint});
             for (const eng of extractUsedSimEngines(b.h5Html)) {
               engines.push(eng);
             }
           }
         }
-        return { engines, families, totalOtherCount: others.length };
+        return { engines, families, totalOtherCount: others.length, compositions:compositions.slice(-24),scenes:scenes.slice(-12) };
       } catch {
-        return { engines: [], families: [], totalOtherCount: 0 };
+        return { engines: [], families: [], totalOtherCount: 0, compositions:[],scenes:[] };
       }
     };
 
@@ -156,6 +164,8 @@ export async function POST(req: NextRequest) {
         return {
           priorEpisodeFamilies: mergedFamilies.length > 0 ? mergedFamilies : undefined,
           priorEpisodeEngines: recentHistory.engines.length > 0 ? recentHistory.engines : undefined,
+          priorCompositions: recentHistory.compositions,
+          priorScenes: recentHistory.scenes,
           episodeOrdinal: rv.episodeOrdinal,
           nextSeriesEpisode,
         };
@@ -166,6 +176,8 @@ export async function POST(req: NextRequest) {
       episodeOrdinal: recentHistory.totalOtherCount,
       priorEpisodeFamilies: recentHistory.families.length > 0 ? recentHistory.families : undefined,
       priorEpisodeEngines: recentHistory.engines.length > 0 ? recentHistory.engines : undefined,
+          priorCompositions: recentHistory.compositions,
+          priorScenes: recentHistory.scenes,
       nextSeriesEpisode: null,
     };
   };
@@ -204,6 +216,11 @@ export async function POST(req: NextRequest) {
         stageShell?: VideoBeat['stageShell'];
       }
     >();
+    const batchSources = new Map(targets.map(beat => [beat.id, generationSource(beat)] as const));
+    if (targets.every(beat => batchSources.get(beat.id)!.issues.length)) {
+      const failedBeats = targets.map(beat => ({beatId:beat.id,title:beat.title,error:batchSources.get(beat.id)!.issues.join(' ')}));
+      return NextResponse.json({error:failedBeats[0].error,failedBeats}, {status:422});
+    }
     const failedBeats: Array<{ beatId: string; title: string; error: string }> = [];
 
     const isLocalModel =
@@ -221,6 +238,32 @@ export async function POST(req: NextRequest) {
       nextSeriesEpisode?: { episodeCode: string; title: string; keyEntities?: string[] } | null,
     ) => {
       const refImg = pickRefImageForBeat(beat);
+      const source = batchSources.get(beat.id)!;
+      if (source.issues.length) throw new Error(source.issues.join(' '));
+      const isAutoOpeningBeat =
+        beatIndex === 0 && project.beats.length >= 2 && !isSingleStageSimulation(project);
+      const isNonInteractiveLecture =
+        !isSingleStageSimulation(project) &&
+        interactionRequirement(
+          { id: beat.id, title: '', narration: '', visualMode: beat.visualMode },
+          body.customInstruction || '',
+        ) === 'none';
+      const effectiveVarietyPlan =
+        isAutoOpeningBeat || !varietyPlan
+          ? undefined
+          : isNonInteractiveLecture && varietyPlan.teachingDesign && varietyPlan.teachingDesign.interaction !== 'none'
+            ? {
+                ...varietyPlan,
+                teachingDesign: {
+                  ...varietyPlan.teachingDesign,
+                  interaction: 'none' as const,
+                  directiveVi: varietyPlan.teachingDesign.directiveVi.replace(
+                    /TƯƠNG TÁC THẬT \([^)]*\):[^\n]*/g,
+                    'Đây là hoạt hình giải thích trong video bài giảng; không yêu cầu nút bấm hay thanh trượt tương tác.',
+                  ),
+                },
+              }
+            : varietyPlan;
       const genInput = {
         domain: project.domain,
         projectTitle: project.title,
@@ -228,18 +271,20 @@ export async function POST(req: NextRequest) {
         themeId: project.themeId,
         artStyleId: project.artStyleId,
         brandPaletteId: project.brandPaletteId,
-        beat,
+        beat: {...beat, sourceExcerpt: source.sourceExcerpt},
         customInstruction: body.customInstruction,
+        disableInteractiveControls: isNonInteractiveLecture,
         referenceImageDataUrl: refImg?.dataUrl,
         referenceImageName: refImg?.name,
         hasUploadedImages: uploadedImages.length > 0,
-        groundingMode: project.groundingMode,
-        sourceExcerpt: resolveExcerptForBeat(beat),
-        fullSourceText: combinedSourceText || undefined,
+        groundingMode,
+        sourceExcerpt: source.sourceExcerpt,
+        fullSourceText: source.fullSourceText,
         beatIndex,
         totalBeats: project.beats.length,
+        h5Mode: (isAutoOpeningBeat ? 'opening-intro' : 'standard') as 'opening-intro' | 'standard',
         renderMode: body.renderMode ?? 'auto',
-        varietyPlan,
+        varietyPlan: effectiveVarietyPlan,
         episodeOrdinal: seriesVisOpts.episodeOrdinal,
         nextSeriesEpisode,
       };
@@ -250,7 +295,7 @@ export async function POST(req: NextRequest) {
         } catch (err) {
           lastErr = err;
           const msg = err instanceof Error ? err.message : String(err);
-          if (isFatalAuthError(msg) || attempt === 1) break;
+          if (isFatalAuthError(msg) || attempt === 1 || !/\b(?:429|500|502|503|504)\b|rate.?limit|overloaded|econnreset|etimedout|fetch failed|socket/i.test(msg)) break;
           await new Promise((r) => setTimeout(r, 1500));
         }
       }
@@ -268,7 +313,10 @@ export async function POST(req: NextRequest) {
       const slice = targets.slice(i, i + batchSize);
       const batchVarietyPlans = planEpisodeVisualVariety(liveBeatsForVariety, body.usedDslTemplates ?? [], {
         forbidTechBoxes: episodeDna.forbidTechBoxes,
+        domain: project.domain,
+        projectTitle: project.title,
         ...seriesVisOpts,
+        preserveAppearance: Boolean(project.brandPaletteId),
       });
       const settled = await Promise.allSettled(
         slice.map((beat, sliceIdx) => {
@@ -281,16 +329,36 @@ export async function POST(req: NextRequest) {
           }));
         }),
       );
-      settled.forEach((outcome, idx) => {
+      for (const [idx, outcome] of settled.entries()) {
         const beat = slice[idx];
         if (outcome.status === 'fulfilled') {
-          const { res, plan } = outcome.value;
+          let { res } = outcome.value;
+          const candidatePlan=planEpisodeVisualVariety(liveBeatsForVariety,[],{...seriesVisOpts,domain:project.domain,projectTitle:project.title,regenerateBeatIndex:project.beats.findIndex(b=>b.id===beat.id)})[project.beats.findIndex(b=>b.id===beat.id)];
+          const duplicate = findCandidateSvgRepeat(liveBeatsForVariety,{...beat,h5Html:res.h5Html}) || (process.env.VITEST?undefined:await findRenderedPresentationRepeat(res.h5Html,candidatePlan.priorScenes??[],project));
+          if (duplicate) {
+            totalIn += res.usage.inputTokens; totalOut += res.usage.outputTokens;
+            totalCachedIn += res.usage.cachedInputTokens ?? 0; totalThinking += res.usage.thinkingTokens ?? 0;
+            totalUsd += res.usage.costUsd; totalVnd += res.usage.costVnd;
+            try {
+              const beatIndex = project.beats.findIndex(b=>b.id===beat.id);
+              const freshPlan = planEpisodeVisualVariety(liveBeatsForVariety,body.usedDslTemplates??[],{...seriesVisOpts,domain:project.domain,projectTitle:project.title,forbidTechBoxes:episodeDna.forbidTechBoxes,preserveAppearance:Boolean(project.brandPaletteId),regenerateBeatIndex:beatIndex})[beatIndex];
+              res = await runBeatWithRetry(beat,beatIndex,freshPlan,seriesVisOpts.nextSeriesEpisode);
+              if (findCandidateSvgRepeat(liveBeatsForVariety,{...beat,h5Html:res.h5Html})) {
+                totalIn += res.usage.inputTokens; totalOut += res.usage.outputTokens;
+                totalCachedIn += res.usage.cachedInputTokens ?? 0; totalThinking += res.usage.thinkingTokens ?? 0;
+                totalUsd += res.usage.costUsd; totalVnd += res.usage.costVnd;
+                throw new Error('Sau một lượt sửa, cấu trúc trình bày vẫn lặp cảnh khác trong cùng đợt sinh; cần duyệt lại.');
+              }
+            } catch (error) {
+              failedBeats.push({beatId:beat.id,title:beat.title,error:String(error)});
+              continue;
+            }
+          }
           const tplId = res.compiledFromDsl ? `dsl:${res.compiledFromDsl}` : 'ai-generated';
           generatedMap.set(beat.id, {
             h5Html: res.h5Html,
             h5TemplateId: tplId,
-            simulationFamily: beat.simulationFamily ?? plan?.simulationFamily,
-            stageShell: beat.stageShell ?? plan?.stageShell,
+            ...renderedTeachingMetadata(res.h5Html,tplId),
           });
           const liveIdx = liveBeatsForVariety.findIndex((b) => b.id === beat.id);
           if (liveIdx !== -1) {
@@ -298,8 +366,7 @@ export async function POST(req: NextRequest) {
               ...liveBeatsForVariety[liveIdx],
               h5Html: res.h5Html,
               h5TemplateId: tplId,
-              simulationFamily: beat.simulationFamily ?? plan?.simulationFamily,
-              stageShell: beat.stageShell ?? plan?.stageShell,
+              ...renderedTeachingMetadata(res.h5Html,tplId),
             };
           }
           totalIn += res.usage.inputTokens;
@@ -313,33 +380,10 @@ export async function POST(req: NextRequest) {
           const reason = outcome.reason instanceof Error ? outcome.reason.message : String(outcome.reason);
           failedBeats.push({ beatId: beat.id, title: beat.title || beat.id, error: reason });
         }
-      });
+      }
     }
 
     const failedMap = new Map(failedBeats.map((f) => [f.beatId, f.error]));
-
-    if (generatedMap.size === 0) {
-      // Stamp real error state onto failed beats (never silently pretend 3-box diagram-2d succeeded!)
-      const freshFailProj = (await getProjectById(project.id)) ?? project;
-      const markedBeats = freshFailProj.beats.map((b) => {
-        const errText = failedMap.get(b.id);
-        return errText ? { ...b, h5TemplateId: `error:${errText.slice(0, 180)}` } : b;
-      });
-      await updateProject(project.id, { beats: markedBeats }).catch(() => {});
-      return NextResponse.json(
-        {
-          error: `Lỗi AI / mất kết nối — không vẽ được cảnh H5 nào (${failedBeats.map((f) => f.title).join(', ')}): ${failedBeats[0]?.error || 'Vui lòng thử lại.'}`,
-          failedBeats,
-        },
-        { status: 502 },
-      );
-    }
-
-    if (failedBeats.length > 0) {
-      warnings.unshift(
-        `Đã vẽ ${generatedMap.size}/${targets.length} cảnh; còn ${failedBeats.length} cảnh lỗi AI (${failedBeats.map((f) => f.title).join(', ')}). Không tự điền mẫu 3 hộp — bấm "Thử vẽ lại cảnh lỗi" để làm lại!`,
-      );
-    }
 
     const aggUsage: TokenUsageRecord = {
       provider: settings.providerId,
@@ -356,18 +400,44 @@ export async function POST(req: NextRequest) {
       note: `Vẽ H5 hàng loạt (${generatedMap.size} cảnh)`,
     };
 
+    if (generatedMap.size === 0) {
+      // Stamp real error state onto failed beats (never silently pretend 3-box diagram-2d succeeded!)
+      const freshFailProj = project;
+      const markedBeats = freshFailProj.beats.map((b) => {
+        const errText = failedMap.get(b.id);
+        return errText ? { ...b, h5TemplateId: `error:${errText.slice(0, 180)}` } : b;
+      });
+      await updateProjectFromSnapshot(project, { beats: markedBeats }, aggUsage).catch(() => {});
+      return NextResponse.json(
+        {
+          error: `Lỗi AI / mất kết nối — không vẽ được cảnh H5 nào (${failedBeats.map((f) => f.title).join(', ')}): ${failedBeats[0]?.error || 'Vui lòng thử lại.'}`,
+          failedBeats,
+        },
+        { status: 502 },
+      );
+    }
+
+    if (failedBeats.length > 0) {
+      warnings.unshift(
+        `Đã vẽ ${generatedMap.size}/${targets.length} cảnh; còn ${failedBeats.length} cảnh lỗi AI (${failedBeats.map((f) => f.title).join(', ')}). Không tự điền mẫu 3 hộp — bấm "Thử vẽ lại cảnh lỗi" để làm lại!`,
+      );
+    }
+
+
+
     // Race-safe merge: reload latest beats before saving so parallel opening-intro/single edits are NEVER overwritten!
-    const freshProject = (await getProjectById(project.id)) ?? project;
+    const freshProject = project;
     const mergedBeats = freshProject.beats.map((b) => {
       const gen = generatedMap.get(b.id);
       if (gen) {
         return {
           ...b,
           visualMode: 'h5-scene' as const,
+          sourceExcerpt: batchSources.get(b.id)?.sourceExcerpt,
           h5Html: gen.h5Html,
           h5TemplateId: gen.h5TemplateId,
-          simulationFamily: b.simulationFamily ?? gen.simulationFamily,
-          stageShell: b.stageShell ?? gen.stageShell,
+          simulationFamily: gen.simulationFamily,
+          stageShell: gen.stageShell,
         };
       }
       const errText = failedMap.get(b.id);
@@ -380,7 +450,7 @@ export async function POST(req: NextRequest) {
       return b;
     });
 
-    const saved = await updateProject(project.id, { beats: mergedBeats }, aggUsage);
+    const saved = await updateProjectFromSnapshot(project, { beats: mergedBeats }, aggUsage);
     if (saved && project.seriesId && project.seriesSectionId) {
       await recordCompletedSeriesEpisode({
         seriesId: project.seriesId,
@@ -391,6 +461,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({
       project: saved,
       generatedCount: generatedMap.size,
+      compositionReview: auditEpisodeCompositions(mergedBeats),
       failedBeats,
       usage: aggUsage,
       warningVi: warnings[0],
@@ -398,15 +469,14 @@ export async function POST(req: NextRequest) {
   }
 
   // Single-beat AI 3D H5 generation
-  const beatIdx = Math.max(
-    0,
-    project.beats.findIndex((b) => b.id === body.beatId),
-  );
+  const beatIdx = body.beatId ? project.beats.findIndex(b => b.id === body.beatId) : 0;
   const beat = project.beats[beatIdx];
   if (!beat) {
     return NextResponse.json({ error: 'Không tìm thấy cảnh cần tạo H5.' }, { status: 404 });
   }
 
+  const source = generationSource(beat);
+  if (source.issues.length) return NextResponse.json({beatId:beat.id, error:source.issues.join(' ')}, {status:422});
   try {
     const refImg = pickRefImageForBeat(beat);
     const episodeDna = resolveChannelDna(
@@ -417,7 +487,7 @@ export async function POST(req: NextRequest) {
     const singleSeriesVisOpts = await resolveCrossEpisodeVarietyOpts();
     const stateMap = new Map((body.renderedBeatStates ?? []).map((s) => [s.beatId, s]));
     const mergedBeatsForVariety = project.beats.map((b) => {
-      if (b.h5Html || !stateMap.has(b.id)) return b;
+      if (!stateMap.has(b.id)) return b;
       const st = stateMap.get(b.id)!;
       const shellAttr = st.stageShell ? ` data-shell="${st.stageShell}"` : '';
       const engCalls = (st.usedEngines ?? []).map((e) => `${e}("#sim",{});`).join(' ');
@@ -433,10 +503,47 @@ export async function POST(req: NextRequest) {
     });
     const episodeVarietyPlans = planEpisodeVisualVariety(mergedBeatsForVariety, body.usedDslTemplates ?? [], {
       forbidTechBoxes: episodeDna.forbidTechBoxes,
+      domain: project.domain,
+      projectTitle: project.title,
       regenerateBeatIndex: beatIdx,
       ...singleSeriesVisOpts,
+      preserveAppearance: Boolean(project.brandPaletteId),
+      renderedCompositions: Object.fromEntries((body.renderedBeatStates ?? []).flatMap(st => {
+        const c = st.composition;
+        return c?.version === 1 && ['svg-geometry','html-structure','fixed-renderer'].includes(c.kind) && Array.isArray(c.tokens) && c.tokens.length <= 256 && c.tokens.every(t => typeof t === 'string' && t.length <= 10000)
+          ? [[st.beatId,c]] : [];
+      })),
     });
-    const singleVarietyPlan = body.mode === 'opening-intro' ? undefined : episodeVarietyPlans[beatIdx];
+    const isEffectiveOpeningIntro =
+      body.mode === 'opening-intro' ||
+      (beatIdx === 0 &&
+        project.beats.length >= 2 &&
+        !isSingleStageSimulation(project) &&
+        (!body.customInstruction || body.mode === 'single'));
+    const isSingleNonInteractiveLecture =
+      !isSingleStageSimulation(project) &&
+      interactionRequirement(
+        { id: beat.id, title: '', narration: '', visualMode: beat.visualMode },
+        body.customInstruction || '',
+      ) === 'none';
+    const rawSingleVarietyPlan = isEffectiveOpeningIntro ? undefined : episodeVarietyPlans[beatIdx];
+    const singleVarietyPlan =
+      rawSingleVarietyPlan &&
+      isSingleNonInteractiveLecture &&
+      rawSingleVarietyPlan.teachingDesign &&
+      rawSingleVarietyPlan.teachingDesign.interaction !== 'none'
+        ? {
+            ...rawSingleVarietyPlan,
+            teachingDesign: {
+              ...rawSingleVarietyPlan.teachingDesign,
+              interaction: 'none' as const,
+              directiveVi: rawSingleVarietyPlan.teachingDesign.directiveVi.replace(
+                /TƯƠNG TÁC THẬT \([^)]*\):[^\n]*/g,
+                'Đây là hoạt hình giải thích trong video bài giảng; không yêu cầu nút bấm hay thanh trượt tương tác.',
+              ),
+            },
+          }
+        : rawSingleVarietyPlan;
     const singleInput = {
       domain: project.domain,
       projectTitle: project.title,
@@ -444,17 +551,18 @@ export async function POST(req: NextRequest) {
       themeId: project.themeId,
       artStyleId: project.artStyleId,
       brandPaletteId: project.brandPaletteId,
-      beat,
+      beat: {...beat, sourceExcerpt: source.sourceExcerpt},
       customInstruction: body.customInstruction,
+      disableInteractiveControls: isSingleNonInteractiveLecture,
       referenceImageDataUrl: refImg?.dataUrl,
       referenceImageName: refImg?.name,
       hasUploadedImages: uploadedImages.length > 0,
-      groundingMode: project.groundingMode,
-      sourceExcerpt: resolveExcerptForBeat(beat),
-      fullSourceText: combinedSourceText || undefined,
+      groundingMode,
+      sourceExcerpt: source.sourceExcerpt,
+      fullSourceText: source.fullSourceText,
       beatIndex: beatIdx,
       totalBeats: project.beats.length,
-      h5Mode: (body.mode === 'opening-intro' ? 'opening-intro' : 'standard') as 'opening-intro' | 'standard',
+      h5Mode: (isEffectiveOpeningIntro ? 'opening-intro' : 'standard') as 'opening-intro' | 'standard',
       renderMode: body.renderMode ?? 'auto',
       varietyPlan: singleVarietyPlan,
       episodeOrdinal: singleSeriesVisOpts.episodeOrdinal,
@@ -479,7 +587,7 @@ export async function POST(req: NextRequest) {
     }
 
     const templateTag =
-      body.mode === 'opening-intro'
+      isEffectiveOpeningIntro
         ? 'ai-opening-intro'
         : res.compiledFromDsl
           ? `dsl:${res.compiledFromDsl}`
@@ -488,11 +596,11 @@ export async function POST(req: NextRequest) {
     if (body.persist === false) {
       return NextResponse.json({
         beatId: beat.id,
+        sourceExcerpt: source.sourceExcerpt,
         h5Html: res.h5Html,
         h5TemplateId: templateTag,
         compiledFromDsl: res.compiledFromDsl,
-        simulationFamily: beat.simulationFamily ?? singleVarietyPlan?.simulationFamily,
-        stageShell: beat.stageShell ?? singleVarietyPlan?.stageShell,
+        ...renderedTeachingMetadata(res.h5Html,templateTag),
         groundingAudit: res.groundingAudit,
         browserAudit: res.browserAudit,
         usage: res.usage,
@@ -502,24 +610,25 @@ export async function POST(req: NextRequest) {
     }
 
     // Race-safe merge: reload latest beats before saving single / opening-intro beat
-    const freshProject = (await getProjectById(project.id)) ?? project;
+    const freshProject = project;
     const nextBeats = freshProject.beats.map((b) =>
       b.id === beat.id
         ? {
             ...b,
             visualMode: 'h5-scene' as const,
+            sourceExcerpt: source.sourceExcerpt,
             h5Html: res.h5Html,
             h5TemplateId: templateTag,
-            simulationFamily: b.simulationFamily ?? singleVarietyPlan?.simulationFamily,
-            stageShell: b.stageShell ?? singleVarietyPlan?.stageShell,
+            ...renderedTeachingMetadata(res.h5Html,templateTag),
           }
         : b,
     );
 
-    const saved = await updateProject(project.id, { beats: nextBeats }, res.usage);
+    const saved = await updateProjectFromSnapshot(project, { beats: nextBeats }, res.usage);
     return NextResponse.json({
       project: saved,
       beatId: beat.id,
+      sourceExcerpt: source.sourceExcerpt,
       h5Html: res.h5Html,
       h5TemplateId: templateTag,
       compiledFromDsl: res.compiledFromDsl,
@@ -531,11 +640,11 @@ export async function POST(req: NextRequest) {
   } catch (err) {
     const msg = err instanceof Error ? err.message : 'Lỗi gọi AI vẽ hoạt hình H5.';
     if (body.persist !== false) {
-      const freshFailProj = (await getProjectById(project.id)) ?? project;
+      const freshFailProj = project;
       const markedBeats = freshFailProj.beats.map((b) =>
         b.id === beat.id && !b.h5Html ? { ...b, h5TemplateId: `error:${msg.slice(0, 180)}` } : b,
       );
-      await updateProject(project.id, { beats: markedBeats }).catch(() => {});
+      await updateProjectFromSnapshot(project, { beats: markedBeats }).catch(() => {});
     }
     return NextResponse.json({ error: msg, beatId: beat.id }, { status: 502 });
   }

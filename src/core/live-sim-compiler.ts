@@ -100,6 +100,31 @@ export function parseAndValidateLiveCodeSimSpec(
     if (!parsed || typeof parsed !== 'object' || !parsed.title || !Array.isArray(parsed.lines)) {
       return { ok: false, error: 'Thiếu trường title hoặc lines.' };
     }
+    // Reject oversized teaching data instead of silently removing code, rows,
+    // variables or transaction operations to fit one scene.
+    const tooMany = (value: unknown, max: number) => Array.isArray(value) && value.length > max;
+    if (tooMany(parsed.lines, 14) || tooMany(parsed.steps, 4) ||
+      tooMany(parsed.table?.columns, 4) || tooMany(parsed.table?.rows, 3) || tooMany(parsed.table?.ops, 3) ||
+      tooMany(parsed.notes, parsed.table ? 2 : 3)) {
+      return { ok: false, error: 'Dữ liệu vượt sức chứa một cảnh live-code-sim; cần chia cảnh, không tự cắt nội dung.' };
+    }
+    for (const step of parsed.steps ?? []) {
+      if ((step.label?.length ?? 0) > 56 || Object.keys(step.vars ?? {}).length > 3 ||
+        Object.entries(step.vars ?? {}).some(([key, value]) => key.length > 18 || String(value).length > 22) ||
+        (step.lines ?? []).some(n => !Number.isInteger(n) || n < 1 || n > parsed.lines!.length)) {
+        return { ok: false, error: 'Bước thực thi quá dài hoặc tham chiếu dòng không hợp lệ; cần sửa/chia cảnh.' };
+      }
+    }
+    if (parsed.table) {
+      const cols = parsed.table.columns?.length ?? 0;
+      if (cols < 2 || parsed.table.columns.some(c => !String(c ?? '').trim()) ||
+        (parsed.table.rows ?? []).some(row => !Array.isArray(row) || row.length !== cols) ||
+        (parsed.table.ops ?? []).some(op => !op || !['insert','commit','rollback'].includes(op.type) ||
+          (op.type === 'insert' && (!Array.isArray(op.values) || op.values.length !== cols)) ||
+          (op.badge?.length ?? 0) > 12 || (op.message?.length ?? 0) > 68)) {
+        return { ok: false, error: 'Bảng hoặc thao tác không hợp lệ; không tự bỏ hàng/cột hoặc phép biến đổi.' };
+      }
+    }
     const lines = parsed.lines.map((l) => String(l ?? '')).slice(0, 14);
     if (lines.length < 2) {
       return { ok: false, error: 'Cần ít nhất 2 dòng code.' };
@@ -209,7 +234,7 @@ export function buildLiveCodeSimSystemPrompt(groundingMode?: SourceGroundingMode
     'Bạn là Đạo diễn Mô phỏng Code & Bảng Dữ liệu Sống (`MotionKit Live Simulator`). Xuất DUY NHẤT 1 đối tượng JSON `live-code-sim` hợp lệ.',
     '',
     'QUY TẮC THIẾT KẾ:',
-    '- `lines`: 6–12 dòng code cô đọng, sạch, đúng cú pháp (mỗi dòng <= 56 ký tự để không tràn khung).',
+    '- `lines`: 6–12 dòng code cô đọng, sạch, đúng cú pháp đầy đủ (với SQL luôn ghi đủ `INSERT INTO ... VALUES`, `UPDATE ... SET`, không viết tắt `INSERT bảng(...)`; mỗi dòng <= 56 ký tự để không tràn khung).',
     '- `steps`: 2–3 bước thực thi theo trình tự nhân quả — mỗi bước highlight đúng 1–3 dòng (`lines: [4,5]`), kèm `label` ngắn (<= 9 từ) và `vars` minh họa giá trị biến chạy sống (VD `{"@ng": "15/10", "@nd": "20/10"}`).',
     '- `table` (KHUYÊN DÙNG khi bài có thao tác INSERT/UPDATE/DELETE/ROLLBACK/COMMIT trên bảng): mô phỏng bảng dữ liệu thật với `columns` (2–3 cột), 1–2 dòng gốc `rows`, và `ops` (`insert` trượt dòng mới vào → `commit` chớp xanh hoặc `rollback` rung đỏ gạch bỏ), gắn `step` khớp với bước code!',
     '- `notes`: 1–2 ghi chú mở ngắn gọn (<= 14 từ/ý, KHÔNG đóng khung card) đặt dưới bảng hoặc bên phải.',
@@ -350,7 +375,7 @@ export function compileLiveCodeSimToH5(
     <div class="mk-grid-2">
       <div id="sim-code-host"></div>
       <div class="sim-right">
-        ${timedTable ? '<div id="sim-table-host"></div>' : ''}
+        ${timedTable ? '<div id="sim-table-host" data-learning-record="live-table"></div>' : ''}
         ${notesHtml}
       </div>
     </div>

@@ -83,11 +83,15 @@
   }
 
   // ---- Pure Color Math (W3C WCAG 2.1 + HSL + CMYK) ----
+  function opaqueHex(hex) {
+    var s = typeof hex === 'string' ? hex.trim().replace(/^#/, '') : '';
+    if (/^[0-9a-f]{3}$/i.test(s)) s = s.replace(/./g, function (digit) { return digit + digit; });
+    if (!/^[0-9a-f]{6}$/i.test(s)) throw new TypeError('Cần màu sRGB dạng HEX 3 hoặc 6 chữ số.');
+    return '#' + s.toUpperCase();
+  }
+
   function hexToRgb(hex) {
-    var s = String(hex || '#1E293B').trim().replace(/^#/, '');
-    if (s.length === 3) s = s[0] + s[0] + s[1] + s[1] + s[2] + s[2];
-    if (!/^[0-9a-fA-F]{6}$/.test(s)) return { r: 30, g: 41, b: 59 };
-    var n = parseInt(s, 16);
+    var n = parseInt(opaqueHex(hex).slice(1), 16);
     return { r: (n >> 16) & 255, g: (n >> 8) & 255, b: n & 255 };
   }
 
@@ -136,7 +140,7 @@
     var rgb = hexToRgb(hex);
     function lin(v) {
       var c = v / 255;
-      return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+      return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
     }
     return 0.2126 * lin(rgb.r) + 0.7152 * lin(rgb.g) + 0.0722 * lin(rgb.b);
   }
@@ -156,24 +160,45 @@
     return { grade: 'FAIL', label: 'KHÔNG ĐẠT', color: '#DC2626', pass: false };
   }
 
+  function ratioText(ratio) {
+    var displayed = ratio.toFixed(2);
+    var belowThreshold = [3, 4.5, 7].some(function (threshold) {
+      return ratio < threshold && Number(displayed) === threshold;
+    });
+    return (belowThreshold ? '< ' : '') + displayed + ':1';
+  }
+
   // ---- 1. W3C WCAG 2.1 Deterministic Contrast Auditor ----
+  function fitColorPanel(host) {
+    host.style.minWidth = '0';
+    if (!host.parentElement || !host.parentElement.matches('.h5-stage')) return;
+    host.style.alignSelf = 'stretch';
+    if (!host.style.height) host.style.flexGrow = '1';
+    host.style.display = 'flex';
+    host.style.flexDirection = 'column';
+  }
+
   function wcagContrast(target, opts) {
     var host = elOf(target);
     if (!host) return { setProgress: function () {}, update: function () {} };
     var isDark = detectDark(opts, host);
-    var rawPairs = (opts && Array.isArray(opts.pairs) && opts.pairs.length)
-      ? opts.pairs.slice(0, 4)
+    var demo = !opts || opts.pairs === undefined;
+    if (!demo && (!Array.isArray(opts.pairs) || !opts.pairs.length || opts.pairs.length > 4)) {
+      throw new RangeError('Mỗi cảnh cần 1–4 cặp màu. Hãy chia cảnh nếu có nhiều hơn.');
+    }
+    var rawPairs = !demo
+      ? opts.pairs
       : [
           { fg: '#0F172A', bg: '#FAF8F3', label: 'Chữ chính trên Giấy kem', sample: 'Tiêu đề sắc nét' },
           { fg: '#FFFFFF', bg: '#1D4ED8', label: 'Nút hành động (CTA)', sample: 'Bắt đầu ngay' },
           { fg: '#94A3B8', bg: '#F1F5F9', label: 'Chữ xám nhạt (Lỗi)', sample: 'Khó đọc ngoài trời' },
         ];
-    var titleTxt = opts && opts.title ? safeTrunc(opts.title, 54) : '';
+    var titleTxt = [opts && opts.title, demo && 'Ví dụ minh họa'].filter(Boolean).join(' · ');
 
     host.innerHTML = '';
     var outer = document.createElement('div');
     outer.style.cssText =
-      'display:flex;flex-direction:column;justify-content:center;gap:8px;width:100%;height:100%;padding:8px 10px;box-sizing:border-box;border-radius:12px;border:1px solid ' +
+      'display:flex;flex:1 1 auto;flex-direction:column;justify-content:center;gap:8px;width:100%;height:100%;padding:8px 10px;box-sizing:border-box;border-radius:12px;border:1px solid ' +
       (isDark ? 'rgba(148,163,184,0.22)' : '#CBD5E1') + ';background:' + (isDark ? '#0B1324' : '#FFFDF9') +
       ';font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;';
 
@@ -186,21 +211,22 @@
       outer.appendChild(hdr);
     }
 
+    fitColorPanel(host);
     var colsCss = rawPairs.length >= 4
       ? 'repeat(2,minmax(0,1fr))'
-      : 'repeat(auto-fit,minmax(136px,1fr))';
+      : 'repeat(auto-fit,minmax(min(136px,100%),1fr))';
     var wrap = document.createElement('div');
     wrap.style.cssText = 'display:grid;grid-template-columns:' + colsCss + ';gap:9px;width:100%;flex:1;min-height:0;align-items:stretch;';
 
     var cards = [];
     rawPairs.forEach(function (pair, idx) {
-      var fg = String(pair.fg || pair.textColor || pair.foreground || pair.color || '#0F172A');
-      var bg = String(pair.bg || pair.bgColor || pair.background || '#FFFFFF');
+      var fg = opaqueHex(pair.fg || pair.textColor || pair.foreground || pair.color);
+      var bg = opaqueHex(pair.bg || pair.bgColor || pair.background);
       var ratio = wcagRatio(fg, bg);
       var info = wcagGrade(ratio);
-      var fillPct = Math.min(100, Math.round((ratio / 14) * 100));
-      var lblTxt = safeTrunc(pair.label || pair.title || pair.name || ('Cặp màu ' + (idx + 1)), 26);
-      var sampleTxt = safeTrunc(pair.sample || pair.text || lblTxt, 24);
+      var fillPct = Math.min(100, Math.round((ratio / 21) * 100));
+      var lblTxt = String(pair.label || pair.title || pair.name || ('Cặp màu ' + (idx + 1)));
+      var sampleTxt = String(pair.sample || pair.text || lblTxt);
 
       var card = document.createElement('div');
       card.style.cssText =
@@ -209,15 +235,16 @@
         ';background:' + (isDark ? '#0F172A' : '#FFFFFF') + ';';
 
       var preview = document.createElement('div');
+      preview.setAttribute('data-design-pair', '1');
       preview.setAttribute('data-wcag-specimen', '1');
       preview.style.cssText =
-        'flex:1;min-height:66px;padding:10px 8px;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;background:' + bg + ';color:' + fg + ';';
+        'flex:1;min-height:44px;padding:10px 8px;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;background:' + bg + ';color:' + fg + ';';
       var big = document.createElement('div');
       big.textContent = info.grade;
       big.style.cssText = 'font-size:22px;font-weight:900;line-height:1.05;letter-spacing:0.01em;';
       var sub = document.createElement('div');
       sub.textContent = sampleTxt;
-      sub.style.cssText = 'font-size:11.2px;font-weight:700;margin-top:3px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
+      sub.style.cssText = 'font-size:11.2px;font-weight:700;margin-top:3px;max-width:100%;overflow-wrap:anywhere;';
       preview.appendChild(big);
       preview.appendChild(sub);
 
@@ -231,8 +258,9 @@
       var topRow = document.createElement('div');
       topRow.style.cssText = 'display:flex;justify-content:space-between;align-items:center;gap:4px;min-width:0;';
       var ratioEl = document.createElement('span');
+      ratioEl.setAttribute('data-wcag-ratio', '1');
       ratioEl.style.cssText = 'font-size:14.5px;font-weight:900;color:' + (isDark && info.grade === 'AA' ? '#60A5FA' : info.color) + ';font-variant-numeric:tabular-nums;white-space:nowrap;';
-      ratioEl.textContent = ratio.toFixed(2) + ':1';
+      ratioEl.textContent = ratioText(ratio);
       var pill = document.createElement('span');
       pill.style.cssText = 'font-size:9.5px;font-weight:800;padding:2px 6px;border-radius:999px;background:' + info.color + ';color:#FFFFFF;white-space:nowrap;flex-shrink:0;';
       pill.textContent = info.label;
@@ -257,7 +285,7 @@
       card.appendChild(preview);
       card.appendChild(meta);
       wrap.appendChild(card);
-      cards.push({ card: card, barFill: barFill, ratioEl: ratioEl, ratio: ratio, fillPct: fillPct });
+      cards.push({ card: card, barFill: barFill, fillPct: fillPct });
     });
 
     outer.appendChild(wrap);
@@ -267,10 +295,8 @@
       var cl = Math.max(0, Math.min(1, Number(p) || 0));
       cards.forEach(function (c, i) {
         var local = Math.max(0.2, Math.min(1, (cl + 0.1 - i * 0.1) / 0.48));
-        c.card.style.opacity = String(Math.min(1, local * 1.25));
         c.card.style.transform = 'translateY(' + ((1 - local) * 12).toFixed(1) + 'px)';
         c.barFill.style.width = (c.fillPct * local).toFixed(1) + '%';
-        c.ratioEl.textContent = (c.ratio * Math.min(1, local * 1.1)).toFixed(2) + ':1';
       });
     }
     setProgress(0.85);
@@ -471,17 +497,18 @@
 
   // ---- 3. Exact Area-Locked 60-30-10 Palette & Live UI Preview ----
   function normalizePaletteRole(raw, fallbackHex, fallbackLabel, fallbackPct) {
-    if (!raw) return { hex: fallbackHex, label: fallbackLabel, pct: fallbackPct };
-    if (typeof raw === 'string') {
-      return { hex: raw.trim() || fallbackHex, label: fallbackLabel, pct: fallbackPct };
+    var role = typeof raw === 'string' ? { hex: raw } : raw;
+    var hex = role == null ? fallbackHex : opaqueHex(role.hex || role.color || role.bg);
+    var value = role && (role.pct ?? role.ratio ?? role.share);
+    var pct = value == null ? fallbackPct : Number(String(value).trim().replace(/%$/, ''));
+    if ((typeof value === 'string' && !/^\s*(?:\d+(?:\.\d+)?|\.\d+)\s*%?\s*$/.test(value)) || (value != null && typeof value !== 'string' && typeof value !== 'number') || !Number.isFinite(pct) || pct < 0 || pct > 100) {
+      throw new RangeError('Tỷ lệ diện tích phải nằm trong khoảng 0–100%.');
     }
-    if (typeof raw === 'object') {
-      var h = String(raw.hex || raw.color || raw.bg || fallbackHex).trim();
-      var lbl = String(raw.label || raw.name || raw.title || raw.role || fallbackLabel).trim();
-      var pct = Number(String(raw.pct || raw.ratio || raw.share || fallbackPct).replace('%', '')) || fallbackPct;
-      return { hex: h, label: lbl, pct: pct };
-    }
-    return { hex: fallbackHex, label: fallbackLabel, pct: fallbackPct };
+    return { hex: hex, label: String(role && (role.label || role.name || role.title || role.role) || fallbackLabel), pct: pct };
+  }
+
+  function readableInk(bg) {
+    return wcagRatio('#000000', bg) >= wcagRatio('#FFFFFF', bg) ? '#000000' : '#FFFFFF';
   }
 
   function palette603010(target, opts) {
@@ -489,29 +516,34 @@
     if (!host) return { setProgress: function () {}, update: function () {} };
     var isDark = detectDark(opts, host);
     var o = opts || {};
+    fitColorPanel(host);
     var arr = Array.isArray(o.colors) ? o.colors : (Array.isArray(o.palette) ? o.palette : (Array.isArray(o.items) ? o.items : null));
+    if (arr && arr.length !== 3) throw new RangeError('Bảng phối màu cần đủ ba vai trò màu.');
     var labels = Array.isArray(o.labels) ? o.labels : [];
 
-    var rDom = normalizePaletteRole(o.dominant !== undefined ? o.dominant : (arr && arr[0]), '#FAF8F3', labels[0] || '60% Nền chủ đạo', 60);
-    var rSec = normalizePaletteRole(o.secondary !== undefined ? o.secondary : (arr && arr[1]), '#1E293B', labels[1] || '30% Cấu trúc phụ', 30);
-    var rAcc = normalizePaletteRole(o.accent !== undefined ? o.accent : (arr && arr[2]), '#EA580C', labels[2] || '10% Điểm nhấn CTA', 10);
+    var rDom = normalizePaletteRole(o.dominant !== undefined ? o.dominant : (arr && arr[0]), '#FAF8F3', labels[0] || 'Nền chủ đạo', 60);
+    var rSec = normalizePaletteRole(o.secondary !== undefined ? o.secondary : (arr && arr[1]), '#1E293B', labels[1] || 'Cấu trúc phụ', 30);
+    var rAcc = normalizePaletteRole(o.accent !== undefined ? o.accent : (arr && arr[2]), '#EA580C', labels[2] || 'Điểm nhấn CTA', 10);
 
+    if (Math.abs(rDom.pct + rSec.pct + rAcc.pct - 100) > 1e-8) {
+      throw new RangeError('Tổng ba tỷ lệ diện tích phải bằng 100%.');
+    }
     var dom = rDom.hex;
     var sec = rSec.hex;
     var acc = rAcc.hex;
-    var titleTxt = o.title ? safeTrunc(o.title, 54) : '';
+    var titleTxt = o.title || '';
 
-    var ctaFg = wcagRatio('#FFFFFF', acc) >= wcagRatio('#0F172A', acc) ? '#FFFFFF' : '#0F172A';
+    var ctaFg = readableInk(acc);
     var ctaRatio = wcagRatio(ctaFg, acc);
     var secVsDomRatio = wcagRatio(sec, dom);
-    var readableBodyFg = secVsDomRatio >= 4.2 ? sec : (wcagRatio('#0F172A', dom) >= wcagRatio('#F8FAFC', dom) ? '#0F172A' : '#F8FAFC');
+    var readableBodyFg = secVsDomRatio >= 4.5 ? sec : readableInk(dom);
     var actualBodyRatio = wcagRatio(readableBodyFg, dom);
-    var badgeOnSecFg = wcagRatio('#FFFFFF', sec) >= wcagRatio('#0F172A', sec) ? '#FFFFFF' : '#0F172A';
+    var badgeOnSecFg = readableInk(sec);
 
     host.innerHTML = '';
     var root = document.createElement('div');
     root.style.cssText =
-      'display:flex;flex-direction:column;justify-content:center;gap:9px;width:100%;height:100%;padding:8px 10px;box-sizing:border-box;border-radius:12px;border:1px solid ' +
+      'display:flex;flex:1 1 auto;flex-direction:column;justify-content:center;gap:9px;width:100%;height:100%;padding:8px 10px;box-sizing:border-box;border-radius:12px;border:1px solid ' +
       (isDark ? 'rgba(148,163,184,0.22)' : '#CBD5E1') + ';background:' + (isDark ? '#0B1324' : '#FFFDF9') +
       ';font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;';
 
@@ -520,51 +552,50 @@
       hdr.style.cssText = 'display:flex;justify-content:space-between;align-items:center;gap:8px;padding:0 2px;';
       hdr.innerHTML =
         '<span style="font-size:12px;font-weight:800;color:' + (isDark ? '#F8FAFC' : '#0F172A') + ';overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + escHtml(titleTxt) + '</span>' +
-        '<span style="font-size:10px;font-weight:800;color:' + (isDark ? '#38BDF8' : '#0369A1') + ';white-space:nowrap;">QUY TẮC 60 – 30 – 10</span>';
+        '<span style="font-size:10px;font-weight:800;color:' + (isDark ? '#38BDF8' : '#0369A1') + ';white-space:nowrap;">' + [rDom.pct, rSec.pct, rAcc.pct].join(' – ') + '</span>';
       root.appendChild(hdr);
     }
 
     // Proportional 60 / 30 / 10 bar (locked mathematically!)
     var bar = document.createElement('div');
+    bar.setAttribute('data-wcag-specimen', '1');
     bar.style.cssText = 'display:flex;width:100%;height:68px;flex-shrink:0;border-radius:10px;overflow:hidden;border:1.4px solid ' + (isDark ? 'rgba(148,163,184,0.28)' : 'rgba(15,23,42,0.16)') + ';';
     var specs = [rDom, rSec, rAcc];
-    var sumPct = Math.max(1, rDom.pct + rSec.pct + rAcc.pct);
-    var segEls = [];
     specs.forEach(function (sp) {
-      var normPct = Math.round((sp.pct / sumPct) * 100);
-      var fg = wcagRatio('#0F172A', sp.hex) >= wcagRatio('#FFFFFF', sp.hex) ? '#0F172A' : '#FFFFFF';
+      var normPct = sp.pct;
+      var fg = readableInk(sp.hex);
       var seg = document.createElement('div');
       seg.style.cssText =
-        'width:0%;display:flex;flex-direction:column;justify-content:center;align-items:center;padding:4px 6px;background:' +
+        'flex:0 0 ' + sp.pct + '%;box-sizing:border-box;display:flex;flex-direction:column;justify-content:center;align-items:center;background:' +
         sp.hex + ';color:' + fg + ';text-align:center;overflow:hidden;white-space:nowrap;min-width:0;';
       var subTxt = normPct >= 24
-        ? safeTrunc(sp.label.replace(/^\d+%\s*[·\-–:]?\s*/, ''), 22) + ' · ' + sp.hex.toUpperCase()
+        ? safeTrunc(sp.label.replace(/^\d+%\s*[·\-–:]?\s*/, ''), 22)
         : (normPct <= 15 ? 'CTA' : sp.hex.toUpperCase());
       seg.innerHTML =
         '<div style="font-size:' + (normPct <= 15 ? '14px' : '17px') + ';font-weight:900;line-height:1.05;">' + normPct + '%</div>' +
         '<div style="font-size:' + (normPct <= 15 ? '8.2px' : '9.8px') + ';font-weight:800;margin-top:2px;max-width:100%;overflow:hidden;text-overflow:ellipsis;">' + escHtml(subTxt) + '</div>';
       bar.appendChild(seg);
-      segEls.push({ el: seg, pct: normPct });
     });
 
     // Live UI Specimen card demonstrating 60-30-10 in action + WCAG verification
     var mock = document.createElement('div');
+    mock.setAttribute('data-design-palette', 'preview');
     mock.setAttribute('data-wcag-specimen', '1');
     mock.style.cssText =
       'flex:1;min-height:0;border-radius:10px;padding:12px 14px;background:' + dom + ';border:1.4px solid ' + (isDark ? 'rgba(148,163,184,0.28)' : 'rgba(15,23,42,0.14)') + ';display:flex;flex-direction:column;justify-content:space-between;gap:8px;overflow:hidden;';
-    var sampleHeading = safeTrunc(o.sampleTitle || o.previewTitle || 'Phân cấp thị giác hài hòa & có trọng tâm', 46);
+    var sampleHeading = o.sampleTitle || o.previewTitle || 'Phân cấp thị giác hài hòa & có trọng tâm';
     mock.innerHTML =
       '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">' +
         '<span style="font-size:10px;font-weight:800;letter-spacing:0.06em;text-transform:uppercase;color:' + readableBodyFg + ';overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + escHtml(safeTrunc(rDom.label, 28)) + '</span>' +
-        '<span style="font-size:9.8px;font-weight:800;padding:2.5px 8px;border-radius:999px;background:' + sec + ';color:' + badgeOnSecFg + ';white-space:nowrap;flex-shrink:0;">Chữ/Nền ' + actualBodyRatio.toFixed(1) + ':1 (' + wcagGrade(actualBodyRatio).grade + ')</span>' +
+        '<span style="font-size:9.8px;font-weight:800;padding:2.5px 8px;border-radius:999px;background:' + sec + ';color:' + badgeOnSecFg + ';white-space:nowrap;flex-shrink:0;">Chữ/Nền ' + ratioText(actualBodyRatio) + ' (' + wcagGrade(actualBodyRatio).grade + ')</span>' +
       '</div>' +
       '<div style="min-width:0;">' +
-        '<div style="font-size:16.5px;font-weight:900;color:' + readableBodyFg + ';line-height:1.22;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + escHtml(sampleHeading) + '</div>' +
-        '<div style="font-size:11px;font-weight:600;color:' + readableBodyFg + ';margin-top:3px;line-height:1.35;">60% (' + escHtml(dom.toUpperCase()) + ') tạo không gian nghỉ · 30% (' + escHtml(sec.toUpperCase()) + ') giữ khung cấu trúc.</div>' +
+        '<div style="font-size:16.5px;font-weight:900;color:' + readableBodyFg + ';line-height:1.22;overflow-wrap:anywhere;">' + escHtml(sampleHeading) + '</div>' +
+        '<div style="font-size:11px;font-weight:600;color:' + readableBodyFg + ';margin-top:3px;line-height:1.35;">' + rDom.pct + '% (' + escHtml(dom.toUpperCase()) + ') tạo không gian nghỉ · ' + rSec.pct + '% (' + escHtml(sec.toUpperCase()) + ') giữ khung cấu trúc.</div>' +
       '</div>' +
       '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:nowrap;">' +
         '<span style="display:inline-block;padding:6px 13px;border-radius:8px;background:' + acc + ';color:' + ctaFg + ';font-size:11px;font-weight:800;white-space:nowrap;">' + escHtml(safeTrunc(rAcc.label, 22)) + '</span>' +
-        '<span style="font-size:10px;font-weight:700;color:' + readableBodyFg + ';white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">CTA ' + escHtml(acc.toUpperCase()) + ' · ' + ctaRatio.toFixed(1) + ':1 (' + wcagGrade(ctaRatio).grade + ')</span>' +
+        '<span style="font-size:10px;font-weight:700;color:' + readableBodyFg + ';white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">CTA ' + escHtml(acc.toUpperCase()) + ' · ' + ratioText(ctaRatio) + ' (' + wcagGrade(ctaRatio).grade + ')</span>' +
       '</div>';
 
     root.appendChild(bar);
@@ -573,11 +604,7 @@
 
     function setProgress(p) {
       var cl = Math.max(0, Math.min(1, Number(p) || 0));
-      var g = Math.max(0.22, Math.min(1, (cl + 0.08) / 0.55));
-      segEls.forEach(function (s) {
-        s.el.style.width = (s.pct * g).toFixed(1) + '%';
-      });
-      mock.style.opacity = String(Math.max(0.25, Math.min(1, (cl - 0.1) / 0.42)));
+      mock.style.transform = 'translateY(' + ((1 - cl) * 2).toFixed(1) + 'px)';
     }
     setProgress(0.85);
     return { setProgress: setProgress, update: setProgress };
@@ -590,79 +617,44 @@
     var isDark = detectDark(opts, host);
     var o = opts || {};
 
-    function toPair(pt) {
-      if (!pt) return null;
-      if (Array.isArray(pt) && pt.length >= 2) {
-        var ax = Number(pt[0]), ay = Number(pt[1]);
-        if (Number.isFinite(ax) && Number.isFinite(ay)) return [ax, ay];
-      } else if (typeof pt === 'object') {
-        var ox = Number(pt.x !== undefined ? pt.x : pt[0]);
-        var oy = Number(pt.y !== undefined ? pt.y : pt[1]);
-        if (Number.isFinite(ox) && Number.isFinite(oy)) return [ox, oy];
-      }
-      return null;
+    var supplied = o.points;
+    var example = supplied === undefined && !['p0','p1','p2','p3'].some(function (key) { return key in o; });
+    if (example) supplied = [[54, 222], [118, 56], [322, 56], [386, 222]];
+    if (supplied === undefined) supplied = 'p3' in o ? [o.p0,o.p1,o.p2,o.p3] : [o.p0,o.p1,o.p2];
+    if (!Array.isArray(supplied) || (supplied.length !== 3 && supplied.length !== 4)) {
+      throw new RangeError('Bézier bậc hai cần 3 điểm, bậc ba cần 4 điểm.');
     }
-
-    var rawPts = [];
-    if (Array.isArray(o.points) && o.points.length >= 3) {
-      o.points.slice(0, 4).forEach(function (pt) {
-        var pr = toPair(pt);
-        if (pr) rawPts.push(pr);
-      });
-    } else if (o.p0 || o.p1 || o.p2 || o.p3) {
-      var rp0 = toPair(o.p0) || [48, 224];
-      var rp1 = toPair(o.p1) || [118, 56];
-      var rp2 = toPair(o.p2) || [322, 56];
-      var rp3 = toPair(o.p3);
-      if (rp3) {
-        rawPts = [rp0, rp1, rp2, rp3];
-      } else if (o.p2 && !o.p3) {
-        rawPts = [rp0, rp1, rp2];
-      } else {
-        rawPts = [rp0, rp1, rp2, [392, 224]];
-      }
-    }
-    if (rawPts.length < 3) {
-      rawPts = [[54, 222], [118, 56], [322, 56], [386, 222]];
-    }
-
-    // Auto-normalize [0..1] fractional coords or small Cartesian [-10..10] coords into safe [56..384, 52..220] SVG space!
-    var maxAbsX = 0, maxAbsY = 0, minX = Infinity, minY = Infinity;
-    rawPts.forEach(function (pt) {
-      maxAbsX = Math.max(maxAbsX, Math.abs(pt[0]));
-      maxAbsY = Math.max(maxAbsY, Math.abs(pt[1]));
-      minX = Math.min(minX, pt[0]);
-      minY = Math.min(minY, pt[1]);
+    var rawPts = Array.from(supplied, function (pt) {
+      var pair = Array.isArray(pt) ? pt : pt && [pt.x ?? pt[0], pt.y ?? pt[1]];
+      if (!pair || pair.length !== 2 || !pair.every(function (n) {
+        return (typeof n === 'number' || typeof n === 'string' && n.trim() !== '') && Number.isFinite(Number(n));
+      }) || !(0 in pair && 1 in pair)) throw new TypeError('Mỗi điểm điều khiển cần hai tọa độ hữu hạn.');
+      return pair.map(Number);
     });
-    var hasTitle = Boolean(o.title && String(o.title).trim());
-    var safeL = 56, safeR = 384, safeT = hasTitle ? 64 : 50, safeB = 214;
-    var normPts;
-    if (maxAbsX <= 1.5 && maxAbsY <= 1.5 && minX >= -0.2 && minY >= -0.2) {
-      normPts = rawPts.map(function (pt) {
-        return [
-          safeL + Math.max(0, Math.min(1, pt[0])) * (safeR - safeL),
-          safeT + Math.max(0, Math.min(1, pt[1])) * (safeB - safeT),
-        ];
-      });
-    } else if (maxAbsX <= 20 && maxAbsY <= 20) {
-      var maxSpanX = Math.max(1, maxAbsX - Math.min(0, minX));
-      var maxSpanY = Math.max(1, maxAbsY - Math.min(0, minY));
-      normPts = rawPts.map(function (pt) {
-        var ux = (pt[0] - Math.min(0, minX)) / maxSpanX;
-        var uy = 1 - (pt[1] - Math.min(0, minY)) / maxSpanY;
-        return [safeL + ux * (safeR - safeL), safeT + uy * (safeB - safeT)];
-      });
-    } else {
-      // Scale or clamp pixel coords (e.g. 600x360 or 440x280) cleanly into safe inner bounds
-      var scaleX = maxAbsX > 415 ? 388 / maxAbsX : 1;
-      var scaleY = maxAbsY > 240 ? 212 / maxAbsY : 1;
-      normPts = rawPts.map(function (pt) {
-        return [
-          Math.max(48, Math.min(392, pt[0] * scaleX)),
-          Math.max(safeT, Math.min(safeB, pt[1] * scaleY)),
-        ];
-      });
+
+    var hasTitle = Boolean(o.title && String(o.title).trim()) || example;
+    var safeL = 56, safeR = 384, safeT = hasTitle ? 64 : 50, safeB = 199;
+    var xs = rawPts.map(function (pt) { return pt[0]; });
+    var ys = rawPts.map(function (pt) { return pt[1]; });
+    var minX = Math.min.apply(null, xs), maxX = Math.max.apply(null, xs);
+    var minY = Math.min.apply(null, ys), maxY = Math.max.apply(null, ys);
+    var system = o.coordinateSystem;
+    if (system === undefined) {
+      // Existing normalized and canvas examples have a downward y-axis.
+      var normalized = minX >= -0.2 && minY >= -0.2 && maxX <= 1.5 && maxY <= 1.5;
+      system = normalized || Math.max(-minX, -minY, maxX, maxY) > 20 ? 'screen' : 'cartesian';
     }
+    if (system !== 'cartesian' && system !== 'screen') throw new TypeError('Hệ tọa độ cần là cartesian hoặc screen.');
+    var dx = maxX - minX, dy = maxY - minY;
+    if (!Number.isFinite(dx) || !Number.isFinite(dy)) throw new RangeError('Khoảng tọa độ vượt giới hạn biểu diễn.');
+    var extent = Math.max(dx, dy);
+    var width = extent ? dx / extent : 0, height = extent ? dy / extent : 0;
+    var scale = extent ? Math.min(width ? (safeR-safeL)/width : Infinity, height ? (safeB-safeT)/height : Infinity) : 0;
+    var normPts = rawPts.map(function (pt) {
+      var x = extent ? (pt[0]-minX)/extent - width/2 : 0;
+      var y = extent ? (pt[1]-minY)/extent - height/2 : 0;
+      return [(safeL+safeR)/2 + x*scale, (safeT+safeB)/2 + (system === 'cartesian' ? -y : y)*scale];
+    });
 
     var isQuadratic = normPts.length === 3;
     var p0 = normPts[0];
@@ -691,9 +683,21 @@
     for (var gx = 40; gx < 440; gx += 40) svg.appendChild(makeEl('line', { x1: gx, y1: hasTitle ? 32 : 0, x2: gx, y2: 246, stroke: grid, 'stroke-width': '1' }));
     for (var gy = 40; gy < 248; gy += 40) svg.appendChild(makeEl('line', { x1: 0, y1: gy, x2: 440, y2: gy, stroke: grid, 'stroke-width': '1' }));
 
+    var panel = document.createElement('div');
+    panel.style.cssText = 'width:100%;height:100%;box-sizing:border-box;min-height:0;display:flex;flex-direction:column;gap:5px;padding:8px;border-radius:12px;background:'+bg+';color:'+ink+';font:600 14px/1.3 system-ui,sans-serif';
     if (hasTitle) {
-      svg.appendChild(makeEl('text', { x: 16, y: 21, fill: ink, 'font-size': '11.2', 'font-weight': '800' }, safeTrunc(o.title, 48)));
+      var heading = document.createElement('strong');
+      heading.textContent = [example && 'Ví dụ minh họa',o.title].filter(Boolean).join(' · ');
+      panel.appendChild(heading);
     }
+    var graphWidth = Math.max(180, width*scale + 80);
+    var viewLeft = 220 - graphWidth/2;
+    svg.setAttribute('viewBox',[viewLeft,20,graphWidth,219].join(' '));
+    svg.style.flex = '1 1 0';
+    svg.style.minHeight = '0';
+    svg.setAttribute('data-bezier-system', system);
+    svg.appendChild(makeEl('text', { x: viewLeft+graphWidth-9, y: 235, 'text-anchor': 'end', fill: muted, 'font-size': '10' }, system === 'cartesian' ? 'y ↑' : 'y ↓'));
+    panel.appendChild(svg);
 
     // Control polygon (handles)
     if (isQuadratic) {
@@ -710,7 +714,7 @@
       ? ('M ' + p0[0].toFixed(1) + ' ' + p0[1].toFixed(1) + ' Q ' + p1[0].toFixed(1) + ' ' + p1[1].toFixed(1) + ', ' + p2[0].toFixed(1) + ' ' + p2[1].toFixed(1))
       : ('M ' + p0[0].toFixed(1) + ' ' + p0[1].toFixed(1) + ' C ' + p1[0].toFixed(1) + ' ' + p1[1].toFixed(1) + ', ' + p2[0].toFixed(1) + ' ' + p2[1].toFixed(1) + ', ' + p3[0].toFixed(1) + ' ' + p3[1].toFixed(1));
     svg.appendChild(makeEl('path', { d: dFull, fill: 'none', stroke: muted, 'stroke-width': '2', opacity: '0.28' }));
-    var curve = makeEl('path', { d: dFull, fill: 'none', stroke: curveCol, 'stroke-width': '4.2', 'stroke-linecap': 'round' });
+    var curve = makeEl('path', { 'data-bezier-trace': '1', d: dFull, fill: 'none', stroke: curveCol, 'stroke-width': '4.2', 'stroke-linecap': 'round' });
     svg.appendChild(curve);
 
     // De Casteljau live construction lines + moving Q dots + moving B(t) pen point
@@ -719,28 +723,49 @@
     var rLine = makeEl('line', { stroke: '#F59E0B', 'stroke-width': '2.3', opacity: isQuadratic ? '0' : '1' });
     var qDot0 = makeEl('circle', { r: '4.2', fill: '#10B981' });
     var qDot1 = makeEl('circle', { r: '4.2', fill: '#10B981' });
-    var bDot = makeEl('circle', { r: '6.5', fill: curveCol, stroke: '#FFFFFF', 'stroke-width': '2.2' });
-    var tLabel = makeEl('text', { x: 220, y: 268, 'text-anchor': 'middle', fill: ink, 'font-size': '11.0', 'font-weight': '800' }, 'B(t) · De Casteljau');
+    var bDot = makeEl('circle', { 'data-bezier-pen': '1', r: '6.5', fill: curveCol, stroke: '#FFFFFF', 'stroke-width': '2.2' });
+    var formula = document.createElement('div');
+    formula.style.cssText = 'text-align:center;font-size:clamp(13px,1.7vw,18px);overflow-wrap:anywhere';
+    formula.textContent = isQuadratic ? 'B(t) = (1−t)²P₀ + 2(1−t)tP₁ + t²P₂' : 'B(t) = (1−t)³P₀ + 3(1−t)²tP₁ + 3(1−t)t²P₂ + t³P₃';
+    var tLabel = document.createElement('output');
+    tLabel.style.cssText = 'text-align:center;font-weight:750;font-size:clamp(15px,2vw,21px);font-variant-numeric:tabular-nums';
+    tLabel.setAttribute('data-bezier-result','1');
+    panel.appendChild(formula);
+    panel.appendChild(tLabel);
     svg.appendChild(qLine1);
     svg.appendChild(qLine2);
     svg.appendChild(rLine);
     svg.appendChild(qDot0);
     svg.appendChild(qDot1);
     svg.appendChild(bDot);
-    svg.appendChild(tLabel);
-
-    // Place every anchor/handle label on the EXTERIOR of the curve half-plane so moving De Casteljau circles NEVER touch text (works for Arch, Valley & S-Curve!)
-    var midStageY = (safeT + safeB) * 0.5;
-    function drawNode(pt, label, isHandle) {
-      if (isHandle) {
-        svg.appendChild(makeEl('circle', { cx: pt[0].toFixed(1), cy: pt[1].toFixed(1), r: '6', fill: isDark ? '#0F172A' : '#FFFFFF', stroke: handleCol, 'stroke-width': '2.5' }));
-      } else {
-        svg.appendChild(makeEl('rect', { x: (pt[0] - 6).toFixed(1), y: (pt[1] - 6).toFixed(1), width: 12, height: 12, rx: 2.5, fill: isDark ? '#38BDF8' : '#0F172A', stroke: '#FFFFFF', 'stroke-width': '2' }));
-      }
+    var midStageY = (safeT + safeB) / 2;
+    function drawNode(pt, index) {
+      var isHandle = index > 0 && index < normPts.length - 1;
+      var marker = isHandle
+        ? makeEl('circle', { cx: pt[0], cy: pt[1], r: '6', fill: bg, stroke: handleCol, 'stroke-width': '2.5' })
+        : makeEl('rect', { x: pt[0]-6, y: pt[1]-6, width: 12, height: 12, rx: 2.5, fill: ink, stroke: '#FFFFFF', 'stroke-width': '2' });
+      marker.setAttribute('data-bezier-control', JSON.stringify(rawPts[index]));
+      svg.appendChild(marker);
+    }
+    normPts.forEach(drawNode);
+    var labels = [];
+    normPts.forEach(function (pt, index) {
+      var group = labels.find(function (item) { return item.pt[0] === pt[0] && item.pt[1] === pt[1]; });
+      var label = ['P₀','P₁','P₂','P₃'][index];
+      if (group) group.label += ' = ' + label;
+      else labels.push({pt:pt,label:label});
+    });
+    var placed = [];
+    labels.forEach(function (item) {
+      var pt = item.pt, label = item.label;
       var placeAbove = pt[1] <= midStageY;
       var ly = placeAbove ? (pt[1] - 16) : (pt[1] + 24);
       var lx = Math.max(48, Math.min(392, pt[0]));
       var pillW = Math.round(label.length * 6.9 + 14);
+      while (placed.some(function (box) { return Math.abs(lx-box.x) < (box.w+pillW)/2+2 && Math.abs(ly-box.y) < 17; })) {
+        ly += placeAbove ? 17 : -17;
+      }
+      placed.push({x:lx,y:ly,w:pillW});
       svg.appendChild(makeEl('rect', {
         x: (lx - pillW / 2).toFixed(1),
         y: (ly - 11.5).toFixed(1),
@@ -753,37 +778,33 @@
         x: lx.toFixed(1),
         y: ly.toFixed(1),
         'text-anchor': 'middle',
-        fill: isHandle ? handleCol : ink,
+        fill: ink,
         'font-size': '10.4',
         'font-weight': '800',
       }, label));
-    }
-    if (isQuadratic) {
-      drawNode(p0, 'P₀ (Neo)', false);
-      drawNode(p1, 'P₁ (Tay đòn)', true);
-      drawNode(p2, 'P₂ (Neo)', false);
-    } else {
-      drawNode(p0, 'P₀ (Neo)', false);
-      drawNode(p1, 'P₁ (Tay đòn)', true);
-      drawNode(p2, 'P₂ (Tay đòn)', true);
-      drawNode(p3, 'P₃ (Neo)', false);
-    }
-
-    // Append into DOM BEFORE getTotalLength() so Blink measures exact curve length!
-    host.appendChild(svg);
-
-    var totalLen = 420;
-    try { totalLen = Math.max(80, curve.getTotalLength() || 380); } catch (_) {}
-    curve.setAttribute('stroke-dasharray', String(totalLen));
+    });
+    // Keep the construction point visible when it coincides with an anchor.
+    svg.appendChild(bDot);
+    fitColorPanel(host);
+    host.appendChild(panel);
 
     function lerp(a, b, t) {
-      return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+      return [(1-t)*a[0] + t*b[0], (1-t)*a[1] + t*b[1]];
+    }
+    function pathPart(kind, pts) {
+      return 'M ' + pts[0].join(' ') + ' ' + kind + ' ' + pts.slice(1).map(function (pt) { return pt.join(' '); }).join(' ');
     }
 
-    function setProgress(p) {
-      var cl = Math.max(0.06, Math.min(1, Number(p) || 0));
-      var t = Math.min(1, 0.12 + (cl / 0.86) * 0.88);
-      curve.setAttribute('stroke-dashoffset', String((totalLen * (1 - t)).toFixed(1)));
+    function render(p) {
+      var t = Math.max(0, Math.min(1, Number(p) || 0));
+      var row = rawPts;
+      while (row.length > 1) {
+        row = row.slice(1).map(function (next, k) { return lerp(row[k], next, t); });
+      }
+      var point = row[0];
+      var shown = point.map(function (v) { return String(Number(v.toPrecision(7))); });
+      var exact = shown.every(function (v, k) { return Number(v) === point[k]; });
+      tLabel.textContent = 't = ' + Number(t.toPrecision(7)) + '  |  B(t) ' + (exact ? '=' : '≈') + ' (' + shown.join(', ') + ')';
       if (isQuadratic) {
         var qq0 = lerp(p0, p1, t);
         var qq1 = lerp(p1, p2, t);
@@ -794,7 +815,7 @@
         qDot1.setAttribute('cx', qq1[0].toFixed(1)); qDot1.setAttribute('cy', qq1[1].toFixed(1));
         bDot.setAttribute('cx', bq[0].toFixed(1));
         bDot.setAttribute('cy', bq[1].toFixed(1));
-        tLabel.textContent = 'Tham số t = ' + t.toFixed(2) + '  |  B(t) = (1−t)²P₀ + 2(1−t)tP₁ + t²P₂';
+        curve.setAttribute('d', pathPart('Q', [p0, qq0, bq]));
       } else {
         var q0 = lerp(p0, p1, t);
         var q1 = lerp(p1, p2, t);
@@ -812,10 +833,46 @@
         qDot1.setAttribute('cx', r1[0].toFixed(1)); qDot1.setAttribute('cy', r1[1].toFixed(1));
         bDot.setAttribute('cx', bt[0].toFixed(1));
         bDot.setAttribute('cy', bt[1].toFixed(1));
-        tLabel.textContent = 'Tham số t = ' + t.toFixed(2) + '  |  B(t) = (' + Math.round(bt[0]) + ', ' + Math.round(bt[1]) + ')';
+        curve.setAttribute('d', pathPart('C', [p0, q0, r0, bt]));
       }
     }
-    setProgress(0.76);
+    var manual = false;
+    var timelineT = 0;
+    var slider, resume;
+    if (o.interactive === true) {
+      var controls = document.createElement('div');
+      controls.style.cssText = 'display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:6px';
+      var label = document.createElement('label');
+      label.textContent = 'Tham số t ';
+      slider = document.createElement('input');
+      slider.type = 'range'; slider.min = '0'; slider.max = '1'; slider.step = '0.001';
+      slider.style.verticalAlign = 'middle';
+      var reset = document.createElement('button');
+      reset.type = 'button';
+      reset.textContent = 'Đặt lại';
+      reset.style.cssText = 'font:inherit;padding:5px 9px;border:1px solid currentColor;border-radius:6px;color:inherit;background:transparent';
+      tLabel.setAttribute('data-learning-state','bezier');
+      resume = document.createElement('button');
+      resume.type = 'button';
+      resume.textContent = 'Theo bài giảng';
+      resume.style.cssText = reset.style.cssText;
+      resume.disabled = true;
+      resume.addEventListener('click',function () { manual = false; resume.disabled = true; setProgress(timelineT); });
+      slider.addEventListener('input',function () { manual = true; resume.disabled = false; render(Number(slider.value)); });
+      reset.addEventListener('click',function () { manual = true; resume.disabled = false; slider.value = '0'; render(0); });
+      label.appendChild(slider);
+      controls.appendChild(label);
+      controls.appendChild(reset);
+      controls.appendChild(resume);
+      panel.appendChild(controls);
+    }
+    function setProgress(progress) {
+      timelineT = progress;
+      if (manual) return;
+      if (slider) slider.value = String(progress);
+      render(progress);
+    }
+    setProgress(0);
     return { setProgress: setProgress, update: setProgress };
   }
 

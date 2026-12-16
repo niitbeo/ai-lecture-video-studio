@@ -20,3 +20,5 @@ netlify-demo/
 local-tts/.venv/
 local-tts/models/
 local-tts/__pycache__/
+docs/audit-*/
+docs/full-audit-*/

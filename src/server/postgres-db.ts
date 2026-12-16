@@ -43,7 +43,7 @@ export function hasPostgresConfigured(): boolean {
 export function getPgPool(): Pool {
   if (!gPg.__studioPgPool) {
     const connectionString = (process.env.DATABASE_URL || '').trim();
-    const maxPool = Number.parseInt(process.env.PG_POOL_MAX || '30', 10) || 30;
+    const maxPool = Math.max(4, Number.parseInt(process.env.PG_POOL_MAX || '30', 10) || 30);
     gPg.__studioPgPool = new Pool({
       connectionString,
       max: maxPool,
@@ -59,6 +59,14 @@ export function getPgPool(): Pool {
 }
 
 const SCHEMA_SQL = `
+CREATE TABLE IF NOT EXISTS studio_tasks (
+  id TEXT PRIMARY KEY,
+  payload JSONB NOT NULL,
+  done BOOLEAN NOT NULL DEFAULT false,
+  ready_at BIGINT NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_studio_tasks_pending ON studio_tasks (done, ready_at);
+
 CREATE TABLE IF NOT EXISTS projects (
   id TEXT PRIMARY KEY,
   title TEXT NOT NULL,
@@ -142,6 +150,9 @@ CREATE TABLE IF NOT EXISTS token_usage_ledger (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+ALTER TABLE token_usage_ledger ADD COLUMN IF NOT EXISTS event_id TEXT;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_token_usage_event ON token_usage_ledger(event_id);
+
 CREATE TABLE IF NOT EXISTS studio_settings (
   key TEXT PRIMARY KEY,
   value JSONB NOT NULL,
@@ -188,6 +199,12 @@ CREATE TABLE IF NOT EXISTS textbook_series (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+CREATE TABLE IF NOT EXISTS studio_meta (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
 CREATE INDEX IF NOT EXISTS idx_projects_updated_at ON projects (updated_at DESC);
 CREATE INDEX IF NOT EXISTS idx_beats_project ON project_beats (project_id, beat_order);
 CREATE INDEX IF NOT EXISTS idx_assets_project ON project_assets (project_id, asset_order);
@@ -195,6 +212,7 @@ CREATE INDEX IF NOT EXISTS idx_token_ledger_created ON token_usage_ledger (creat
 CREATE INDEX IF NOT EXISTS idx_api_keys_hash ON api_keys (key_hash);
 CREATE INDEX IF NOT EXISTS idx_api_jobs_created ON api_jobs (created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_textbook_series_updated ON textbook_series (updated_at DESC);
+ALTER TABLE projects ADD COLUMN IF NOT EXISTS revision INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE projects ADD COLUMN IF NOT EXISTS faculty_id TEXT;
 ALTER TABLE projects ADD COLUMN IF NOT EXISTS art_style_id TEXT;
 ALTER TABLE projects ADD COLUMN IF NOT EXISTS brand_palette_id TEXT;
@@ -215,6 +233,15 @@ ALTER TABLE project_beats ADD COLUMN IF NOT EXISTS engine_hint TEXT;
 ALTER TABLE project_beats ADD COLUMN IF NOT EXISTS source_ref TEXT;
 ALTER TABLE project_beats ADD COLUMN IF NOT EXISTS source_anchor TEXT;
 ALTER TABLE project_beats ADD COLUMN IF NOT EXISTS source_excerpt TEXT;
+ALTER TABLE project_beats ADD COLUMN IF NOT EXISTS visual_continuity JSONB;
+ALTER TABLE project_beats ADD COLUMN IF NOT EXISTS visual_plan JSONB;
+ALTER TABLE projects ADD COLUMN IF NOT EXISTS appearance_mode TEXT;
+ALTER TABLE projects ADD COLUMN IF NOT EXISTS sfx_enabled BOOLEAN;
+ALTER TABLE projects ADD COLUMN IF NOT EXISTS reviewed_by_teacher BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE projects ADD COLUMN IF NOT EXISTS teacher_review JSONB;
+ALTER TABLE projects ADD COLUMN IF NOT EXISTS project_mode TEXT;
+ALTER TABLE projects ADD COLUMN IF NOT EXISTS shared_stage_html TEXT;
+ALTER TABLE project_assets ADD COLUMN IF NOT EXISTS source_coverage JSONB;
 `;
 
 export async function ensurePgSchema(): Promise<void> {
@@ -295,6 +322,7 @@ async function hydrateAssetDataUrl(
 }
 
 interface ProjectRow {
+  revision?: number;
   id: string;
   title: string;
   domain: string;
@@ -315,6 +343,10 @@ interface ProjectRow {
   depth_preset: string | null;
   visual_mix_mode: string | null;
   bgm_track: string | null;
+  sfx_enabled?: boolean | null;
+  appearance_mode?: string | null;
+  reviewed_by_teacher?: boolean | null;
+  teacher_review?: { contentHash: string; reviewedAt: string } | null;
   transition_style: string | null;
   brand_kit: StudioBrandKit | null;
   last_token_usage: TokenUsageRecord | null;
@@ -324,6 +356,8 @@ interface ProjectRow {
   series_id?: string | null;
   series_section_id?: string | null;
   episode_code?: string | null;
+  project_mode?: string | null;
+  shared_stage_html?: string | null;
   updated_at: Date | string;
 }
 
@@ -355,6 +389,8 @@ interface BeatRow {
   source_ref?: string | null;
   source_anchor?: string | null;
   source_excerpt?: string | null;
+  visual_continuity?: VideoBeat['visualContinuity'] | null;
+  visual_plan?: VideoBeat['visualPlan'] | null;
   focus_x: number;
   focus_y: number;
   zoom_from: number;
@@ -384,6 +420,7 @@ interface AssetRow {
   size_bytes: number | null;
   saved_vision_pct: number | null;
   compression_stats: IngestedAsset['compressionStats'] | null;
+  source_coverage?: IngestedAsset['sourceCoverage'] | null;
 }
 
 function rowToBeat(r: BeatRow): VideoBeat {
@@ -413,6 +450,8 @@ function rowToBeat(r: BeatRow): VideoBeat {
     sourceRef: r.source_ref ?? undefined,
     sourceAnchor: r.source_anchor ?? undefined,
     sourceExcerpt: r.source_excerpt ?? undefined,
+    visualContinuity: r.visual_continuity ?? undefined,
+    visualPlan: r.visual_plan ?? undefined,
     focusX: r.focus_x ?? 0.5,
     focusY: r.focus_y ?? 0.45,
     zoomFrom: r.zoom_from ?? 1.0,
@@ -442,6 +481,7 @@ async function rowToAsset(r: AssetRow): Promise<IngestedAsset> {
     sizeBytes: r.size_bytes ?? 0,
     savedVisionPct: r.saved_vision_pct ?? undefined,
     compressionStats: r.compression_stats ?? undefined,
+    sourceCoverage: r.source_coverage ?? undefined,
   };
 }
 
@@ -452,6 +492,7 @@ function assembleProject(
 ): LectureVideoProject {
   return {
     id: p.id,
+    revision: p.revision ?? 0,
     title: p.title,
     domain: p.domain,
     prompt: p.prompt,
@@ -461,6 +502,7 @@ function assembleProject(
     facultyId: (p.faculty_id as UniversityFacultyId | null) ?? undefined,
     artStyleId: (p.art_style_id as VisualArtStyleId | null) ?? undefined,
     brandPaletteId: (p.brand_palette_id as BrandPaletteId | null) ?? undefined,
+    appearanceMode: (p.appearance_mode as LectureVideoProject['appearanceMode'] | null) ?? undefined,
     revealAnimation: (p.reveal_animation as RevealAnimationPreset | null) ?? undefined,
     subtitlePreset: (p.subtitle_preset || 'reel-beige') as SubtitlePreset,
     subtitleMode: (p.subtitle_mode || 'vi') as SubtitleLanguageMode,
@@ -471,11 +513,13 @@ function assembleProject(
     depthPreset: (p.depth_preset as LectureDepthPreset | null) ?? undefined,
     visualMixMode: (p.visual_mix_mode as VisualMixMode | null) ?? undefined,
     bgmTrack: (p.bgm_track as BgmTrackId | null) ?? undefined,
+    sfxEnabled: typeof p.sfx_enabled === 'boolean' ? p.sfx_enabled : undefined,
     transitionStyle: (p.transition_style as TransitionStyle | null) ?? undefined,
     brandKit: p.brand_kit ?? undefined,
     assets,
     beats,
-    reviewedByTeacher: true,
+    reviewedByTeacher: Boolean(p.reviewed_by_teacher),
+    teacherReview: p.teacher_review ?? undefined,
     lastTokenUsage: p.last_token_usage ?? undefined,
     tokenHistory: Array.isArray(p.token_history) ? p.token_history : undefined,
     groundingMode: (p.grounding_mode as LectureVideoProject['groundingMode']) ?? undefined,
@@ -483,6 +527,8 @@ function assembleProject(
     seriesId: p.series_id ?? undefined,
     seriesSectionId: p.series_section_id ?? undefined,
     episodeCode: p.episode_code ?? undefined,
+    projectMode: p.project_mode === 'simulation' ? 'simulation' : p.project_mode === 'lecture' ? 'lecture' : undefined,
+    sharedStageHtml: p.shared_stage_html ?? undefined,
     updatedAt:
       p.updated_at instanceof Date ? p.updated_at.toISOString() : String(p.updated_at),
   };
@@ -492,6 +538,30 @@ export async function pgCountProjects(): Promise<number> {
   await ensurePgSchema();
   const res = await getPgPool().query<{ count: string }>('SELECT COUNT(*)::text AS count FROM projects');
   return Number.parseInt(res.rows[0]?.count ?? '0', 10) || 0;
+}
+
+export async function pgGetMeta(key: string): Promise<string | null> {
+  await ensurePgSchema();
+  const res = await getPgPool().query<{ value: string }>('SELECT value FROM studio_meta WHERE key = $1', [key]);
+  return res.rows[0]?.value ?? null;
+}
+
+export async function pgSetMeta(key: string, value: string): Promise<void> {
+  await ensurePgSchema();
+  await getPgPool().query(
+    `INSERT INTO studio_meta (key, value, updated_at)
+     VALUES ($1, $2, NOW())
+     ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = NOW()`,
+    [key, value],
+  );
+}
+
+export async function pgDeleteAllProjects(): Promise<number> {
+  await ensurePgSchema();
+  const pool = getPgPool();
+  const res = await pool.query('DELETE FROM projects');
+  await pgSetMeta('pg_bootstrapped', '1');
+  return res.rowCount ?? 0;
 }
 
 export async function pgListProjects(): Promise<{
@@ -552,14 +622,14 @@ export async function pgListProjectsSummary(): Promise<{
               (h5_html IS NOT NULL AND length(h5_html) > 20) AS has_h5,
               h5_template_id, image_query, image_source, archetype_id, scene_kind, layout_rhythm,
               simulation_family, stage_shell, visual_concept, animation_action, engine_hint,
-              source_ref, source_anchor,
+              source_ref, source_anchor, visual_continuity,
               focus_x, focus_y, zoom_from, zoom_to,
               narration, narration_en, narration_ja, narration_zh, duration_ms, audio_url, audio_id, annotations
        FROM project_beats ORDER BY project_id, beat_order ASC`,
     ),
     pool.query<Omit<AssetRow, 'extracted_text'>>(
       `SELECT project_id, asset_order, asset_id, name, kind, mime_type,
-              file_path, data_url, width, height, size_bytes, saved_vision_pct, compression_stats
+              file_path, data_url, width, height, size_bytes, saved_vision_pct, compression_stats, source_coverage
        FROM project_assets ORDER BY project_id, asset_order ASC`,
     ),
     pool.query<{ record: TokenUsageRecord }>(
@@ -629,11 +699,12 @@ export async function pgListProjectsSummary(): Promise<{
     projRes.rows.map(async (p) => {
       const pBeats = (beatsByProj.get(p.id) ?? []).map((br) => {
         const heroHtml = heroH5Map.get(`${p.id}::${br.beat_order}`);
-        return rowToBeat({
+        const beat = rowToBeat({
           ...br,
           h5_html: heroHtml ?? null,
           h5_template_id: br.h5_template_id || (br.has_h5 ? 'ai-generated' : null),
         });
+        return br.has_h5 ? { ...beat, hasH5: true } : beat;
       });
       const rawAssets = assetsByProj.get(p.id) ?? [];
       const pAssets = await Promise.all(
@@ -654,9 +725,9 @@ export async function pgListProjectsSummary(): Promise<{
   return { projects, tokenHistory: ledgerRes.rows.map((r) => r.record) };
 }
 
-export async function pgGetProjectById(id: string): Promise<LectureVideoProject | null> {
+export async function pgGetProjectById(id: string, client?: PoolClient): Promise<LectureVideoProject | null> {
   await ensurePgSchema();
-  const pool = getPgPool();
+  const pool = client ?? getPgPool();
   const projRes = await pool.query<ProjectRow>('SELECT * FROM projects WHERE id = $1', [id]);
   const p = projRes.rows[0];
   if (!p) return null;
@@ -690,14 +761,17 @@ async function upsertProjectWithClient(
       subtitle_preset, subtitle_mode, subtitle_bottom_pct, voice_id, speech_rate,
       target_duration_sec, depth_preset, visual_mix_mode, bgm_track, transition_style,
       brand_kit, last_token_usage, token_history,
-      grounding_mode, grounding_report, series_id, series_section_id, episode_code, updated_at
+      grounding_mode, grounding_report, series_id, series_section_id, episode_code,
+      appearance_mode, sfx_enabled, reviewed_by_teacher, teacher_review,
+      project_mode, shared_stage_html, updated_at
     ) VALUES (
       $1,$2,$3,$4,$5,$6,$7,
       $8,$9,$10,$11,
       $12,$13,$14,$15,$16,
       $17,$18,$19,$20,$21,
       $22,$23,$24,
-      $25,$26,$27,$28,$29,$30
+      $25,$26,$27,$28,$29,
+      $30,$31,$32,$33,$34,$35,$36
     )
     ON CONFLICT (id) DO UPDATE SET
       title = EXCLUDED.title,
@@ -728,6 +802,12 @@ async function upsertProjectWithClient(
       series_id = EXCLUDED.series_id,
       series_section_id = EXCLUDED.series_section_id,
       episode_code = EXCLUDED.episode_code,
+      appearance_mode = EXCLUDED.appearance_mode,
+      sfx_enabled = EXCLUDED.sfx_enabled,
+      reviewed_by_teacher = EXCLUDED.reviewed_by_teacher,
+      teacher_review = EXCLUDED.teacher_review,
+      project_mode = EXCLUDED.project_mode,
+      shared_stage_html = EXCLUDED.shared_stage_html,
       updated_at = EXCLUDED.updated_at`,
     [
       project.id,
@@ -759,6 +839,12 @@ async function upsertProjectWithClient(
       project.seriesId ?? null,
       project.seriesSectionId ?? null,
       project.episodeCode ?? null,
+      project.appearanceMode ?? null,
+      typeof project.sfxEnabled === 'boolean' ? project.sfxEnabled : null,
+      Boolean(project.reviewedByTeacher),
+      project.teacherReview ? JSON.stringify(project.teacherReview) : null,
+      project.projectMode ?? null,
+      project.sharedStageHtml ?? null,
       updatedAt,
     ],
   );
@@ -773,7 +859,7 @@ async function upsertProjectWithClient(
         photo_overlay, title_motion_preset, diagram_preset, diagram_labels, diagram_stage,
         h5_html, h5_template_id, image_query, image_source, archetype_id, scene_kind, layout_rhythm,
         simulation_family, stage_shell, visual_concept, animation_action, engine_hint,
-        source_ref, source_anchor, source_excerpt,
+        source_ref, source_anchor, source_excerpt, visual_continuity, visual_plan,
         focus_x, focus_y, zoom_from, zoom_to,
         narration, narration_en, narration_ja, narration_zh, duration_ms, audio_url, audio_id, annotations
       ) VALUES (
@@ -781,9 +867,9 @@ async function upsertProjectWithClient(
         $8,$9,$10,$11,$12,
         $13,$14,$15,$16,$17,$18,$19,
         $20,$21,$22,$23,$24,
-        $25,$26,$27,
-        $28,$29,$30,$31,
-        $32,$33,$34,$35,$36,$37,$38,$39
+        $25,$26,$27,$28,$29,
+        $30,$31,$32,$33,
+        $34,$35,$36,$37,$38,$39,$40,$41
       )`,
       [
         project.id,
@@ -813,6 +899,8 @@ async function upsertProjectWithClient(
         b.sourceRef ?? null,
         b.sourceAnchor ?? null,
         b.sourceExcerpt ?? null,
+        b.visualContinuity ? JSON.stringify(b.visualContinuity) : null,
+        b.visualPlan ? JSON.stringify(b.visualPlan) : null,
         b.focusX ?? 0.5,
         b.focusY ?? 0.45,
         b.zoomFrom ?? 1.0,
@@ -838,11 +926,11 @@ async function upsertProjectWithClient(
       `INSERT INTO project_assets (
         project_id, asset_order, asset_id, name, kind, mime_type,
         file_path, data_url, extracted_text, width, height, size_bytes,
-        saved_vision_pct, compression_stats
+        saved_vision_pct, compression_stats, source_coverage
       ) VALUES (
         $1,$2,$3,$4,$5,$6,
         $7,$8,$9,$10,$11,$12,
-        $13,$14
+        $13,$14,$15
       )`,
       [
         project.id,
@@ -859,14 +947,17 @@ async function upsertProjectWithClient(
         a.sizeBytes ?? null,
         a.savedVisionPct ?? null,
         a.compressionStats ? JSON.stringify(a.compressionStats) : null,
+        a.sourceCoverage ? JSON.stringify(a.sourceCoverage) : null,
       ],
     );
   }
 
+  await client.query('UPDATE projects SET revision = $2 WHERE id = $1', [project.id, project.revision ?? 0]);
+
   if (usageRecord) {
     await client.query(
-      'INSERT INTO token_usage_ledger (project_id, record, created_at) VALUES ($1, $2, $3)',
-      [project.id, JSON.stringify(usageRecord), usageRecord.createdAt || new Date().toISOString()],
+      'INSERT INTO token_usage_ledger (project_id, record, created_at, event_id) VALUES ($1, $2, $3, $4) ON CONFLICT (event_id) DO NOTHING',
+      [project.id, JSON.stringify(usageRecord), usageRecord.createdAt || new Date().toISOString(), usageRecord.eventId ?? null],
     );
   }
 }
@@ -902,7 +993,7 @@ export async function pgSeedBulkProjects(
     }
     for (const rec of tokenHistory.slice(0, 100)) {
       await client.query(
-        'INSERT INTO token_usage_ledger (project_id, record, created_at) VALUES ($1, $2, $3)',
+        'INSERT INTO token_usage_ledger (project_id, record, created_at, event_id) VALUES ($1, $2, $3, $4) ON CONFLICT (event_id) DO NOTHING',
         [null, JSON.stringify(rec), rec.createdAt || new Date().toISOString()],
       );
     }
@@ -1136,4 +1227,28 @@ export async function pgListApiJobs(limit = 30): Promise<PgApiJobRow[]> {
     [Math.max(1, Math.min(100, limit))],
   );
   return res.rows;
+}
+
+/** The row lock covers read, merge, child replacement and ledger insertion across processes. */
+export async function pgMutateProject(
+  id: string,
+  mutate: (current: LectureVideoProject) => LectureVideoProject,
+  usageRecord?: TokenUsageRecord,
+): Promise<LectureVideoProject | null> {
+  await ensurePgSchema();
+  const client = await getPgPool().connect();
+  try {
+    await client.query('BEGIN');
+    const locked = await client.query('SELECT id FROM projects WHERE id = $1 FOR UPDATE', [id]);
+    if (!locked.rowCount) { await client.query('COMMIT'); return null; }
+    const existing = await pgGetProjectById(id, client);
+    if (!existing) { await client.query('COMMIT'); return null; }
+    const updated = mutate(existing);
+    await upsertProjectWithClient(client, updated, usageRecord);
+    await client.query('COMMIT');
+    return updated;
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw err;
+  } finally { client.release(); }
 }

@@ -1,3 +1,12 @@
+import {h5DelimitedFormulas, hasH5DelimitedMath} from './h5-formula-source';
+import {bezierClaimIssues,citedBezier} from './bezier-source';
+import {graphSource,graphDistanceIssues} from './graph-source';
+import {planeProjectionSource,planeProjectionClaimIssues} from './plane-projection-source';
+import { oscilloscopeSource, oscilloscopeClaimIssues } from './oscilloscope-source';
+import { sourceCpmTable, cpmClaimIssues } from './cpm-source';
+import { sourceEvmTable, evmClaimIssues } from './evm-source';
+import {translationEvidence} from '@/core/translation-evidence';
+import { normalizedFormula, scopeSourceAssets, scopeSourceToReference, sourceClaimIssues } from '@/core/source-validation';
 /**
  * Source Grounding & Faithfulness Engine (0-token local verification + prompt contracts)
  *
@@ -42,7 +51,7 @@ export function resolveEffectiveGroundingMode(params: {
   hasTextDocs: boolean;
 }): SourceGroundingMode {
   if (!params.hasTextDocs) {
-    return 'open-knowledge';
+    return params.requestedMode ?? 'open-knowledge';
   }
   if (params.requestedMode === 'guided-expand') {
     return 'guided-expand';
@@ -74,7 +83,7 @@ export function buildStoryboardGroundingContract(params: {
       `CHẾ ĐỘ BÁM SÁT TÀI LIỆU + MỞ RỘNG VÍ DỤ LIÊN HỆ (${scopeDesc || 'Tài liệu giảng viên tải lên'}):`,
       '- MỌI định nghĩa, phân loại, công thức, cú pháp code/SQL, tên bảng/cột và thứ tự lập luận PHẢI tuân thủ 100% theo đúng tài liệu giảng viên cung cấp — TUYỆT ĐỐI KHÔNG tự sửa định nghĩa hay nói trái ý tài liệu.',
       '- Bạn được phép bổ sung tối đa 1 ví dụ liên hệ đời thực dễ hiểu (nhưng phải nói rõ là "Ví dụ liên hệ...") và PHẢI ưu tiên sử dụng ví dụ/lược đồ có sẵn trong tài liệu trước.',
-      '- Mỗi cảnh BẮT BUỘC điền trường "sourceRef" (VD: "Trang 11–12 · Mục II.1" hoặc "Slide 4") và "sourceAnchor" (1–3 từ khóa/tên bảng/công thức nguyên văn lấy từ tài liệu).',
+      '- Mỗi cảnh BẮT BUỘC điền trường "sourceRef" có tên tệp khi dùng nhiều học liệu (VD: "Trang 11–12 · Mục II.1" hoặc "Slide 4") và "sourceAnchor" (1–3 từ khóa/tên bảng/công thức nguyên văn lấy từ tài liệu).',
     ].join('\n');
   }
 
@@ -88,7 +97,7 @@ export function buildStoryboardGroundingContract(params: {
     '   - Nếu tài liệu KHÔNG nêu con số cụ thể, hãy diễn giải bằng cấu trúc/quy trình/quan hệ đúng như sách viết — KHÔNG bịa con số cho có!',
     '3. VAI TRÒ CỦA BẠN LÀ SƯ PHẠM & TRỰC QUAN HÓA: Hãy chuyển hóa nội dung tài liệu gốc thành lời thuyết minh tự nhiên, dễ hiểu, mạch lạc và thiết kế sơ đồ/mô phỏng H5 sinh động để sinh viên nắm chắc ĐÚNG ý của giảng viên.',
     '4. NEO TRÍCH DẪN BẮT BUỘC CHO MỌI CẢNH: Với mỗi cảnh trong mảng "beats", BẮT BUỘC ghi:',
-    '   - "sourceRef": chỉ rõ trang/slide/mục tương ứng trong tài liệu (VD: "Trang 11–12" hoặc "Slide 3").',
+    '   - "sourceRef": ghi tên tệp khi có nhiều học liệu, rồi ghi trang/slide/mục tương ứng trong tài liệu (VD: "Trang 11–12" hoặc "Slide 3").',
     '   - "sourceAnchor": 1–3 thuật ngữ, tên bảng, cú pháp hoặc trích dẫn nguyên văn rất ngắn từ tài liệu gốc mà cảnh này đang giảng.',
   ].join('\n');
 }
@@ -140,43 +149,88 @@ export function extractSourceExcerptForBeat(params: {
   sourceText: string;
   maxChars?: number;
 }): string {
-  const maxChars = params.maxChars ?? 2400;
-  const full = (params.sourceText || '').trim();
-  if (!full) return '';
+  const scoped = scopeSourceToReference(params.sourceText, params.beat.sourceRef);
+  if (scoped.issues.length) return '';
+  return excerptFromScopedText(params.beat, scoped.text, params.maxChars ?? 2400);
+}
 
-  // 1. Try matching explicit page/slide numbers from beat.sourceRef FIRST (e.g. "Trang 11–12", "Slide 4")
-  const pageMatches = Array.from((params.beat.sourceRef || '').matchAll(/\b(\d{1,3})\b/g)).map((m) =>
-    Number(m[1]),
-  );
-  const blocks = full
-    .split(/\n{2,}(?=\[(?:Trang|Slide|Mục)\s+\d+)/i)
-    .map((b) => b.trim())
-    .filter(Boolean);
+type SourceBeat = Pick<VideoBeat, 'title' | 'narration' | 'diagramLabels' | 'sourceRef' | 'sourceAnchor' | 'sourceExcerpt'>;
 
-  let candidateBlocks = blocks;
-  if (pageMatches.length > 0 && blocks.length > 1) {
-    const minP = Math.min(...pageMatches);
-    const maxP = Math.max(...pageMatches);
-    const matching = blocks.filter((b) => {
-      const m = b.match(/^\[(?:Trang|Slide|Mục)\s+(\d+)/i);
-      if (!m) return false;
-      const n = Number(m[1]);
-      return n >= minP && n <= maxP;
-    });
-    if (matching.length > 0) {
-      candidateBlocks = matching;
+/** Use the same authority for the model prompt, numerical checks and saved citation. */
+export function resolveBeatSource(assets: IngestedAsset[], beat: SourceBeat, maxChars = 2400) {
+  const scoped = scopeSourceAssets(assets, beat.sourceRef);
+  // Older draft/checkpoint jobs can carry just the excerpt. Export still needs an uploaded source.
+  const detached = !assets.length && !beat.sourceRef?.trim() ? beat.sourceExcerpt : undefined;
+  const fullSourceText = (scoped.text || detached || '').trim();
+  const issues = [...scoped.issues];
+  if (!issues.length && !fullSourceText) issues.push('Chưa có văn bản tại phần học liệu được dẫn.');
+  const saved = beat.sourceExcerpt?.trim();
+  const sourceExcerpt = saved && saved.length >= 850 && saved.length <= maxChars && fullSourceText.includes(saved)
+    ? saved : excerptFromScopedText(beat, fullSourceText, maxChars);
+  return {fullSourceText, sourceExcerpt, issues};
+}
+
+const EVIDENCE_LINE_NUMBER_RE = /^[ \t]*\d{1,4}[ \t]*$/gm;
+const EVIDENCE_SPACING_AND_HYPHEN_RE = /[\u0000-\u001f\u007f\s\-\u00ad\u2010\u2011]+/g;
+
+/**
+ * Canonical comparison key for PDF/legal/academic source grounding (ported from DeepTutor
+ * `reading/_grounding.py:evidence_key`): drops standalone margin line numbers, whitespace,
+ * and soft/hard line-wrap hyphens so wrapped words ("DeepTu-\n4\ntor") still match faithfully.
+ */
+export function evidenceKey(value: string): string {
+  return (value || '')
+    .normalize('NFC')
+    .toLowerCase()
+    .replace(EVIDENCE_LINE_NUMBER_RE, ' ')
+    .replace(EVIDENCE_SPACING_AND_HYPHEN_RE, '');
+}
+
+// Long excerpts may select nonadjacent lines. Each quoted line must occur in order.
+export function excerptOccursInSource(excerpt: string, source: string): boolean {
+  const normalize = (value: string) => value.normalize('NFC').replace(/\s+/g, ' ').trim();
+  const lines = excerpt.split(/\r?\n/).map(normalize).filter(Boolean);
+  if (lines.length === 0) return true;
+
+  // Fast exact-normalized line-order check
+  const text = normalize(source);
+  let cursor = 0;
+  let exactOk = true;
+  for (const line of lines) {
+    const index = text.indexOf(line, cursor);
+    if (index < 0) {
+      exactOk = false;
+      break;
     }
+    cursor = index + line.length;
   }
+  if (exactOk) return true;
 
+  // Fallback using evidenceKey (tolerates PDF margin line numbers & line-break hyphens while preserving order)
+  const sourceKey = evidenceKey(source);
+  let keyCursor = 0;
+  for (const line of lines) {
+    const lineKey = evidenceKey(line);
+    if (!lineKey) continue;
+    const index = sourceKey.indexOf(lineKey, keyCursor);
+    if (index < 0) return false;
+    keyCursor = index + lineKey.length;
+  }
+  return true;
+}
+
+function excerptFromScopedText(beat: SourceBeat, full: string, maxChars: number): string {
+  if (!full.trim()) return '';
+  const candidateBlocks = full.trim().split(/\n{2,}(?=\[(?:Trang|Slide|Mục)\s+\d+)/i);
   const candidateJoined = candidateBlocks.join('\n\n');
   if (candidateJoined.length <= maxChars) return candidateJoined;
 
   // 2. Score paragraphs inside candidateBlocks by keyword overlap with beat
   const queryText = [
-    params.beat.title,
-    params.beat.sourceAnchor || '',
-    ...(params.beat.diagramLabels || []),
-    params.beat.narration,
+    beat.title,
+    beat.sourceAnchor || '',
+    ...(beat.diagramLabels || []),
+    beat.narration,
   ]
     .join(' ')
     .toLowerCase();
@@ -336,38 +390,30 @@ export function verifyStoryboardGrounding(params: {
   assets: IngestedAsset[];
   sourceLabel?: string;
 }): ProjectGroundingReport {
-  const sourceText = params.assets
+  const sourceDocuments = params.assets
     .map((a) => a.extractedText || '')
-    .filter(Boolean)
-    .join('\n\n');
+    .filter(Boolean);
+  const sourceText = sourceDocuments.join('\n\n');
 
   if (params.mode === 'open-knowledge' || !sourceText.trim()) {
     return {
-      mode: 'open-knowledge',
-      overallScore: 100,
-      groundedBeats: params.beats.length,
-      reviewBeats: 0,
+      mode: params.mode,
+      overallScore: 0,
+      groundedBeats: 0,
+      reviewBeats: params.beats.length,
       totalCheckedBeats: params.beats.length,
-      sourceSummaryVi: 'Chế độ tự do học thuật & mô phỏng (không đính kèm tài liệu).',
+      sourceSummaryVi: 'Chưa kiểm chứng nguồn. Giảng viên cần kiểm tra kiến thức trước khi duyệt.',
       beats: params.beats.map((b) => ({
         beatId: b.id,
         beatTitle: b.title,
         sourceRef: b.sourceRef,
-        score: 100,
+        score: 0,
         status: 'unverified',
         unmatchedEntities: [],
         matchedAnchors: [],
       })),
     };
   }
-
-  const normSource = normalizeForMatch(sourceText);
-  const sourceWords = new Set(
-    normSource
-      .replace(/[^\p{L}\p{N}_-]+/gu, ' ')
-      .split(/\s+/)
-      .filter((w) => w.length >= 3),
-  );
 
   const beatChecks: BeatGroundingCheck[] = [];
   let sumScore = 0;
@@ -388,8 +434,13 @@ export function verifyStoryboardGrounding(params: {
       beat.sourceAnchor || '',
     ].join(' ');
 
+    const sourceScope = scopeSourceAssets(params.assets, beat.sourceRef);
+    const normSource = normalizeForMatch(sourceScope.text);
+    const teachingText = [beat.narration,...(beat.diagramLabels || [])].join('\n');
+    const pairs = translationEvidence(sourceText,sourceScope.text,teachingText);
+    const sourceWords = new Set(normSource.replace(/[^\p{L}\p{N}_-]+/gu,' ').split(/\s+/));
     const hardEntities = extractHardEntities(beatText);
-    const matchedAnchors: string[] = [];
+    const matchedAnchors: string[] = [...pairs.anchors];
     const unmatchedEntities: string[] = [];
 
     for (const ent of hardEntities) {
@@ -407,7 +458,7 @@ export function verifyStoryboardGrounding(params: {
         normalizeForMatch(beatText)
           .replace(/[^\p{L}\p{N}_-]+/gu, ' ')
           .split(/\s+/)
-          .filter((w) => w.length >= 4 && !COMMON_IGNORE_TOKENS.has(w)),
+          .filter((w) => (w.length >= 4 || pairs.shortWords.has(w)) && !COMMON_IGNORE_TOKENS.has(w)),
       ),
     );
     let overlapCount = 0;
@@ -416,16 +467,68 @@ export function verifyStoryboardGrounding(params: {
     }
     const lexicalRatio = contentWords.length > 0 ? overlapCount / contentWords.length : 1;
 
+    // Cross-lingual textbook support (e.g., Vietnamese lecture teaching an English/Chinese/Japanese PDF):
+    // When narration is in Vietnamese (with diacritics) while the source PDF has virtually no Vietnamese diacritics,
+    // raw Vietnamese-vs-English token overlap naturally tops out at ~0.18-0.35 even when every term & excerpt matches 100%.
+    // Score lexical coverage using target-language tokens (ASCII English words / CJK-Kana scripts) + verified excerpt!
+    const VI_DIACRITIC_RE = /[ăâđêôơưàáảãạằắẳẵặầấẩẫậèéẻẽẹềếểễệìíỉĩịòóỏõọồốổỗộờớởỡợùúủũụừứửữựỳýỷỹỵ]/gi;
+    const beatViChars = (beatText.match(VI_DIACRITIC_RE) || []).length;
+    const srcSample = sourceScope.text.slice(0, 6000);
+    const srcViChars = (srcSample.match(VI_DIACRITIC_RE) || []).length;
+    const isCrossLingual =
+      beatViChars >= 6 &&
+      srcSample.length >= 80 &&
+      srcViChars / Math.max(1, srcSample.length) < 0.008;
+
+    let effectiveLexicalRatio = lexicalRatio;
+    if (isCrossLingual) {
+      const targetLangWords = Array.from(
+        new Set(
+          beatText
+            .replace(/[^\p{L}\p{N}_-]+/gu, ' ')
+            .split(/\s+/)
+            .filter((w) => {
+              if (!w) return false;
+              const isCjkKana = /[\u3040-\u30FF\u4E00-\u9FFF]/.test(w);
+              if (isCjkKana) return true;
+              // Pure ASCII English word (>= 3 chars) not carrying Vietnamese diacritics
+              return /^[a-zA-Z]{3,}$/.test(w) && !COMMON_IGNORE_TOKENS.has(w.toLowerCase());
+            })
+            .map((w) => normalizeForMatch(w)),
+        ),
+      );
+      let targetOverlap = 0;
+      for (const tw of targetLangWords) {
+        if (sourceWords.has(tw) || normSource.includes(tw)) targetOverlap += 1;
+      }
+      const excerptVerified = Boolean(
+        beat.sourceExcerpt?.trim() && excerptOccursInSource(beat.sourceExcerpt, sourceScope.text),
+      );
+      if (targetLangWords.length > 0 && targetOverlap > 0) {
+        effectiveLexicalRatio = Math.max(effectiveLexicalRatio, targetOverlap / targetLangWords.length);
+      }
+      if (excerptVerified && unmatchedEntities.length === 0) {
+        effectiveLexicalRatio = Math.max(effectiveLexicalRatio, 0.75);
+      }
+    }
+
     // Combine entity precision (heavy weight) + lexical coverage
     const entityPenalty = unmatchedEntities.length * (params.mode === 'strict-source' ? 16 : 9);
-    const refBonus = beat.sourceRef ? 6 : 0;
+    const claimIssues = [...sourceScope.issues,...pairs.issues, ...(/b[ée]zier|de casteljau/i.test(beat.title+" "+teachingText) ? bezierClaimIssues(teachingText,citedBezier(beat.sourceExcerpt,sourceScope.text)) : []), ...graphDistanceIssues(teachingText,graphSource(sourceScope.text,[beat.title,teachingText].join(' '))), ...planeProjectionClaimIssues(teachingText,planeProjectionSource(sourceScope.text)), ...oscilloscopeClaimIssues(teachingText,oscilloscopeSource(sourceScope.text)), ...cpmClaimIssues(teachingText,sourceCpmTable(sourceScope.text)), ...evmClaimIssues(teachingText,sourceEvmTable(sourceScope.text)), ...sourceClaimIssues(sourceScope.text, [beat.narration, ...(beat.diagramLabels || [])].join('\n'))];
+    const allowedPct = extractNormalizedPercentages(sourceScope.text);
+    for (const pct of extractNormalizedPercentages([beat.narration, ...(beat.diagramLabels || [])].join('\n'))) if (!allowedPct.has(pct)) claimIssues.push(`Phần trăm chưa khớp nguồn: ${pct}%`);
+    if (beat.sourceExcerpt?.trim() && beat.sourceRef && !excerptOccursInSource(beat.sourceExcerpt, sourceScope.text)) {
+      claimIssues.push('Trích đoạn lưu trong cảnh nằm ngoài phần nguồn được dẫn.');
+    }
+    unmatchedEntities.push(...claimIssues);
+    const refBonus = 0;
     const baseScore = isIntroOrOutro
-      ? Math.max(82, Math.round(72 + lexicalRatio * 28 + refBonus - entityPenalty * 0.5))
-      : Math.round(48 + lexicalRatio * 52 + refBonus - entityPenalty);
+      ? Math.max(82, Math.round(72 + effectiveLexicalRatio * 28 + refBonus - entityPenalty * 0.5))
+      : Math.round(48 + effectiveLexicalRatio * 52 + refBonus - entityPenalty);
 
-    const score = Math.max(25, Math.min(100, baseScore));
+    const score = Math.max(0, Math.min(claimIssues.length ? 40 : 100, baseScore));
     const status: BeatGroundingCheck['status'] =
-      unmatchedEntities.length >= 2 || score < 68 ? 'review' : 'grounded';
+      unmatchedEntities.length >= 1 || score < 68 ? 'review' : 'grounded';
 
     if (status === 'grounded') groundedBeats += 1;
     else reviewBeats += 1;
@@ -447,8 +550,8 @@ export function verifyStoryboardGrounding(params: {
 
   const sourceSummaryVi =
     reviewBeats === 0
-      ? `Bám sát ${overallScore}% · ${groundedBeats}/${beatChecks.length} cảnh khớp tốt${params.sourceLabel ? ` với ${params.sourceLabel}` : ''}`
-      : `Bám sát ${overallScore}% · ${reviewBeats} cảnh có chi tiết ngoài lát cắt nên kiểm tra lại`;
+      ? `Kiểm tra tự động: ${groundedBeats}/${beatChecks.length} cảnh chưa phát hiện sai khác${params.sourceLabel ? ` với ${params.sourceLabel}` : ''}`
+      : `Cần đối chiếu nguồn: ${reviewBeats} cảnh có chi tiết chưa khớp. Điểm tự động không xác nhận tính đúng đắn.`;
 
   return {
     mode: params.mode,
@@ -466,7 +569,7 @@ export function verifyStoryboardGrounding(params: {
 // ============================================================================
 
 export interface H5GroundingViolation {
-  code: 'HALLUCINATED_FORMULA' | 'HALLUCINATED_STAT';
+  code: 'HALLUCINATED_FORMULA' | 'HALLUCINATED_STAT' | 'SOURCE_MISSING' | 'SOURCE_CONTRADICTION';
   detail: string;
   offendingValue: string;
 }
@@ -497,7 +600,7 @@ const VI_UNIT_WORDS: Record<string, number> = {
   chín: 9,
 };
 
-function parseVietnameseIntPhrase(phrase: string): number | null {
+export function parseVietnameseIntPhrase(phrase: string): number | null {
   const words = phrase
     .normalize('NFC')
     .toLowerCase()
@@ -536,10 +639,10 @@ function parseVietnameseIntPhrase(phrase: string): number | null {
 
 /**
  * Normalizes a numeric percentage string (e.g. "25,1%" / "-19%" / "+40.0%") into
- * canonical unsigned numeric form ("25.1", "19", "40") for reliable matching.
+ * canonical signed numeric form ("25.1", "19", "40") for reliable matching.
  */
 function canonicalizePercentNumber(rawNum: string): string | null {
-  const cleaned = rawNum.trim().replace(/^[+-]/, '').replace(',', '.');
+  const cleaned = rawNum.trim().replace(/[−–]/g, '-').replace(/\s+/g, '').replace(',', '.');
   const val = Number(cleaned);
   if (!Number.isFinite(val)) return null;
   // Strip trailing .0 (e.g. "40.0" -> "40") while preserving decimals ("25.1")
@@ -568,8 +671,11 @@ export function extractNormalizedPercentages(text: string): Set<string> {
   }
 
   // 2. Direct digit percentages: "25.1%", "-19%", "+40%", "25,1 phần trăm"
-  for (const m of norm.matchAll(/(?:[+-]\s*)?(\d+(?:[.,]\d+)?)\s*(?:%|phần\s*trăm)/gi)) {
-    const n = canonicalizePercentNumber(m[1]);
+  for (const m of norm.matchAll(/([+-]?\s*\d+(?:[.,]\d+)?)\s*(?:%|phần\s*trăm)/gi)) {
+    const prefix = norm.slice(Math.max(0, m.index! - 35), m.index);
+    let n = canonicalizePercentNumber(m[1]);
+    if (n && /(?:giảm|decreased? by|declined? by)\s*$/i.test(prefix)) n = String(-Math.abs(Number(n)));
+    if (n && /^-/.test(m[1]) && /\d\s*$/.test(prefix)) n = String(Math.abs(Number(n)));
     if (n) result.add(n);
   }
 
@@ -663,6 +769,14 @@ function extractRenderedFormulas(html: string, dslSpec?: unknown): string[] {
       const tex = m[2].trim();
       if (tex && !formulas.includes(tex)) formulas.push(tex);
     }
+    for (const m of html.matchAll(/\bkatex\.render\s*\(\s*(['"`])((?:\\.|(?!\1)[\s\S])+?)\1/g)) {
+      const tex = m[2].trim();
+      if (tex && !formulas.includes(tex)) formulas.push(tex);
+    }
+    for (const tex of h5DelimitedFormulas(html)) {
+      const clean = tex.trim().replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+      if (!formulas.includes(clean)) formulas.push(clean);
+    }
     // 2. Fallback: dsl-formula-box without already captured formula
     if (formulas.length === 0 && /class\s*=\s*["'][^"']*dsl-formula-box[^"']*["']/i.test(html)) {
       const boxM = html.match(/id\s*=\s*["']dsl-tex["'][^>]*>([\s\S]{1,200}?)<\//i);
@@ -683,7 +797,9 @@ function extractVisibleH5Percentages(html: string, dslSpec?: unknown): Array<{ r
   const addMatchesFromText = (txt: string) => {
     for (const m of txt.matchAll(/([+-]?\s*\d+(?:[.,]\d+)?\s*%)/g)) {
       const raw = m[1].replace(/\s+/g, '');
-      const canonical = canonicalizePercentNumber(raw.replace('%', ''));
+      const prefix = txt.slice(Math.max(0, m.index! - 35), m.index);
+      let canonical = canonicalizePercentNumber(raw.replace('%', ''));
+      if (canonical && /(?:giảm|decreased? by|declined? by)\s*$/i.test(prefix)) canonical = String(-Math.abs(Number(canonical)));
       if (canonical && !found.has(canonical)) {
         found.set(canonical, raw);
       }
@@ -769,24 +885,53 @@ export function auditH5Grounding(params: {
   sourceText?: string;
   beatNarration?: string;
   mode?: SourceGroundingMode;
+  sourceRef?: string;
+  fullDocumentText?: string;
 }): H5GroundingAuditResult {
   if (params.mode !== 'strict-source') {
     return { ok: true, score: 100, violations: [] };
   }
   const sourceText = (params.sourceText || '').trim();
-  if (!sourceText) {
-    return { ok: true, score: 100, violations: [] };
+  if (!sourceText || !sourceText.replace(/\[(?:Trang|Slide)[^\]]*\]|\(Hình ảnh \/ Biểu đồ trong trang PDF\)/gi, '').trim()) {
+    return { ok: false, score: 0, violations: [{code: 'SOURCE_MISSING', offendingValue: '', detail: 'Chưa có văn bản nguồn để kiểm chứng.'}] };
   }
 
-  const violations: H5GroundingViolation[] = [];
+  const markup = params.html.replace(/<!--[\s\S]*?-->/g, ' ')
+    .replace(/<(script|style|title|desc)\b[^>]*>[\s\S]*?<\/\1>/gi, ' ');
+  const visibleText = markup.replace(/<[^>]+>/g, ' ');
+  const headings = Array.from(markup.matchAll(/<h[1-6]\b[^>]*>([\s\S]*?)<\/h[1-6]>/gi),
+    match => match[1].replace(/<[^>]*>/g, ' ')).join(' ');
+  const claimIssues = [
+    ...sourceClaimIssues(sourceText, visibleText),
+    ...(/b[ée]zier|de casteljau/i.test(headings+" "+visibleText) ? bezierClaimIssues(visibleText,citedBezier(sourceText)) : []),
+    ...graphDistanceIssues(visibleText,graphSource(sourceText,headings || visibleText) ?? graphSource(sourceText,sourceText)),
+    ...planeProjectionClaimIssues(visibleText,planeProjectionSource(sourceText)),
+    ...oscilloscopeClaimIssues(visibleText,oscilloscopeSource(sourceText)),
+    ...cpmClaimIssues(visibleText,sourceCpmTable(sourceText)),
+    ...evmClaimIssues(visibleText,sourceEvmTable(sourceText)),
+    ...translationEvidence(params.fullDocumentText ?? sourceText, sourceText, visibleText, params.sourceRef, headings).issues,
+  ];
+  const violations: H5GroundingViolation[] = claimIssues.map(detail => ({ code: 'SOURCE_CONTRADICTION', detail, offendingValue: detail }));
 
   // 1. Formula audit
   const renderedFormulas = extractRenderedFormulas(params.html, params.dslSpec);
   if (renderedFormulas.length > 0) {
-    const sourceHasMath = sourceContainsMathFormula(sourceText);
+    const normalizedSource = normalizedFormula(sourceText);
+    const sourceHasMath = sourceContainsMathFormula(sourceText) || hasH5DelimitedMath(sourceText);
     const normSource = normalizeForMatch(sourceText);
 
     for (const formula of renderedFormulas) {
+      const needle = normalizedFormula(formula);
+      // A numeric prefix is insufficient evidence: m=1/2 differs from m=1/20.
+      let index = needle ? normalizedSource.indexOf(needle) : -1;
+      while (index >= 0 && /\d$/.test(needle) &&
+          /^(?:\d|[.,]\d|[+*/^]|-(?:\d|\())/.test(normalizedSource.slice(index + needle.length))) {
+        index = normalizedSource.indexOf(needle, index + needle.length);
+      }
+      if (index < 0) {
+        violations.push({code: 'HALLUCINATED_FORMULA', offendingValue: formula.slice(0, 120), detail: 'Công thức chưa khớp nguyên văn nguồn; cần giảng viên đối chiếu cả hai vế.'});
+        continue;
+      }
       if (!sourceHasMath) {
         violations.push({
           code: 'HALLUCINATED_FORMULA',
@@ -827,7 +972,7 @@ export function auditH5Grounding(params: {
   }
 
   // 2. Visible percentage / statistics audit
-  const allowedPercents = extractNormalizedPercentages(`${sourceText}\n${params.beatNarration || ''}`);
+  const allowedPercents = extractNormalizedPercentages(sourceText);
   const visiblePercents = extractVisibleH5Percentages(params.html, params.dslSpec);
 
   for (const pct of visiblePercents) {
@@ -837,7 +982,7 @@ export function auditH5Grounding(params: {
     violations.push({
       code: 'HALLUCINATED_STAT',
       offendingValue: pct.raw,
-      detail: `Hiển thị con số phần trăm "${pct.raw}" KHÔNG xuất hiện trong tài liệu gốc hay lời thuyết minh.`,
+      detail: `Hiển thị con số phần trăm "${pct.raw}" KHÔNG xuất hiện trong tài liệu gốc đã cung cấp.`,
     });
   }
 
@@ -852,7 +997,7 @@ export function auditH5Grounding(params: {
       /điểm|point|score/i.test(unitStr) &&
       !/%/.test(unitStr)
     ) {
-      const combinedSource = `${sourceText}\n${params.beatNarration || ''}`;
+      const combinedSource = sourceText;
       const numsToCheck: number[] = [];
       if (Array.isArray(spec.values)) {
         for (const v of spec.values) if (typeof v === 'number' && Number.isFinite(v)) numsToCheck.push(v);

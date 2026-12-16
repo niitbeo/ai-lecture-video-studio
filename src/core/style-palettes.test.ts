@@ -20,8 +20,8 @@ describe('University Faculties, 14 Art Styles, 12 Brand Palettes & 8+ Subtitles'
     }
   });
 
-  it('provides 22 curated art styles (8 featured University + 14 classic) and 12 valid 2-color hex brand palettes', () => {
-    expect(VISUAL_ART_STYLES.length).toBe(22);
+  it('provides 26 curated art styles (8 featured University + 4 anti-glare lecture backgrounds + 14 classic) and 12 valid 2-color hex brand palettes', () => {
+    expect(VISUAL_ART_STYLES.length).toBe(26);
     const featuredUni = VISUAL_ART_STYLES.filter((s) => s.featuredUniversity);
     expect(featuredUni.length).toBe(8);
     expect(BRAND_COLOR_PALETTES.length).toBe(12);
@@ -43,9 +43,13 @@ describe('University Faculties, 14 Art Styles, 12 Brand Palettes & 8+ Subtitles'
     const html = '<!doctype html><html><head></head><body><div class="h5-stage">Hi</div></body></html>';
     const expectedTokens: Array<[string, string]> = [
       ['edu-whiteboard', '#F7F7F5'],
-      ['edu-blueprint', '#0D2448'],
+      ['edu-blueprint', '#1E3A5F'],
       ['edu-data-story', '#F5F4F0'],
-      ['edu-dark-keynote', '#090B10'],
+      ['edu-dark-keynote', '#0F172A'],
+      ['edu-charcoal-matte', '#18181B'],
+      ['edu-light-grid', '#F8FAFC'],
+      ['edu-mesh-sky', '#E0F2FE'],
+      ['edu-mesh-mint', '#ECFDF5'],
       ['edu-swiss-academic', '#F2F2EF'],
       ['edu-arch-massing', '#0B0D12'],
       ['edu-chalkboard', '#1B342B'],
@@ -77,5 +81,30 @@ describe('University Faculties, 14 Art Styles, 12 Brand Palettes & 8+ Subtitles'
     expect(eff.accent).toBe('#16A34A');
     expect(eff.secondaryAccent).toBe('#1E3A8A');
     expect(eff.subBorder).toBe('#16A34A');
+  });
+
+  it('normalizes legacy themes onto the 8 canonical anti-glare Light/Dark backgrounds and keeps Opening Intro free of rigid templates', async () => {
+    const { CORE_VISUAL_BACKGROUNDS, normalizeLectureTheme } = await import('@/core/style-palettes');
+    const { buildOpeningIntroDirective } = await import('@/core/h5-scene-blueprints');
+    expect(CORE_VISUAL_BACKGROUNDS).toHaveLength(8);
+    expect(CORE_VISUAL_BACKGROUNDS.filter((b) => b.toneTagVi === 'Nền Sáng')).toHaveLength(5);
+    expect(CORE_VISUAL_BACKGROUNDS.filter((b) => b.toneTagVi === 'Nền Tối')).toHaveLength(3);
+    expect(normalizeLectureTheme({ artStyleId: 'edu-whiteboard' }).artStyleId).toBe('editorial-flat-vector');
+    expect(normalizeLectureTheme({ artStyleId: 'edu-swiss-academic' }).artStyleId).toBe('classic-clean');
+    expect(normalizeLectureTheme({ artStyleId: 'edu-chalkboard' }).artStyleId).toBe('edu-dark-keynote');
+    expect(normalizeLectureTheme({ themeId: 'midnight-tech' }).artStyleId).toBe('edu-blueprint');
+    expect(normalizeLectureTheme({ artStyleId: 'edu-light-grid' }).artStyleId).toBe('edu-light-grid');
+    expect(normalizeLectureTheme({ artStyleId: 'edu-mesh-sky' }).artStyleId).toBe('edu-mesh-sky');
+    expect(normalizeLectureTheme({ artStyleId: 'edu-mesh-mint' }).artStyleId).toBe('edu-mesh-mint');
+    expect(normalizeLectureTheme({ artStyleId: 'edu-charcoal-matte' }).artStyleId).toBe('edu-charcoal-matte');
+
+    const englishIntro = buildOpeningIntroDirective({
+      domain: 'Ngoại ngữ',
+      projectTitle: 'Tiếng Anh Giao Tiếp Thực Hành: Gọi Món Tại Nhà Hàng',
+      beat: { title: 'Mở đầu', narration: 'Học cách gọi món tại nhà hàng nước ngoài.', diagramLabels: [] },
+    });
+    expect(englishIntro.directiveVi).not.toContain('BẮT BUỘC DÙNG BỐ CỤC `.h5-split`');
+    expect(englishIntro.directiveVi).toContain('KHÔNG GÒ BÓ KHUÔN MẪU');
+    expect(englishIntro.directiveVi).toContain('sóng sin');
   });
 });

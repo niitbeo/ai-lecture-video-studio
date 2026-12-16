@@ -1,6 +1,6 @@
 import {
   formatSrtTime,
-  splitVietnameseCaptions,
+  beatSubtitleEntries,
   type LectureVideoProject,
   type SubtitleLanguageMode,
 } from '@/core/video-dsl';
@@ -314,43 +314,13 @@ export function compileProjectSubtitles(
 
   for (const beat of project.beats) {
     const dur = Math.max(1000, beat.durationMs || 5000);
-    const viChunks = splitVietnameseCaptions(beat.id, beat.narration || beat.title, cursorMs, dur);
-    const enChunks = beat.narrationEn?.trim()
-      ? splitVietnameseCaptions(beat.id, beat.narrationEn, cursorMs, dur)
-      : [];
-    const jaChunks = beat.narrationJa?.trim()
-      ? splitVietnameseCaptions(beat.id, beat.narrationJa, cursorMs, dur)
-      : [];
-    const zhChunks = beat.narrationZh?.trim()
-      ? splitVietnameseCaptions(beat.id, beat.narrationZh, cursorMs, dur)
-      : [];
-
-    const primaryChunks =
-      lang === 'en' && enChunks.length > 0
-        ? enChunks
-        : lang === 'ja' && jaChunks.length > 0
-          ? jaChunks
-          : lang === 'zh' && zhChunks.length > 0
-            ? zhChunks
-            : viChunks;
-
-    primaryChunks.forEach((chunk, idx) => {
-      const start = chunk.startMs;
-      const end = chunk.endMs;
-      const textLines: string[] = [chunk.text];
-      if (lang === 'bilingual' && enChunks[idx]?.text) {
-        textLines.push(enChunks[idx].text);
-      } else if (lang === 'bilingual-ja' && jaChunks[idx]?.text) {
-        textLines.push(jaChunks[idx].text);
-      } else if (lang === 'bilingual-zh' && zhChunks[idx]?.text) {
-        textLines.push(zhChunks[idx].text);
-      }
-
+    const cues = beatSubtitleEntries({...beat,narration:beat.narration || beat.title}, cursorMs, dur, lang);
+    cues.forEach(({startMs:start,endMs:end,text}) => {
       if (format === 'srt') {
         lines.push(String(cueIndex));
       }
       lines.push(`${fmt(start)} --> ${fmt(end)}`);
-      lines.push(...textLines);
+      lines.push(text);
       lines.push('');
       cueIndex += 1;
     });

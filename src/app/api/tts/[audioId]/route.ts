@@ -19,7 +19,7 @@ export async function GET(
     headers: {
       'Content-Type': 'audio/mpeg',
       'Content-Length': String(buf.byteLength),
-      'Cache-Control': 'public, max-age=31536000, immutable',
+      'Cache-Control': 'private, no-store',
     },
   });
 }

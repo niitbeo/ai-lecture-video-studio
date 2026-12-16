@@ -7,7 +7,7 @@ import {
 } from '@/core/elk-scene-compiler';
 
 describe('Server-Side ELK Deterministic Diagram Compiler (elkjs)', () => {
-  it('parses and validates compact ELK JSON specs while dropping invalid edges/duplicates', () => {
+  it('rejects an invalid edge explicitly and preserves every edge in a valid compact ELK spec', () => {
     const raw = `\`\`\`json
     {
       "template": "elk-diagram",
@@ -35,11 +35,14 @@ describe('Server-Side ELK Deterministic Diagram Compiler (elkjs)', () => {
       "footnote": "Nếu vi phạm ràng buộc, ROLLBACK hủy toàn bộ giao dịch."
     }
     \`\`\``;
-    const parsed = parseAndValidateElkSpec(raw);
+    const rejected = parseAndValidateElkSpec(raw);
+    expect(rejected.ok).toBe(false);
+    if (!rejected.ok) expect(rejected.error).toContain('không tự bỏ cạnh');
+    const parsed = parseAndValidateElkSpec(raw.replace(',\n        { "from": "chk", "to": "ghost_node", "label": "Invalid" }', ''));
     expect(parsed.ok).toBe(true);
     if (!parsed.ok) return;
     expect(parsed.spec.nodes).toHaveLength(5);
-    expect(parsed.spec.edges).toHaveLength(4); // dropped ghost_node edge
+    expect(parsed.spec.edges).toHaveLength(4); // all four supplied valid edges retained
     expect(parsed.spec.focusNodeId).toBe('chk');
   });
 

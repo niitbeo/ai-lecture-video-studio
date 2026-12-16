@@ -160,14 +160,22 @@ export function StyledSubtitleOverlay({
         position: 'absolute',
         left: '4%',
         right: '4%',
-        bottom: `${Math.max(1.5, Math.min(24, bottomPct))}%`,
+        bottom: `${Math.max(1.5, Math.min(24, resolved.secondary && bottomPct <= 4 ? Math.min(bottomPct, 2) : bottomPct))}%`,
         zIndex: 12,
         display: 'flex',
         justifyContent: 'center',
         pointerEvents: 'none',
       }}
     >
-      <div style={{ ...boxStyle, textAlign: 'center', maxWidth: '92%', lineHeight: 1.32 }}>
+      <div
+        style={{
+          ...boxStyle,
+          ...(resolved.secondary ? { padding: '5px 12px', lineHeight: 1.24 } : {}),
+          textAlign: 'center',
+          maxWidth: '92%',
+          lineHeight: resolved.secondary ? 1.24 : 1.32,
+        }}
+      >
         <div
           style={{
             fontSize: fontSizePx ? `${fontSizePx}px` : 'clamp(12px, 1.75vw, 18px)',

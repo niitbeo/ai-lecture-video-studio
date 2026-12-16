@@ -1,9 +1,14 @@
+import {hasLearningControls} from '@/core/h5-learning-controls';
 import fs from 'node:fs/promises';
 import fsSync from 'node:fs';
 import path from 'node:path';
+import zlib from 'node:zlib';
 import {
   applyThemeToH5Html,
+  computeSimulationPhaseStarts,
   getTotalDurationMs,
+  hasNativePileDiagram,
+  isSingleStageSimulation,
   normalizeOpeningPreset,
   resolveEffectiveVideoTheme,
   resolveOpeningTopicMotif,
@@ -13,6 +18,7 @@ import {
   type VideoBeat,
 } from '@/core/video-dsl';
 import { readAudioBufferStorage } from '@/server/cloud-storage';
+import { buildCinemaStandaloneHtml } from '@/server/cinema-html-shell';
 import { resolveChannelDna } from '@/core/channel-dna';
 import { VENDOR_REGISTRY, collectLmsVendorBundle } from '@/core/vendor-registry';
 
@@ -27,7 +33,7 @@ const LMS_VENDOR_TOKEN = '__LMS_VENDOR__';
  */
 export async function inlineLocal3dModelsInHtml(rawHtml: string): Promise<string> {
   if (!rawHtml || !rawHtml.includes('/api/assets-3d')) return rawHtml;
-  const re = /(?:https?:\/\/[^/"'\s]+)?\/api\/assets-3d\?id=([a-zA-Z0-9_-]{8,64}\.(?:glb|obj|stl))/gi;
+  const re = /(?:https?:\/\/[^/"'\s]+)?\/api\/assets-3d\?id=([a-zA-Z0-9_-]{8,64}\.(?:glb|obj|stl))(?:&(?:amp;)?mediaToken=[a-zA-Z0-9_.-]+)*/gi;
   const matches = Array.from(rawHtml.matchAll(re));
   if (matches.length === 0) return rawHtml;
 
@@ -47,7 +53,7 @@ export async function inlineLocal3dModelsInHtml(rawHtml: string): Promise<string
           ? 'model/gltf-binary'
           : ext === '.obj'
             ? 'text/plain;charset=utf-8'
-            : 'application/octet-stream';
+            : 'model/stl';
       dataUriMap.set(id, `data:${mime};base64,${buf.toString('base64')}`);
     } catch {
       // ignore missing/unreadable model
@@ -144,9 +150,9 @@ function slugifyTitle(title: string): string {
  */
 export async function buildStandaloneLmsHtml(
   project: LectureVideoProject,
-  options?: { shareUrl?: string },
+  options?: { shareUrl?: string; requireAudio?: boolean },
 ): Promise<LmsHtmlExportResult> {
-  const theme = resolveEffectiveVideoTheme(project.themeId, project.brandPaletteId);
+  const theme = resolveEffectiveVideoTheme(project.themeId, project.brandPaletteId, project.artStyleId);
   const sp = project.subtitlePreset;
   const subCss = (() => {
     if (sp === 'bold-pop' || sp === 'film-subtitle') {
@@ -168,7 +174,11 @@ export async function buildStandaloneLmsHtml(
   const subtitleBottomPct = project.subtitleBottomPct ?? 3;
   const subtitleMode = project.subtitleMode ?? 'vi';
 
-  const themedHtmlsForVendorScan: string[] = [];
+  const pileRenderer = project.beats.some(hasNativePileDiagram)
+    ? await fs.readFile(path.join(process.cwd(), 'public', 'renderers', 'pile-group.js'), 'utf8')
+    : '';
+  const rawHtmlsForVendorScan: string[] = [];
+  const themedHtmlsForExplicitRefs: string[] = [];
   let embeddedAudioCount = 0;
 
   const assetMap = new Map<string, string>();
@@ -186,6 +196,7 @@ export async function buildStandaloneLmsHtml(
       cursorMs += durationMs;
 
       const audioDataUrl = await readBeatAudioDataUrl(beat);
+      if (!audioDataUrl && options?.requireAudio && beat.narration?.trim()) throw new Error(`${beat.title}: mất tệp giọng đọc trong lúc đóng gói. Hãy tạo lại và duyệt trước khi xuất.`);
       if (audioDataUrl) embeddedAudioCount += 1;
 
       const projectContentHint = project.beats.map((b) => b.title).join(' ');
@@ -199,7 +210,9 @@ export async function buildStandaloneLmsHtml(
           );
         }
         const inlined3dHtml = await inlineLocal3dModelsInHtml(rawBeatHtml);
+        rawHtmlsForVendorScan.push(inlined3dHtml);
         themedH5Html = applyThemeToH5Html(inlined3dHtml, project.themeId, {
+            narration: beat.narration, beatDurationMs: beat.durationMs,
           gsapUrl: `${LMS_VENDOR_TOKEN}/gsap.min.js`,
           mathVendorBaseUrl: LMS_VENDOR_TOKEN,
           aspectRatio: project.aspectRatio,
@@ -208,7 +221,7 @@ export async function buildStandaloneLmsHtml(
           channelDnaId: resolveChannelDna(project.domain, project.title, projectContentHint).id,
           artStyleId: project.artStyleId,
         });
-        themedHtmlsForVendorScan.push(themedH5Html);
+        themedHtmlsForExplicitRefs.push(themedH5Html);
       }
 
       const viCues = splitVietnameseCaptions(beat.id, beat.narration, 0, durationMs, 6);
@@ -235,6 +248,7 @@ export async function buildStandaloneLmsHtml(
         startMs,
         audioDataUrl,
         h5Html: themedH5Html,
+        hasInteractiveControls: beat.visualMode === 'h5-scene' && hasLearningControls(beat.h5Html || ''),
         imageDataUrl: beat.assetId ? assetMap.get(beat.assetId) ?? null : null,
         compareImageDataUrl: beat.compareAssetId ? assetMap.get(beat.compareAssetId) ?? null : null,
         photoOverlay: beat.photoOverlay ?? null,
@@ -251,7 +265,9 @@ export async function buildStandaloneLmsHtml(
         focusY: beat.focusY ?? 0.45,
         zoomFrom: beat.zoomFrom ?? 1.0,
         zoomTo: beat.zoomTo ?? 1.14,
-        diagramPreset: beat.diagramPreset ?? 'cause-effect-flow',
+        nativePileDiagram: hasNativePileDiagram(beat),
+        h5TemplateId: beat.h5TemplateId,
+        diagramPreset: beat.diagramPreset,
         diagramStage: beat.diagramStage ?? 2,
         annotations: beat.annotations ?? [],
         diagramLabels: beat.diagramLabels ?? [],
@@ -263,51 +279,126 @@ export async function buildStandaloneLmsHtml(
     }),
   );
 
-  // Load ONLY the offline vendor bundles actually used by this lecture via VENDOR_REGISTRY (zero bloat, zero 404s!)
-  const { includesMath, includesSketch, includesHanzi, jsFiles, hanziCharsUsed } =
-    collectLmsVendorBundle(themedHtmlsForVendorScan);
+  const singleStageSim = isSingleStageSimulation(project);
+  const simPhaseStarts = singleStageSim ? computeSimulationPhaseStarts(project.beats) : undefined;
+  let themedSharedStageHtml: string | null = null;
+  if (singleStageSim && project.sharedStageHtml) {
+    const projectContentHint = project.beats.map((b) => b.title).join(' ');
+    const inlined3d = await inlineLocal3dModelsInHtml(project.sharedStageHtml);
+    rawHtmlsForVendorScan.push(inlined3d);
+    themedSharedStageHtml = applyThemeToH5Html(inlined3d, project.themeId, {
+      narration: project.beats.map((b) => b.narration).join(' '),
+      beatDurationMs: totalDurationMs,
+      gsapUrl: `${LMS_VENDOR_TOKEN}/gsap.min.js`,
+      mathVendorBaseUrl: LMS_VENDOR_TOKEN,
+      aspectRatio: project.aspectRatio,
+      subtitleBottomPct,
+      brandPaletteId: project.brandPaletteId,
+      channelDnaId: resolveChannelDna(project.domain, project.title, projectContentHint).id,
+      artStyleId: project.artStyleId,
+      simPhaseStarts,
+      cinemaShell: true,
+    });
+    themedHtmlsForExplicitRefs.push(themedSharedStageHtml);
+  }
+
+  // Load ONLY the offline vendor bundles actually used by raw beat HTML via VENDOR_REGISTRY
+  // (NEVER scan the injected `vendorContractGuardScript` inside themedH5Html which mentions every global!)
+  // Also union any explicit `__LMS_VENDOR__/<file>` URLs referenced in themed HTML so 0 dependencies are ever missed.
+  const { includesMath, includesSketch, includesHanzi, jsFiles: detectedJsFiles, hanziCharsUsed } =
+    collectLmsVendorBundle(rawHtmlsForVendorScan);
+  const explicitVendorFiles = new Set<string>();
+  let explicitNeedsKatexCss = false;
+  for (const html of themedHtmlsForExplicitRefs) {
+    for (const m of html.matchAll(/__LMS_VENDOR__\/([a-zA-Z0-9_./-]+\.(?:js|css))/g)) {
+      const rel = m[1];
+      if (rel === 'katex/katex.min.css') explicitNeedsKatexCss = true;
+      else if (rel !== 'gsap.min.js' && rel.endsWith('.js')) explicitVendorFiles.add(rel);
+    }
+  }
+  const jsFiles = Array.from(new Set([...detectedJsFiles, ...explicitVendorFiles]));
   const rawVendors: Record<string, string> = {
     'gsap.min.js': await readVendorFile('gsap.min.js'),
   };
-  if (includesMath) {
+  if (includesMath || explicitNeedsKatexCss) {
     rawVendors['katex/katex.min.css'] = await buildCompactOfflineKatexCss();
   }
   for (const jsFile of jsFiles) {
     if (jsFile === 'hanzi-viz.js' && includesHanzi) {
-      let hanziBundle = await readVendorFile('hanzi-viz.js');
-      if (hanziCharsUsed.size > 0) {
-        const inlineMap: Record<string, unknown> = {};
-        for (const ch of hanziCharsUsed) {
-          try {
-            const p = path.join(process.cwd(), 'node_modules', 'hanzi-writer-data', `${ch}.json`);
-            inlineMap[ch] = JSON.parse(await fs.readFile(p, 'utf8'));
-          } catch {
-            // ignore missing rare char
-          }
-        }
-        if (Object.keys(inlineMap).length > 0) {
-          hanziBundle = `window.__HANZI_INLINE_DATA__=${JSON.stringify(inlineMap)};\n${hanziBundle}`;
+      const inlineMap: Record<string, unknown> = {};
+      for (const ch of hanziCharsUsed) {
+        const filename = path.join(process.cwd(), 'node_modules', 'hanzi-writer-data', ch + '.json');
+        try {
+          inlineMap[ch] = JSON.parse(await fs.readFile(filename, 'utf8'));
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+          // An incidental ideograph in a heading may have no stroke data.
+          // The browser review checks the characters actually passed to mount.
         }
       }
-      rawVendors['hanzi-viz.js'] = hanziBundle;
+      rawVendors['hanzi-viz.js'] = 'window.__HANZI_OFFLINE__=true;window.__HANZI_INLINE_DATA__=' +
+        JSON.stringify(inlineMap) + ';\n' + await readVendorFile('hanzi-viz.js');
     } else {
       rawVendors[jsFile] = await readVendorFile(jsFile);
     }
   }
-  // Pre-encode vendor bundles ONCE on the server as origin-independent data: URIs
-  // (0 blob:null/... errors inside sandbox="allow-scripts" or file://, 0 HTML5 </script> escaping issues, 0 browser encoding CPU!)
-  const vendors: Record<string, string> = {};
+  // Drop empty vendor entries so we only compress real bytes
+  const compactVendors: Record<string, string> = {};
   for (const [k, code] of Object.entries(rawVendors)) {
-    if (!code) continue;
-    const mime = k.endsWith('.css') ? 'text/css;charset=utf-8' : 'text/javascript;charset=utf-8';
-    vendors[k] = `data:${mime};base64,${Buffer.from(code, 'utf8').toString('base64')}`;
+    if (code) compactVendors[k] = code;
   }
 
+  // Deduplicate identical large <style> and <script> runtime blocks injected across beats by applyThemeToH5Html
+  // (e.g. ~25KB Theme CSS, ~36KB StageKit CSS, ~140KB fitStage + ContractGuard JS repeated 9-15 times!)
+  // Expands back into 100% byte-identical HTML inside resolveH5VendorUrls() right before iframe srcdoc assignment.
+  const sharedBlocks: Record<string, string> = {};
+  if (!singleStageSim && compiledBeats.length >= 2) {
+    const blockCounts = new Map<string, number>();
+    const BLOCK_RE = /<(style|script)\b[^>]*>[\s\S]*?<\/\1>/gi;
+    for (const b of compiledBeats) {
+      if (!b.h5Html) continue;
+      const seenInBeat = new Set<string>();
+      for (const m of b.h5Html.matchAll(BLOCK_RE)) {
+        const blk = m[0];
+        if (blk.length < 1500 || seenInBeat.has(blk)) continue;
+        seenInBeat.add(blk);
+        blockCounts.set(blk, (blockCounts.get(blk) ?? 0) + 1);
+      }
+    }
+    const repeatedBlocks = Array.from(blockCounts.entries())
+      .filter(([, cnt]) => cnt >= 2)
+      .sort((a, b) => b[0].length * b[1] - a[0].length * a[1]);
+    if (repeatedBlocks.length > 0) {
+      repeatedBlocks.forEach(([blk], idx) => {
+        sharedBlocks[`__LMS_SHARED_${idx}__`] = blk;
+      });
+      for (const b of compiledBeats) {
+        if (!b.h5Html) continue;
+        let compact = b.h5Html;
+        for (const [tok, blk] of Object.entries(sharedBlocks)) {
+          if (compact.includes(blk)) {
+            compact = compact.split(blk).join(tok);
+          }
+        }
+        b.h5Html = compact;
+      }
+    }
+  }
+
+  // Gzip-compress shared runtime blocks + vendor libraries ONCE on server (cuts 2–3MB JS/CSS down to ~400–600KB!)
+  // Browser inflates asynchronously in ~15ms via native DecompressionStream('gzip') right before mounting iframes.
+  const bundleGz = zlib
+    .gzipSync(Buffer.from(JSON.stringify({ sharedBlocks, vendors: compactVendors }), 'utf8'), { level: 9 })
+    .toString('base64');
+
+  const hasSourceDocs = (project.assets || []).some((a) => Boolean(a.extractedText && a.extractedText.trim().length > 20));
   const payload = {
     projectId: project.id,
     shareUrl: options?.shareUrl || '',
     title: project.title,
-    transitionStyle: project.transitionStyle ?? 'crossfade',
+    isSingleStageSimulation: singleStageSim,
+    sharedStageHtml: themedSharedStageHtml,
+    transitionStyle: singleStageSim ? 'cut' : (project.transitionStyle ?? 'crossfade'),
     domain: project.domain || '',
     aspectRatio: project.aspectRatio,
     theme,
@@ -316,11 +407,67 @@ export async function buildStandaloneLmsHtml(
     subtitleBottomPct,
     totalDurationMs,
     brandKit: project.brandKit?.enabled ? project.brandKit : null,
+    evidence: {
+      reviewedByTeacher: Boolean(project.reviewedByTeacher),
+      hasSourceDocs,
+      isSingleStageSimulation: singleStageSim,
+      domain: project.domain || 'auto',
+      assets: (project.assets || []).map((a) => ({
+        name: a.name,
+        kind: a.kind,
+        pages: a.sourceCoverage?.totalPages ?? null,
+      })),
+      assumptions: [
+        hasSourceDocs
+          ? 'Nội dung và số liệu đối chứng trực tiếp từ học liệu gốc giảng viên đính kèm.'
+          : 'Mô phỏng nguyên lý khoa học — thông số chuẩn hóa phục vụ trực quan hóa giảng dạy.',
+        singleStageSim
+          ? '1 sân khấu mô phỏng liên tục đồng bộ 0ms theo thời lượng giọng đọc thực tế; hỗ trợ xoay 3D tự do khi tạm dừng.'
+          : 'Bài giảng đa cảnh đồng bộ thuyết minh và phụ đề tự động.',
+      ],
+      beats: project.beats.map((b, idx) => ({
+        index: idx + 1,
+        title: b.title,
+        sourceRef: b.sourceRef || '',
+        sourceAnchor: b.sourceAnchor || '',
+        sourceExcerpt: (b.sourceExcerpt || '').slice(0, 260),
+        engineHint: b.engineHint || '',
+      })),
+    },
     beats: compiledBeats,
   };
 
+  // Single-Stage Simulations export directly into the Frameless Cinema-Minimal 3D/2D Presentation Shell
+  // (100% offline, full-bleed viewport, Keynote step pills, floating glass dock, What-if variants & Tune controls).
+  if (singleStageSim && themedSharedStageHtml) {
+    const cinemaVendors: Record<string, string> = {};
+    for (const [k, code] of Object.entries(compactVendors)) {
+      const mime = k.endsWith('.css') ? 'text/css;charset=utf-8' : 'text/javascript;charset=utf-8';
+      cinemaVendors[k] = `data:${mime};base64,${Buffer.from(code, 'utf8').toString('base64')}`;
+    }
+    const cinemaHtml = buildCinemaStandaloneHtml({
+      title: project.title,
+      defaultTheme: theme.isDark ? 'dark' : 'light',
+      is3dStage: /\b(?:Cad3DViz|Cyber3DViz|ThreeViz)\s*\./.test(project.sharedStageHtml || ''),
+      vendorToken: LMS_VENDOR_TOKEN,
+      vendors: cinemaVendors,
+      payload,
+    });
+    const fileName = `${slugifyTitle(project.title)}-presentation.html`;
+    return {
+      html: cinemaHtml,
+      fileName,
+      sizeBytes: Buffer.byteLength(cinemaHtml, 'utf8'),
+      beatCount: project.beats.length,
+      embeddedAudioCount,
+      includesMath,
+      includesSketch,
+    };
+  }
+
   // Authentic Lucide SVG Icons (100% inline offline — zero external CDN, stroke-width 1.9)
   const ICON = {
+    shieldCheck: `<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/></svg>`,
     gradCap: `<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.42 10.922a1 1 0 0 0-.019-1.838L12.83 5.18a2 2 0 0 0-1.66 0L2.6 9.08a1 1 0 0 0 0 1.832l8.57 3.908a2 2 0 0 0 1.66 0z"/><path d="M22 10v6"/><path d="M6 12.5V16a6 3 0 0 0 12 0v-3.5"/></svg>`,
     play: `<svg class="ic" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><polygon points="6 3 20 12 6 21 6 3"/></svg>`,
     pause: `<svg class="ic" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="14" y="4" width="4" height="16" rx="1"/><rect x="6" y="4" width="4" height="16" rx="1"/></svg>`,
@@ -342,7 +489,7 @@ export async function buildStandaloneLmsHtml(
 
   const bundledVendorGlobals = [
     'gsap',
-    ...VENDOR_REGISTRY.filter((v) => v.jsFiles.some((f) => Boolean(vendors[f]))).map((v) => v.globalName),
+    ...VENDOR_REGISTRY.filter((v) => v.jsFiles.some((f) => Boolean(compactVendors[f]))).map((v) => v.globalName),
   ];
 
   const html = `<!DOCTYPE html>
@@ -761,6 +908,13 @@ export async function buildStandaloneLmsHtml(
   .sub-w-dim { color: #CBD5E1; }
   .subtitle-primary { font-size: 17px; font-weight: 700; }
   .subtitle-secondary { font-size: 12px; font-weight: 500; opacity: 0.85; margin-top: 2px; }
+  .stage-logical:not(.is-portrait) .subtitle-overlay.is-bilingual {
+    bottom: ${Math.min(subtitleBottomPct, 2)}%;
+    padding: 5px 14px;
+    line-height: 1.24;
+  }
+  .stage-logical:not(.is-portrait) .subtitle-overlay.is-bilingual .subtitle-primary { font-size: 15px; }
+  .stage-logical:not(.is-portrait) .subtitle-overlay.is-bilingual .subtitle-secondary { font-size: 11.5px; margin-top: 1px; }
   .stage-logical.is-portrait .subtitle-overlay {
     max-width: 92%;
     padding: 7px 14px;
@@ -771,6 +925,9 @@ export async function buildStandaloneLmsHtml(
 
   /* macOS VisionOS Liquid Glass Play Overlay — dead-centered horizontally & vertically in both 16:9 and 9:16 */
   .big-play-overlay {
+    /* Keep paused experiments clickable; only the compact Play controls
+       should receive clicks, not an invisible viewport-sized hit area. */
+    pointer-events: none;
     position: absolute;
     inset: 0;
     z-index: 30;
@@ -785,7 +942,10 @@ export async function buildStandaloneLmsHtml(
     transition: opacity 0.25s ease;
   }
   .big-play-overlay.hidden { opacity: 0; pointer-events: none; }
+  .big-play-overlay.hidden .big-play-btn,
+  .big-play-overlay.hidden .big-play-label { pointer-events: none; }
   .big-play-btn {
+    pointer-events: auto;
     width: 54px;
     height: 54px;
     border-radius: 50%;
@@ -814,6 +974,7 @@ export async function buildStandaloneLmsHtml(
       0 0 36px rgba(56, 189, 248, 0.38);
   }
   .big-play-label {
+    pointer-events: auto;
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -1122,6 +1283,7 @@ export async function buildStandaloneLmsHtml(
       padding: max(10px, env(safe-area-inset-top)) 10px 14px;
     }
     .lms-shell.is-fs .seg-group,
+    .lms-shell.is-fs #btn-evidence,
     .lms-shell.is-fs #btn-chapters,
     .lms-shell.is-fs #btn-prev,
     .lms-shell.is-fs #btn-next,
@@ -1145,6 +1307,15 @@ export async function buildStandaloneLmsHtml(
       padding: 14px 12px max(10px, env(safe-area-inset-bottom));
     }
   }
+  .ev-body { flex: 1; overflow-y: auto; padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; font-size: 12px; color: rgba(241, 245, 249, 0.9); }
+  .ev-badge { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 999px; font-size: 11px; font-weight: 700; width: fit-content; }
+  .ev-badge.ok { background: rgba(16, 185, 129, 0.16); color: #6ee7b7; border: 1px solid rgba(16, 185, 129, 0.35); }
+  .ev-badge.note { background: rgba(245, 158, 11, 0.14); color: #fcd34d; border: 1px solid rgba(245, 158, 11, 0.32); }
+  .ev-card { background: rgba(255, 255, 255, 0.04); border: 1px solid rgba(255, 255, 255, 0.09); border-radius: 10px; padding: 10px 11px; display: flex; flex-direction: column; gap: 6px; }
+  .ev-label { font-size: 10px; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; color: rgba(148, 163, 184, 0.85); }
+  .ev-quote { font-size: 11.5px; line-height: 1.5; color: rgba(226, 232, 240, 0.88); border-left: 2px solid ${theme.accent}; padding-left: 8px; }
+  .ev-list { margin: 0; padding-left: 16px; display: flex; flex-direction: column; gap: 4px; color: rgba(226, 232, 240, 0.86); line-height: 1.45; }
+  .ev-list li { overflow-wrap: anywhere; word-break: break-word; }
 </style>
 </head>
 <body>
@@ -1166,6 +1337,7 @@ export async function buildStandaloneLmsHtml(
           <button type="button" class="glass-btn active" id="btn-sub" title="Chọn ngôn ngữ hoặc Bật/Tắt phụ đề">${ICON.subtitles}<span class="btn-label-sm" id="btn-sub-label">Phụ đề</span></button>
           <div class="sub-menu hidden" id="sub-menu" role="menu" aria-label="Chọn ngôn ngữ phụ đề"></div>
         </div>
+        <button type="button" class="glass-btn" id="btn-evidence" title="Xem nguồn tài liệu &amp; giả định mô hình">${ICON.shieldCheck}<span class="btn-label-sm">Nguồn</span></button>
         <button type="button" class="glass-btn" id="btn-chapters" title="Mở mục lục các cảnh">${ICON.listVideo}<span class="btn-label-sm">Mục lục</span></button>
         <button type="button" class="glass-btn glass-icon-btn btn-fs-exit-top" id="btn-fs-top" title="Thoát toàn màn hình">${ICON.minimize}</button>
       </div>
@@ -1197,6 +1369,14 @@ export async function buildStandaloneLmsHtml(
       </div>
       <div class="chapters-list" id="chapters-list"></div>
     </aside>
+
+    <aside class="chapters-drawer closed" id="evidence-drawer" aria-label="Nguồn và giả định mô hình">
+      <div class="chapters-head">
+        <span class="chapters-head-title">${ICON.shieldCheck}<span>Nguồn &amp; Giả định</span></span>
+        <button type="button" class="glass-btn glass-icon-btn" id="btn-close-evidence" title="Đóng bảng nguồn">${ICON.close}</button>
+      </div>
+      <div class="ev-body" id="evidence-body"></div>
+    </aside>
   </div>
 
   <footer class="lms-controls">
@@ -1227,7 +1407,9 @@ export async function buildStandaloneLmsHtml(
 <script>
 (function(){
   var DATA = ${safeInlineJson(payload)};
-  var VENDORS = ${safeInlineJson(vendors)};
+  var BUNDLE_GZ = ${JSON.stringify(bundleGz)};
+  var SHARED_BLOCKS = {};
+  var VENDORS = {};
   var VENDOR_TOKEN = ${JSON.stringify(LMS_VENDOR_TOKEN)};
   var ICONS = ${safeInlineJson({
     play: ICON.play,
@@ -1240,9 +1422,44 @@ export async function buildStandaloneLmsHtml(
     check: ICON.check,
   })};
 
-  // Replace __LMS_VENDOR__/<key> with pre-encoded origin-independent data: URIs (works 100% in sandbox="allow-scripts", file://, and Moodle/Canvas LMS!)
+  function utf8ToBase64(str) {
+    var bytes = new TextEncoder().encode(str);
+    var chunks = [];
+    for (var i = 0; i < bytes.length; i += 0x8000) {
+      chunks.push(String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000)));
+    }
+    return btoa(chunks.join(''));
+  }
+
+  function inflateRuntimeBundle() {
+    if (!BUNDLE_GZ || typeof DecompressionStream !== 'function') {
+      return Promise.resolve();
+    }
+    var bin = atob(BUNDLE_GZ);
+    var bytes = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    var ds = new DecompressionStream('gzip');
+    var stream = new Response(bytes).body.pipeThrough(ds);
+    return new Response(stream).text().then(function(txt) {
+      var parsed = JSON.parse(txt);
+      SHARED_BLOCKS = parsed.sharedBlocks || {};
+      var rawV = parsed.vendors || {};
+      Object.keys(rawV).forEach(function(k) {
+        var mime = k.endsWith('.css') ? 'text/css;charset=utf-8' : 'text/javascript;charset=utf-8';
+        VENDORS[k] = 'data:' + mime + ';base64,' + utf8ToBase64(rawV[k]);
+      });
+    });
+  }
+
+  // Expand deduplicated shared runtime blocks + replace __LMS_VENDOR__/<key> with pre-encoded data: URIs
+  // (works 100% in sandbox="allow-scripts", file://, and Moodle/Canvas LMS!)
   function resolveH5VendorUrls(html) {
     var out = html;
+    Object.keys(SHARED_BLOCKS).forEach(function(tok) {
+      if (out.indexOf(tok) !== -1) {
+        out = out.split(tok).join(SHARED_BLOCKS[tok]);
+      }
+    });
     Object.keys(VENDORS).forEach(function(key) {
       out = out.split(VENDOR_TOKEN + '/' + key).join(VENDORS[key]);
     });
@@ -1287,6 +1504,9 @@ export async function buildStandaloneLmsHtml(
   var subMenuWrap = document.getElementById('sub-menu-wrap');
   var shellEl = document.getElementById('lms-shell');
   var btnChapters = document.getElementById('btn-chapters');
+  var btnEvidence = document.getElementById('btn-evidence');
+  var evidenceDrawer = document.getElementById('evidence-drawer');
+  var evidenceBody = document.getElementById('evidence-body');
   var btnShare = document.getElementById('btn-share');
   var btnFs = document.getElementById('btn-fs');
   var btnFsTop = document.getElementById('btn-fs-top');
@@ -1351,6 +1571,7 @@ export async function buildStandaloneLmsHtml(
     var c = Math.max(0, Math.min(1, t));
     return 1 - Math.pow(1 - c, 3);
   }
+  ${pileRenderer}
   function drawRoundedRect(ctx, x, y, w, h, r) {
     var rad = Math.min(r, w / 2, h / 2);
     ctx.beginPath();
@@ -1683,7 +1904,7 @@ export async function buildStandaloneLmsHtml(
     ctx.restore();
   }
   function drawCalloutPillLms(ctx, cx, cy, label, color, width, minSide) {
-    var fontSize = Math.round(minSide * 0.025);
+    var fontSize = Math.round(minSide * (width === minSide ? 0.042 : 0.03));
     ctx.font = '700 ' + fontSize + 'px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
     var padX = fontSize * 0.72, padY = fontSize * 0.42;
     var textW = ctx.measureText(label).width;
@@ -1842,7 +2063,7 @@ export async function buildStandaloneLmsHtml(
         ctx.clip();
         var iR = node.img.naturalWidth / Math.max(1, node.img.naturalHeight);
         var bR = pBox.w / Math.max(1, pBox.h);
-        var isWideDiag = isPdfFigure || iR > Math.max(1.62, bR * 1.35);
+        var isWideDiag = isPdfFigure || (beat.imageSource !== 'wikimedia' && beat.imageSource !== 'ai-generated' && iR > Math.max(1.62, bR * 1.35));
         var dX = pBox.x, dY = pBox.y, dW = pBox.w, dH = pBox.h;
         if (isWideDiag) {
           ctx.fillStyle = '#FFFFFF'; ctx.fillRect(pBox.x, pBox.y, pBox.w, pBox.h);
@@ -2240,6 +2461,12 @@ export async function buildStandaloneLmsHtml(
       return;
     }
 
+    if (beat.nativePileDiagram) {
+      drawPaperBg(ctx, width, height, theme);
+      drawPileGroup(ctx, width, height, beat, progress, theme);
+      drawStudioAnnotations(ctx, width, height, beat.annotations, progress, theme, null);
+      return;
+    }
     if (beat.visualMode === 'diagram-2d') {
       // NEVER render fake 3-box template diagrams when a beat failed AI generation or hasn't been drawn!
       drawPaperBg(ctx, width, height, theme);
@@ -2505,8 +2732,29 @@ export async function buildStandaloneLmsHtml(
     ctx.restore();
   }
 
-  // Mount scene DOM nodes (H5 iframes + 1:1 Studio-Parity Canvas layers!)
+  // Mount scene DOM nodes (Single-Stage Simulation mounts 1 persistent iframe; Multi-scene mounts per-beat layers)
   var sceneNodes = [];
+  var sharedStageNode = null;
+  function mountSceneLayers() {
+  if (DATA.isSingleStageSimulation && DATA.sharedStageHtml) {
+    var sharedIfr = document.createElement('iframe');
+    sharedIfr.className = 'scene-layer';
+    sharedIfr.setAttribute('sandbox', 'allow-scripts');
+    sharedIfr.title = DATA.title || 'Mô phỏng Động';
+    sharedIfr.style.visibility = 'visible';
+    sharedIfr.style.opacity = '1';
+    sharedIfr.style.zIndex = '3';
+    sharedStageNode = { kind: 'iframe', el: sharedIfr, beat: DATA.beats[0] };
+    sharedIfr.addEventListener('load', function() {
+      var gFrac = !state.playing && state.globalMs <= 40
+        ? 0.85
+        : Math.max(0, Math.min(1, state.globalMs / Math.max(1, DATA.totalDurationMs)));
+      seekSceneNode(sharedStageNode, gFrac);
+    });
+    sharedIfr.srcdoc = resolveH5VendorUrls(DATA.sharedStageHtml);
+    logicalEl.insertBefore(sharedIfr, logicalEl.firstChild);
+    sceneNodes.push(sharedStageNode);
+  } else {
   DATA.beats.forEach(function(b) {
     if (b.visualMode === 'h5-scene' && b.h5Html) {
       var ifr = document.createElement('iframe');
@@ -2517,7 +2765,7 @@ export async function buildStandaloneLmsHtml(
       ifr.addEventListener('load', function() {
         var cur = resolveAt(state.globalMs);
         var targetFrac = (cur.beat && cur.beat.id === b.id)
-          ? (!state.playing && state.globalMs === 0 ? 0.85 : cur.frac)
+          ? cur.frac
           : (b.index > cur.idx ? 0 : 1);
         seekSceneNode(nodeEntry, targetFrac);
       });
@@ -2551,6 +2799,8 @@ export async function buildStandaloneLmsHtml(
       sceneNodes.push({ kind: 'canvas', el: cvs, beat: b, img: imgEl, compareImg: compareImgEl });
     }
   });
+  }
+  }
 
   function formatSec(ms) {
     var total = Math.max(0, Math.floor(ms / 1000));
@@ -2650,6 +2900,7 @@ export async function buildStandaloneLmsHtml(
     var r = resolveAt(ms);
     var beatChanged = r.idx !== state.activeBeatIdx;
     state.activeBeatIdx = r.idx;
+    updatePlayOverlay();
 
     var tStyle = DATA.transitionStyle || 'crossfade';
     var transMs = (tStyle === 'cut' || r.idx === 0) ? 0 : Math.min(560, Math.round((r.beat.durationMs || 4000) * 0.35));
@@ -2657,6 +2908,22 @@ export async function buildStandaloneLmsHtml(
     var rawT = inTrans ? Math.max(0, Math.min(1, r.localMs / transMs)) : 1;
     var eased = 1 - Math.pow(1 - rawT, 3);
 
+    if (sharedStageNode) {
+      sharedStageNode.el.style.visibility = 'visible';
+      sharedStageNode.el.style.opacity = '1';
+      sharedStageNode.el.style.transform = 'translate3d(0, 0, 0) scale(1)';
+      sharedStageNode.el.style.zIndex = '3';
+      var globalSimFrac = !state.playing && ms <= 40
+        ? 0.85
+        : Math.max(0, Math.min(1, ms / Math.max(1, DATA.totalDurationMs)));
+      seekSceneNode(sharedStageNode, globalSimFrac);
+      if (beatChanged) {
+        chButtons.forEach(function(btn, idx) {
+          btn.classList.toggle('active', idx === r.idx);
+        });
+        sceneInd.textContent = 'Mốc ' + (r.idx + 1) + '/' + DATA.beats.length + ' · ' + r.beat.title;
+      }
+    } else {
     // Pre-seek upcoming scene to 0 while still hidden so entering it has ZERO 1st-frame flash
     if (r.idx + 1 < DATA.beats.length && (r.beat.durationMs - r.localMs) <= 1600 && state.preloadedIdx !== r.idx + 1) {
       state.preloadedIdx = r.idx + 1;
@@ -2713,8 +2980,9 @@ export async function buildStandaloneLmsHtml(
 
     var activeNode = sceneNodes[r.idx];
     if (activeNode) {
-      var effectiveFrac = (activeNode.kind === 'canvas' && !state.playing && ms < 80) ? 0.22 : r.frac;
+      var effectiveFrac = (r.beat.visualMode === 'title-card' && !state.playing && ms < 80) ? 0.22 : r.frac;
       seekSceneNode(activeNode, effectiveFrac);
+    }
     }
 
     // Subtitles (supports VI, EN, JA, VI+EN bilingual, VI+JA bilingual + live Karaoke / Word Box / Pill!)
@@ -2756,8 +3024,10 @@ export async function buildStandaloneLmsHtml(
       if (secTxt) {
         subSecondary.textContent = secTxt;
         subSecondary.style.display = 'block';
+        subOverlay.classList.add('is-bilingual');
       } else {
         subSecondary.style.display = 'none';
+        subOverlay.classList.remove('is-bilingual');
       }
       subOverlay.style.opacity = '1';
     } else {
@@ -2820,10 +3090,23 @@ export async function buildStandaloneLmsHtml(
     state.rafId = requestAnimationFrame(tick);
   }
 
+  function updatePlayOverlay() {
+    var beat = DATA.beats[state.activeBeatIdx];
+    var is3dOrbitable = Boolean(
+      (DATA.isSingleStageSimulation && /Cad3DViz|Cyber3DViz|ThreeViz/i.test(DATA.sharedStageHtml || '')) ||
+      (beat && beat.visualMode === 'h5-scene' && /Cad3DViz|Cyber3DViz/i.test(beat.h5Html || '')),
+    );
+    // Keep paused 3D simulations & experiment controls freely interactive (drag-to-orbit / click controls)
+    bigOverlay.classList.toggle(
+      'hidden',
+      state.playing || Boolean(beat && beat.hasInteractiveControls) || is3dOrbitable,
+    );
+  }
+
   function setPlaying(next) {
     state.playing = next;
     btnPlay.innerHTML = (next ? ICONS.pause : ICONS.play) + '<span>' + (next ? 'Tạm dừng' : 'Phát') + '</span>';
-    bigOverlay.classList.toggle('hidden', next);
+    updatePlayOverlay();
     if (next) {
       if (state.globalMs >= DATA.totalDurationMs - 100) state.globalMs = 0;
       state.lastTs = 0;
@@ -2960,6 +3243,10 @@ export async function buildStandaloneLmsHtml(
   });
   btnChapters.addEventListener('click', function() {
     var willOpen = drawer.classList.contains('closed');
+    if (willOpen && evidenceDrawer) {
+      evidenceDrawer.classList.add('closed');
+      if (btnEvidence) btnEvidence.classList.remove('active');
+    }
     drawer.classList.toggle('closed');
     btnChapters.classList.toggle('active', willOpen);
     setTimeout(layoutStage, 20);
@@ -2969,6 +3256,82 @@ export async function buildStandaloneLmsHtml(
     btnChapters.classList.remove('active');
     setTimeout(layoutStage, 20);
   });
+
+  function escHtml(str) {
+    return String(str || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  }
+  function renderEvidenceDrawer() {
+    if (!evidenceBody) return;
+    var ev = DATA.evidence || {};
+    var curIdx = Math.max(0, state.activeBeatIdx);
+    var curEv = (ev.beats && ev.beats[curIdx]) || null;
+    var htmlParts = [];
+    htmlParts.push(
+      '<div class="ev-badge ' + (ev.reviewedByTeacher ? 'ok' : 'note') + '">' +
+        (ev.reviewedByTeacher ? '✓ Giảng viên đã kiểm duyệt nội dung' : 'ℹ Bản xem trước — đối chứng phạm vi mô hình') +
+      '</div>',
+    );
+    if (curEv) {
+      htmlParts.push(
+        '<div class="ev-card">' +
+          '<div class="ev-label">Mốc đang xem (' + curEv.index + '/' + DATA.beats.length + ')</div>' +
+          '<div style="font-weight:700;color:#fff;">' + escHtml(curEv.title) + '</div>' +
+          (curEv.engineHint ? '<div style="font-size:11px;color:#93c5fd;">Động cơ: ' + escHtml(curEv.engineHint) + '</div>' : '') +
+          (curEv.sourceRef || curEv.sourceAnchor
+            ? '<div style="font-size:11px;color:#cbd5e1;">Vị trí nguồn: ' + escHtml([curEv.sourceRef, curEv.sourceAnchor].filter(Boolean).join(' · ')) + '</div>'
+            : '') +
+          (curEv.sourceExcerpt ? '<div class="ev-quote">' + escHtml(curEv.sourceExcerpt) + '</div>' : '') +
+        '</div>',
+      );
+    }
+    if (Array.isArray(ev.assets) && ev.assets.length > 0) {
+      htmlParts.push(
+        '<div class="ev-card">' +
+          '<div class="ev-label">Tài liệu gốc đính kèm (' + ev.assets.length + ')</div>' +
+          '<ul class="ev-list">' +
+          ev.assets.map(function(a) {
+            return '<li>' + escHtml(a.name) + (a.pages ? ' (' + a.pages + ' trang)' : '') + '</li>';
+          }).join('') +
+          '</ul>' +
+        '</div>',
+      );
+    }
+    if (Array.isArray(ev.assumptions) && ev.assumptions.length > 0) {
+      htmlParts.push(
+        '<div class="ev-card">' +
+          '<div class="ev-label">Phạm vi &amp; Giả định mô hình</div>' +
+          '<ul class="ev-list">' +
+          ev.assumptions.map(function(line) { return '<li>' + escHtml(line) + '</li>'; }).join('') +
+          '</ul>' +
+        '</div>',
+      );
+    }
+    evidenceBody.innerHTML = htmlParts.join('');
+  }
+  function closeEvidenceDrawer() {
+    if (!evidenceDrawer) return;
+    evidenceDrawer.classList.add('closed');
+    if (btnEvidence) btnEvidence.classList.remove('active');
+    setTimeout(layoutStage, 20);
+  }
+  if (btnEvidence && evidenceDrawer) {
+    btnEvidence.addEventListener('click', function() {
+      var willOpen = evidenceDrawer.classList.contains('closed');
+      if (willOpen) {
+        if (state.playing) setPlaying(false);
+        drawer.classList.add('closed');
+        btnChapters.classList.remove('active');
+        renderEvidenceDrawer();
+        evidenceDrawer.classList.remove('closed');
+        btnEvidence.classList.add('active');
+      } else {
+        closeEvidenceDrawer();
+      }
+      setTimeout(layoutStage, 20);
+    });
+    var btnCloseEv = document.getElementById('btn-close-evidence');
+    if (btnCloseEv) btnCloseEv.addEventListener('click', closeEvidenceDrawer);
+  }
   // Fullscreen + Auto-Hide Idle Controls + iPhone/Mobile Pseudo-Fullscreen Support
   var pseudoFs = false;
   var fsIdleTimer = null;
@@ -3159,6 +3522,10 @@ export async function buildStandaloneLmsHtml(
     } else if (e.code === 'ArrowLeft') {
       var pi = Math.max(0, state.activeBeatIdx - 1);
       seekGlobal(DATA.beats[pi].startMs + pausedJumpOffset(DATA.beats[pi]), state.playing);
+    } else if (e.key === 'Escape') {
+      closeEvidenceDrawer();
+      drawer.classList.add('closed');
+      btnChapters.classList.remove('active');
     } else if (e.key === 'f' || e.key === 'F') {
       btnFs.click();
     }
@@ -3174,16 +3541,30 @@ export async function buildStandaloneLmsHtml(
     var vpRo = new ResizeObserver(function() { layoutStage(); });
     vpRo.observe(viewportEl);
   }
-  window.__LMS_PLAYER__ = {
-    seekGlobal: seekGlobal,
-    setPlaying: setPlaying,
-    setAspectRatio: function(r) { state.aspectRatio = r; layoutStage(); },
-    setSubtitleMode: setSubtitleMode,
-    getState: function() { return Object.assign({}, state, { beatCount: DATA.beats.length, availableSubModes: SUB_CHOICES.map(function(x) { return x.id; }) }); },
-  };
-
-  layoutStage();
-  renderFrame(0, false);
+  inflateRuntimeBundle().then(function() {
+    mountSceneLayers();
+    layoutStage();
+    renderFrame(0, false);
+    var firstIfr = sceneNodes[0] && sceneNodes[0].kind === 'iframe' ? sceneNodes[0].el : null;
+    var exposed = false;
+    function exposePlayer() {
+      if (exposed) return;
+      exposed = true;
+      window.__LMS_PLAYER__ = {
+        seekGlobal: seekGlobal,
+        setPlaying: setPlaying,
+        setAspectRatio: function(r) { state.aspectRatio = r; layoutStage(); },
+        setSubtitleMode: setSubtitleMode,
+        getState: function() { return Object.assign({}, state, { beatCount: DATA.beats.length, availableSubModes: SUB_CHOICES.map(function(x) { return x.id; }) }); },
+      };
+    }
+    if (firstIfr) {
+      firstIfr.addEventListener('load', exposePlayer, { once: true });
+      setTimeout(exposePlayer, 500);
+    } else {
+      exposePlayer();
+    }
+  });
 })();
 </script>
 </body>

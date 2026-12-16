@@ -222,6 +222,9 @@ describe('8 Channel DNAs across all university faculties', () => {
     expect(promptGithub).not.toContain('The Economist');
     expect(promptGithub).not.toContain('Financial Times');
     expect(promptGithub).toContain('CONTENT-FIRST');
+    expect(promptGithub).toContain('8.0 giây');
+    expect(promptGithub).toContain('80 ký tự Latin');
+    expect(promptGithub).toContain('nhãn do thư viện dựng');
 
     // 5. Optional toolkits are selected strictly by beat content keywords (NEVER FinanceViz for GitHub/Prompt!)
     const githubToolkits = selectOptionalToolkitsForBeat({

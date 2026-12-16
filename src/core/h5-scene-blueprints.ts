@@ -368,8 +368,9 @@ export function assignH5SceneBlueprint(input: {
 }
 
 /**
- * Dedicated prompt builder for Scene #1 "✨ AI Vẽ Intro riêng" (Opening Hero Title Card mode).
- * Produces a bespoke animated poster/title card instead of a regular content slide.
+ * Dedicated prompt builder for Scene #1 (Subject- & Topic-Adaptive Animated Opening Slide).
+ * Gives AI full freedom to design an opening composition matching the exact subject & topic —
+ * NEVER locking every lecture into a rigid `.h5-split` + 3 cards or generic trigonometry curves!
  */
 export function buildOpeningIntroDirective(input: {
   domain?: string;
@@ -383,47 +384,52 @@ export function buildOpeningIntroDirective(input: {
   const labels = (input.beat.diagramLabels || []).slice(0, 3);
   const motifHints: Record<ChannelDnaId, string> = {
     'universal-academic':
-      'Poster Mở đầu hiện đại, sắc nét chuẩn Apple Keynote / TED-Ed: thiết kế biểu tượng minh họa SVG bám sát 100% đúng chủ đề tiêu đề bài giảng, kết hợp tiêu đề cực rõ và 3 điểm trọng tâm gọn gàng.',
+      'Poster Mở đầu hiện đại chuẩn Apple Keynote / TED-Ed: thiết kế biểu tượng hoặc bối cảnh minh họa SVG bám sát 100% đúng chủ đề thực tế của tiêu đề bài giảng, kết hợp tiêu đề cực rõ và khoảng thở rộng thoáng.',
     'language-studio':
-      'Biểu tượng ngôn ngữ giàu cảm xúc: nếu là Tiếng Trung hãy vẽ ấn triện đỏ son, ô Điền tự cách `.hanzi-grid` chứa chữ Hán THẬT bằng `<span class="hanzi-char">学</span>` hoặc `<text class="hanzi-char">汉</text>` (TUYỆT ĐỐI CẤM tự bịa `<path d="...">` vẽ tay chữ Hán vì sẽ bị méo!) kết hợp 4 nét cao độ thanh điệu; nếu là Tiếng Anh hãy vẽ bong bóng hội thoại tinh tế, sóng âm IPA, quyển sổ ghi chú hiện đại. TUYỆT ĐỐI KHÔNG dùng khung máy tính/sơ đồ IT!',
+      'Bối cảnh giao tiếp & ngôn ngữ sống động gắn đúng tình huống bài học (VD: gọi món nhà hàng thì vẽ thực đơn tinh gọn, tách cà phê/đĩa ăn và bong bóng hội thoại tự nhiên; du lịch thì vẽ bảng chỉ dẫn sân bay/hộ chiếu; tiếng Trung dùng ô Điền tự `.hanzi-grid` với chữ Hán thật + cao độ thanh điệu; tiếng Anh có thể điểm xuyết ký hiệu phiên âm IPA hoặc sóng giọng nói ngắn). TUYỆT ĐỐI CẤM vẽ đồ thị sóng sin toán học, trục tọa độ xy, bánh răng cơ khí hay hộp sơ đồ IT!',
     'accounting-finance':
-      'Bìa tạp chí tài chính chuẩn The Economist / Bloomberg: dải vạch nhấn đỏ/cam đầu trang, đồ thị đường xu hướng nến mảnh hoặc đồng hồ chỉ số tăng trưởng tinh tế ở nửa phải, tiêu đề Serif cực lớn sắc nét ở nửa trái.',
+      'Bìa tạp chí kinh tế chuẩn The Economist / Bloomberg: đường nhấn mảnh thanh lịch, biểu đồ xu hướng hoặc thẻ chỉ số thực tế gắn đúng chủ đề bài học, tiêu đề sắc nét và tinh gọn.',
     'design-atelier':
-      'Poster triển lãm Thiết kế chuẩn Behance / Bauhaus: hình khối nghệ thuật cân đối, dải mẫu màu Swatch tinh tế, Typography cực lớn căn lề sắc nét với khoảng trắng đắt giá.',
+      'Poster triển lãm Thiết kế chuẩn Behance / Swiss Editorial: hình khối nghệ thuật có chủ đích, dải mẫu màu hoặc lưới bố cục tinh tế, Typography lớn giàu khoảng trắng.',
     'civil-architecture':
-      'Trang bìa Bản vẽ Kiến trúc / Cầu đường chuẩn ArchDaily: khung tên kỹ thuật tinh tế, đường nét phác thảo kết cấu cầu/công trình tự vẽ bằng stroke-dashoffset + vạch thước tỷ lệ.',
+      'Trang bìa Bản vẽ Kiến trúc / Cầu đường / Nội thất chuẩn ArchDaily: đường phác thảo mặt cắt/phối cảnh công trình tự vẽ bằng nét mảnh + vạch thước tỷ lệ chuẩn xác.',
     'tourism-heritage':
-      'Poster Tạp chí Du lịch chuẩn NatGeo / Condé Nast: đường bay nét đứt nối các tọa độ, dấu bưu điện/la bàn tinh tế, tiêu đề Serif thanh lịch sang trọng.',
+      'Poster Tạp chí Du lịch chuẩn NatGeo / Condé Nast: tuyến hành trình nét đứt, la bàn/tọa độ địa danh gắn đúng điểm đến của bài giảng, tiêu đề thanh lịch.',
     'tech-canvas':
-      'Opening chuẩn Fireship / Stripe / Branch Education: cửa sổ Terminal khởi chạy lệnh hoặc mạch điện/sóng tín hiệu phát sáng tinh gọn kết hợp tiêu đề đậm cực sắc.',
+      'Opening chuẩn Fireship / Stripe / Branch Education: cửa sổ lệnh / luồng gói tin / mạch tín hiệu tinh gọn khớp đúng công nghệ trong bài, kết hợp tiêu đề đậm cực sắc.',
     'law-documentary':
-      'Khung Mở đầu Phim Tài liệu / Hồ sơ Luật chuẩn Netflix Doc / Vox: thanh điện ảnh tinh tế, cán cân công lý hoặc dấu ấn chương mục Serif trang trọng.',
+      'Khung Mở đầu Phim Tài liệu / Hồ sơ Pháp lý chuẩn Vox / Netflix Doc: bố cục biên tập trang trọng, dải tiêu đề sắc nét kết hợp biểu tượng điều khoản/cán cân tinh tế.',
     'medical-lab':
-      'Poster Y sinh học chuẩn Osmosis / Kurzgesagt: đường sóng điện tâm đồ ECG hoặc chuỗi xoắn DNA / cấu trúc tế bào mềm mại trên nền sáng tinh khiết.',
+      'Poster Y sinh học chuẩn Osmosis / Kurzgesagt: minh họa cơ chế tế bào, cấu trúc giải phẫu hoặc nhịp sinh học mềm mại đúng chuyên khoa của bài.',
   };
 
   const parts = [
-    'CHẾ ĐỘ ĐẶC BIỆT: THIẾT KẾ POSTER MỞ ĐẦU VIDEO (ANIMATED OPENING TITLE CARD 60FPS) — KHÔNG PHẢI SLIDE NỘI DUNG BÌNH THƯỜNG!',
-    `- TUYỆT ĐỐI KHÔNG vẽ 3 thẻ chữ liệt kê hay bảng giải thích dài dòng! Đây là CẢNH #1 MỞ ĐẦU (Intro 3–10 giây) nhằm gây ấn tượng thị giác ngay giây đầu tiên.`,
+    'CHẾ ĐỘ MỞ ĐẦU LINH HOẠT THEO ĐÚNG MÔN HỌC & CHỦ ĐỀ (SUBJECT-ADAPTIVE ANIMATED OPENING SLIDE 60FPS):',
+    '- KHÔNG GÒ BÓ KHUÔN MẪU: TUYỆT ĐỐI KHÔNG ép vào khung 2 cột cố định kèm 3 thẻ đánh số `01 / 02 / 03`, và TUYỆT ĐỐI CẤM vẽ các hình trang trí vô nghĩa/lạc đề (như đồ thị sóng sin lượng giác trong bài Ngoại ngữ, hay hộp quy trình IT trong bài Kinh tế/Văn học!).',
     `- BẮT BUỘC hiển thị CHÍNH XÁC 100% nguyên văn tiêu đề gốc thật to, rõ, dễ đọc: "${rawTitle}" (không cắt bớt, không sai chính tả tiếng Việt!).`,
     labels.length > 0
-      ? `- Hiển thị tối đa 3 từ khóa phụ dạng nhãn tinh gọn bên dưới tiêu đề: ${labels.join(' • ')}.`
+      ? `- Có thể điểm xuyết tinh gọn tối đa 2–3 cụm từ khóa định hướng bài học (dạng chip/subtitle nhẹ, KHÔNG biến thành 3 khối hộp nặng nề): ${labels.join(' • ')}.`
       : '',
-    `- BẢN SẮC NGÀNH (${dna.nameVi} — cảm hứng ${dna.inspiredBy}): ${motifHints[dna.id]}`,
+    `- TỰ DO CHỌN 1 TRONG 5 BỐ CỤC MỞ ĐẦU HỢP NHẤT VỚI CHỦ ĐỀ BÀI GIẢNG:`,
+    '  1. Bìa Tạp chí Học thuật (Editorial Cover): tiêu đề lớn tinh tế phía trên/trái + 1 khung minh họa bối cảnh thực tế sống động làm tâm điểm.',
+    '  2. Sân khấu Hoạt cảnh Tình huống (Contextual Vignette): 1 cảnh minh họa SVG/GSAP rộng thoáng ở trung tâm diễn tả ngay tình huống mở đầu bài giảng (VD: quầy phục vụ & thực đơn, dây chuyền sản xuất, giao lộ đô thị...) kết hợp tiêu đề sắc nét.',
+    '  3. Poster Trung tâm Tối giản (Minimalist Typographic Hero): tiêu đề căn giữa nổi bật với 1 biểu tượng chuyên ngành chuyển động mượt tinh tế phía trên/dưới.',
+    '  4. Khung Trình diễn Cơ chế Sống (Live Preview Stage): hé lộ ngay vật thể/mô hình/số liệu chính của bài học đang chuyển động nhẹ cùng tiêu đề gọn gàng.',
+    '  5. Bố cục Chia đôi Tạp chí (Asymmetric Showcase): chỉ dùng khi thực sự cần đặt tiêu đề song song với 1 đồ họa dọc/vuông độc bản — KHÔNG nhồi 3 dòng danh sách dài.',
+    `- BẢN SẮC CHUYÊN NGÀNH (${dna.nameVi} — cảm hứng ${dna.inspiredBy}): ${motifHints[dna.id]}`,
     input.teacherStyleNote?.trim()
       ? `- YÊU CẦU GU THẨM MỸ RIÊNG CỦA GIÁO VIÊN (ƯU TIÊN TUYỆT ĐỐI): "${input.teacherStyleNote.trim()}".`
-      : '- Thiết kế 1 bố cục Poster Mở đầu độc bản, sang trọng, chữ xuất hiện có nhịp điệu (kinetic slide-up + nét SVG tự vẽ mượt mà từ progress 0 → 1, ngay tại progress = 0.15 khung hình đã đẹp và đọc rõ tiêu đề!).',
-    '- BẮT BUỘC DÙNG BỐ CỤC `.h5-split` CHUẨN RESPONSIVE 16:9 ↔ 9:16 (trái là khối badge ngành + tiêu đề cực lớn `clamp(26px, 4.4vmin, 38px)` căn giữa dọc + 3 hàng thẻ `01 / 02 / 03` rõ nét, phải là `<div class="h5-svg-box"><svg viewBox="0 0 420 320">...</svg></div>` chứa toàn bộ đồ họa/biểu tượng) — TUYỆT ĐỐI CẤM đặt `height: ...px` cố định để không bị cắt mép hay bẹp hình khi chuyển sang 9:16!',
-    '- Chừa khoảng trống an toàn ~15% mép dưới cho thanh phụ đề video.',
+      : '- Chuyển động vào khung tinh tế bằng GSAP 60fps: ngay tại progress = 0.15 tiêu đề đã hiện rõ 100% và đồ họa chủ đề chuyển động mượt tới progress = 1.0.',
+    '- Thiết kế responsive chuẩn cho cả 16:9 & 9:16 (dùng flexbox/grid tự co giãn, không khóa `height: ...px` cứng gây tràn hoặc cắt chữ), chừa tối thiểu `60px` (~15%) khoảng trống an toàn ở mép dưới cho phụ đề.',
   ].filter(Boolean);
 
   return { dna, directiveVi: parts.join('\n') };
 }
 
 /**
- * Dedicated prompt builder for the LAST scene (Closing / Takeaway / Bridge Slide).
- * Gives the AI full creative freedom to design a bespoke, memorable closing visual
- * driven by the actual closing narration — NEVER forcing cookie-cutter 3 boxes or 2 boxes + 1 table!
+ * Dedicated prompt builder for the LAST scene (Subject-Adaptive Closing / Takeaway / Bridge Slide).
+ * Gives the AI full creative freedom to design a bespoke closing visual matched to the subject & topic —
+ * NEVER forcing cookie-cutter 3 boxes or 2 boxes + 1 table!
  */
 export function buildClosingOutroDirective(input: {
   domain?: string;
@@ -435,22 +441,34 @@ export function buildClosingOutroDirective(input: {
   const dna = resolveChannelDna(input.domain, input.projectTitle, contentHint);
   const labels = (input.beat.diagramLabels || []).slice(0, 4);
   const hasRealNextEpisode = Boolean(input.nextSeriesEpisode && input.nextSeriesEpisode.title?.trim());
+  const closingByDomain: Record<ChannelDnaId, string> = {
+    'universal-academic': 'Chọn bố cục đúc kết trực quan nhất theo đúng nội dung kết bài (sơ đồ khép kín, câu chốt lớn kèm minh họa, hoặc checklist thực hành).',
+    'language-studio': 'Ưu tiên Phiếu mẫu câu / Bảng đối chiếu giao tiếp thực chiến ngắn gọn (VD: Mẫu câu vàng + tình huống dùng ngay ngoài đời thực), gần gũi và dễ ghi nhớ.',
+    'accounting-finance': 'Ưu tiên Tóm tắt chỉ số / Công thức quyết định hoặc Dòng kiểm soát thực chiến chuẩn báo cáo tài chính.',
+    'design-atelier': 'Ưu tiên Bảng nguyên tắc thị giác đối xứng (Nên làm ↔ Cần tránh) hoặc Poster câu chốt thiết kế sắc nét.',
+    'civil-architecture': 'Ưu tiên Khung tổng hợp thông số kỹ thuật / Mặt cắt chốt nguyên lý an toàn kèm tiêu chuẩn cốt lõi.',
+    'tourism-heritage': 'Ưu tiên Thẻ hành trình đúc kết điểm nhấn văn hóa – trải nghiệm và gợi ý khám phá thực tế.',
+    'tech-canvas': 'Ưu tiên Thẻ Cheat-sheet kỹ thuật / Luồng kiến trúc tổng hợp hoặc bước áp dụng ngay trong dự án.',
+    'law-documentary': 'Ưu tiên Khung kết luận pháp lý / Các bước kiểm tra tuân thủ rõ ràng, mạch lạc.',
+    'medical-lab': 'Ưu tiên Sơ đồ tổng hợp cơ chế – dấu hiệu nhận biết – nguyên tắc xử trí/phòng ngừa dễ nhớ.',
+  };
   const parts = [
-    'CHẾ ĐỘ SÁNG TẠO CẢNH KẾT THÚC (CLOSING SCENE — TỰ DO BỐ CỤC THEO ĐÚNG NỘI DUNG, TUYỆT ĐỐI KHÔNG RẬP KHUÔN):',
-    '- CẤM RẬP KHUÔN: TUYỆT ĐỐI KHÔNG mặc định vẽ 3 thẻ đánh số `01 / 02 / 03` giống nhau, KHÔNG mặc định vẽ 2 hộp trên + 1 bảng tiêu chí ở dưới ("3 cái bảng"), và KHÔNG lặp lại kiểu `[SVG trái + 3 thẻ xếp dọc phải]` của thân bài!',
+    'CHẾ ĐỘ SÁNG TẠO CẢNH KẾT THÚC THEO ĐÚNG MÔN HỌC & CHỦ ĐỀ (SUBJECT-ADAPTIVE CLOSING SCENE — KHÔNG GÒ BÓ):',
+    '- CẤM RẬP KHUÔN: TUYỆT ĐỐI KHÔNG mặc định vẽ 3 thẻ đánh số `01 / 02 / 03` giống nhau, KHÔNG mặc định vẽ 2 hộp trên + 1 bảng tiêu chí ở dưới, và KHÔNG lặp lại bố cục của cảnh thân bài liền trước!',
     hasRealNextEpisode
       ? `- BÀI GIẢNG THUỘC CHUỖI CHƯƠNG MỤC GIÁO TRÌNH: Sau phần đúc kết trọng tâm, hãy thiết kế 1 thẻ cầu nối gọn đẹp dẫn sang ĐÚNG bài học kế tiếp trong giáo trình: "${input.nextSeriesEpisode!.episodeCode} — ${input.nextSeriesEpisode!.title}" (TUYỆT ĐỐI KHÔNG tự bịa tên bài tiếp theo khác!).`
       : '- ĐÂY LÀ BÀI GIẢNG ĐƠN LẺ ĐỘC LẬP (KHÔNG THEO CHƯƠNG MỤC GIÁO TRÌNH): TUYỆT ĐỐI CẤM vẽ khung/thẻ "BÀI HỌC TIẾP THEO", "TẬP TIẾP THEO", "CHƯƠNG TIẾP THEO", "NEXT LESSON" hay tự bịa tên bài học sau! Chỉ tổng kết kiến thức cốt lõi & ứng dụng thực tế của chính bài giảng này.',
+    `- GỢI Ý ĐÚC KẾT ĐÚNG BẢN CHẤT NGÀNH (${dna.nameVi}): ${closingByDomain[dna.id]}`,
     '- TỰ DO CHỌN 1 Ý TƯỞNG THỊ GIÁC ĐỘC ĐÁO PHÙ HỢP NHẤT VỚI LỜI KẾT (không ép khuôn):',
-    '  • Ý tưởng 1 (Hero Visual + 1 Thông điệp chốt): 1 hình minh họa/vòng lặp tổng thể lớn ở trung tâm hoặc bên trái chiếm 65–80% khung + đúng 1 câu chốt hành động thật nổi bật (typography lớn, không chia 3 hộp vụn).',
-    '  • Ý tưởng 2 (Trục Hành trình / Checklist thực chiến): Đường timeline ngang/dọc sinh động nối từ kiến thức vừa học sang bước ứng dụng thực tế ngay lập tức (kèm ví dụ/lệnh/chỉ số cụ thể).',
-    '  • Ý tưởng 3 (Chuyển hóa Trước → Sau dạng Spotlight): 1 khung hình tương phản thị giác trực quan (VD: từ làm việc cảm tính → quy trình kiểm chứng có log) với hiệu ứng quét sáng/chuyển trạng thái mượt.',
-    '  • Ý tưởng 4 (Bản đồ tư duy / Sơ đồ khép kín): 1 sơ đồ tâm-nhánh hoặc vòng tròn khép kín toàn khung tổng hợp đúng mối liên hệ giữa các khái niệm đã học (không kèm cột 3 thẻ bên cạnh).',
+    '  • Ý tưởng 1 (Hero Visual + 1 Thông điệp chốt): 1 hình minh họa/vòng lặp tổng thể lớn chiếm 65–80% khung + đúng 1 câu chốt hành động thật nổi bật.',
+    '  • Ý tưởng 2 (Trục Hành trình / Phiếu thực chiến): Trục ngang/dọc nối từ kiến thức vừa học sang bước ứng dụng thực tế ngay lập tức (mẫu câu, công thức, thao tác).',
+    '  • Ý tưởng 3 (Chuyển hóa Trước → Sau dạng Spotlight): 1 khung hình tương phản trực quan cho thấy sự tiến bộ rõ rệt sau bài học.',
+    '  • Ý tưởng 4 (Sơ đồ khép kín toàn cảnh): 1 sơ đồ tổng hợp gọn đẹp kết nối toàn bộ mạch kiến thức bài giảng mà không chia hộp vụn.',
     labels.length > 0
       ? `- Các ý/mốc chính trong lời kết cần thể hiện tự nhiên: ${labels.join(' • ')}.`
       : '- Chắt lọc đúng thông điệp cốt lõi từ lời kết, ngắn gọn, ấn tượng, dễ nhớ.',
     `- Phong cách thị giác tham khảo (${dna.nameVi}): ${dna.shellAestheticVi}`,
-    '- Header (`.h5-hdr`) dùng `height: auto`, tiêu đề súc tích `<= 10 từ`; chừa tối thiểu `56px` khoảng trống an toàn ở mép dưới cho phụ đề.',
+    '- Header (`.h5-hdr`) dùng `height: auto`, tiêu đề súc tích `<= 10 từ`; chừa tối thiểu `60px` khoảng trống an toàn ở mép dưới cho phụ đề.',
   ];
   return { dna, directiveVi: parts.join('\n') };
 }

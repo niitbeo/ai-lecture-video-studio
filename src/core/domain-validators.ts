@@ -37,23 +37,23 @@ export function parseHexColor(hex: string): RgbColor | null {
 export function computeRelativeLuminance(rgb: RgbColor): number {
   const toLinear = (v: number) => {
     const c = Math.max(0, Math.min(255, v)) / 255;
-    return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+    return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
   };
   return 0.2126 * toLinear(rgb.r) + 0.7152 * toLinear(rgb.g) + 0.0722 * toLinear(rgb.b);
 }
 
 /** Exact W3C WCAG 2.1 contrast ratio between two HEX colors. */
 export function computeWcagContrast(fgHex: string, bgHex: string): WcagResult {
-  const fg = parseHexColor(fgHex) ?? { r: 15, g: 23, b: 42 };
-  const bg = parseHexColor(bgHex) ?? { r: 255, g: 255, b: 255 };
+  const fg = parseHexColor(fgHex);
+  const bg = parseHexColor(bgHex);
+  if (!fg || !bg) throw new TypeError('Cần màu sRGB dạng HEX 3 hoặc 6 chữ số.');
   const l1 = computeRelativeLuminance(fg);
   const l2 = computeRelativeLuminance(bg);
   const ratio = (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
-  const rounded = Math.round(ratio * 100) / 100;
   const grade: WcagResult['grade'] =
     ratio >= 7.0 ? 'AAA' : ratio >= 4.5 ? 'AA' : ratio >= 3.0 ? 'AA Large' : 'FAIL';
   return {
-    ratio: rounded,
+    ratio,
     grade,
     passNormalText: ratio >= 4.5,
     passLargeText: ratio >= 3.0,
@@ -169,13 +169,15 @@ export interface CpmScheduleResult {
 
 /** Deterministic CPM Forward/Backward Pass Solver with Cycle Detection. */
 export function solveCpmSchedule(rawTasks: CpmTaskInput[]): CpmScheduleResult {
+  const invalid:CpmScheduleResult = {validDag:false,totalDuration:0,criticalPath:[],tasks:[]};
+  if (!Array.isArray(rawTasks) || rawTasks.some(t=>!t || t.id==null || !String(t.id).trim() || !Number.isFinite(t.dur) || t.dur<0 || (t.deps!==undefined && !Array.isArray(t.deps)))) return invalid;
   const map = new Map<string, CpmTaskSolved>();
   const tasks: CpmTaskSolved[] = rawTasks.map((t) => {
     const solved: CpmTaskSolved = {
-      id: String(t.id),
+      id: String(t.id).trim(),
       name: t.name ?? String(t.id),
-      dur: Math.max(1, Number(t.dur) || 1),
-      deps: Array.isArray(t.deps) ? t.deps.map(String) : [],
+      dur: t.dur,
+      deps: [...new Set((t.deps ?? []).map(d=>String(d).trim()))],
       es: 0,
       ef: 0,
       ls: 0,
@@ -187,6 +189,7 @@ export function solveCpmSchedule(rawTasks: CpmTaskInput[]): CpmScheduleResult {
     return solved;
   });
 
+  if (map.size!==tasks.length || tasks.some(t=>t.deps!.some(id=>!map.has(id)))) return invalid;
   // Kahn's topological sort to guarantee acyclic DAG
   const inDeg = new Map<string, number>();
   const succs = new Map<string, string[]>();
@@ -207,8 +210,8 @@ export function solveCpmSchedule(rawTasks: CpmTaskInput[]): CpmScheduleResult {
     if (deg === 0) queue.push(id);
   }
   const topo: CpmTaskSolved[] = [];
-  while (queue.length > 0) {
-    const curId = queue.shift()!;
+  for (let i=0;i<queue.length;i++) {
+    const curId = queue[i];
     const cur = map.get(curId)!;
     topo.push(cur);
     for (const nextId of succs.get(curId) ?? []) {
@@ -230,9 +233,11 @@ export function solveCpmSchedule(rawTasks: CpmTaskInput[]): CpmScheduleResult {
     }
     t.es = es;
     t.ef = es + t.dur;
+    if (!Number.isFinite(t.ef)) return invalid;
   }
   const totalDuration = topo.reduce((m, t) => Math.max(m, t.ef), 0);
 
+  const epsilon = totalDuration*Number.EPSILON*8;
   // Backward pass
   for (let i = topo.length - 1; i >= 0; i--) {
     const t = topo[i];
@@ -240,14 +245,21 @@ export function solveCpmSchedule(rawTasks: CpmTaskInput[]): CpmScheduleResult {
     if (sc.length === 0) {
       t.lf = totalDuration;
     } else {
-      t.lf = Math.min(...sc.map((sid) => map.get(sid)!.ls));
+      t.lf = sc.reduce((finish,id)=>Math.min(finish,map.get(id)!.ls),totalDuration);
     }
     t.ls = t.lf - t.dur;
     t.float = Math.max(0, t.ls - t.es);
-    t.critical = t.float === 0;
+    t.critical = Math.abs(t.ls-t.es)<=epsilon;
+    if(t.critical) {t.float=0;t.ls=t.es;t.lf=t.ef;}
   }
 
-  const criticalPath = topo.filter((t) => t.critical).map((t) => t.id);
+  const criticalPath:string[]=[];
+  let id:string|undefined = topo.filter(t=>!t.deps?.length && t.critical).map(t=>t.id).sort()[0];
+  while (id!==undefined) {
+    criticalPath.push(id);
+    const task:CpmTaskSolved = map.get(id)!;
+    id=(succs.get(id) ?? []).filter(next=>map.get(next)!.critical && Math.abs(map.get(next)!.es-task.ef)<=epsilon).sort()[0];
+  }
   return { validDag: true, totalDuration, criticalPath, tasks: topo };
 }
 
@@ -346,37 +358,37 @@ export interface NpvIrrResult {
 
 /** Deterministic NPV, IRR (bisection solver), and Payback Period for Corporate Finance / Banking lectures. */
 export function computeNpvIrr(cashflows: number[], ratePct: number): NpvIrrResult {
-  const r = ratePct / 100;
-  const npvAt = (rate: number) =>
-    cashflows.reduce((sum, cf, t) => sum + cf / Math.pow(1 + rate, t), 0);
+  if (!Array.isArray(cashflows) || !cashflows.length || !Array.from(cashflows).every(Number.isFinite))
+    throw new RangeError('Cần dòng tiền hữu hạn cho từng kỳ.');
+  if (!Number.isFinite(ratePct) || ratePct <= -100) throw new RangeError('Lãi suất phải lớn hơn -100%.');
+  const factor = 1 + ratePct / 100;
+  const present = cashflows.map((cf,t)=>cf===0 ? 0 : cf / Math.pow(factor,t));
+  const total = present.reduce((sum,pv)=>sum+pv,0);
+  if (!Number.isFinite(total)) throw new RangeError('Hiện giá vượt phạm vi biểu diễn.');
+  const npv = Number(total.toFixed(2)) || 0;
+  const discountedCashflows = present.map(pv=>Number(pv.toFixed(2)));
 
-  const npv = Math.round(npvAt(r) * 100) / 100;
-  const discountedCashflows = cashflows.map((cf, t) => Math.round((cf / Math.pow(1 + r, t)) * 100) / 100);
-
+  const nonzero = cashflows.filter(cf=>cf!==0);
+  const changes = nonzero.slice(1).filter((cf,i)=>Math.sign(cf)!==Math.sign(nonzero[i])).length;
   let irrPct: number | null = null;
-  const hasSignChange = cashflows.some((x) => x < 0) && cashflows.some((x) => x > 0);
-  if (hasSignChange) {
-    let lo = -0.85;
-    let hi = 3.0;
-    let fLo = npvAt(lo);
-    let fHi = npvAt(hi);
-    if (fLo * fHi <= 0) {
-      for (let i = 0; i < 64; i++) {
-        const mid = (lo + hi) / 2;
-        const fMid = npvAt(mid);
-        if (Math.abs(fMid) < 1e-7) {
-          lo = hi = mid;
-          break;
-        }
-        if (fLo * fMid <= 0) {
-          hi = mid;
-          fHi = fMid;
-        } else {
-          lo = mid;
-          fLo = fMid;
-        }
+  if (changes===1) {
+    const magnitude = nonzero.reduce((max,cf)=>Math.max(max,Math.abs(cf)),0);
+    const first = cashflows.findIndex(cf=>cf!==0);
+    const last = cashflows.length-1-[...cashflows].reverse().findIndex(cf=>cf!==0);
+    // Rescale every term by the same positive factor to keep its sign at extreme rates.
+    const terms = cashflows.slice(first,last+1);
+    const balance = (logRate:number)=>terms.reduce((sum,cf,i)=>
+      sum+(cf/magnitude)*Math.exp((logRate<0 ? last-first-i : -i)*logRate),0);
+    let low=-36,high=36;
+    const lowSign=Math.sign(balance(low));
+    if (lowSign!==Math.sign(balance(high))) {
+      for(let i=0;i<90;i++){
+        const mid=(low+high)/2;
+        const sign=Math.sign(balance(mid));
+        if(!sign){low=high=mid;break;}
+        if(sign===lowSign)low=mid;else high=mid;
       }
-      irrPct = Math.round(((lo + hi) / 2) * 10000) / 100;
+      irrPct=Number((100*Math.expm1((low+high)/2)).toFixed(2));
     }
   }
 
@@ -385,7 +397,7 @@ export function computeNpvIrr(cashflows: number[], ratePct: number): NpvIrrResul
   for (let i = 0; i < cashflows.length; i++) {
     const prev = cum;
     cum += cashflows[i];
-    if (i > 0 && prev < 0 && cum >= 0 && cashflows[i] > 0) {
+    if (cashflows[0] < 0 && i > 0 && prev < 0 && cum >= 0 && cashflows[i] > 0) {
       paybackYears = Math.round(((i - 1) + Math.abs(prev) / cashflows[i]) * 100) / 100;
       break;
     }
@@ -424,7 +436,7 @@ export interface TourCostingResult {
   netPerPax: number;
   grossPerPax: number;
   totalProfit: number;
-  breakEvenPax: number;
+  breakEvenPax: number | null;
 }
 
 /** Deterministic Tour Operator Net/Gross/FOC/Break-Even Pricing Solver. */
@@ -434,56 +446,81 @@ export function computeTourCosting(
   marginPct: number,
   items: TourCostItemInput[],
 ): TourCostingResult {
-  const safePax = Math.max(1, Math.round(pax));
-  const safeFoc = Math.max(0, Math.round(foc));
-  let totalFixed = 0;
-  let varPerPerson = 0;
-  for (const it of items) {
-    if (it.mode === 'fixed') totalFixed += Number(it.cost) || 0;
-    else varPerPerson += Number(it.cost) || 0;
+  if (!Number.isSafeInteger(pax) || pax <= 0 || !Number.isSafeInteger(foc) || foc < 0 ||
+      !Number.isFinite(marginPct) || marginPct < 0 || !items.length) {
+    throw new RangeError('Thiếu số khách trả tiền, khách miễn phí, tỷ lệ cộng hoặc bảng chi phí hợp lệ.');
   }
-  const netPerPax = Math.round((totalFixed + varPerPerson * (safePax + safeFoc)) / safePax);
-  const grossPerPax = Math.round(netPerPax * (1 + marginPct / 100));
-  const totalProfit = (grossPerPax - netPerPax) * safePax;
-  const contrib = Math.max(1, grossPerPax - varPerPerson);
-  const breakEvenPax = Math.ceil((totalFixed + varPerPerson * safeFoc) / contrib);
-  return { netPerPax, grossPerPax, totalProfit, breakEvenPax };
+  let fixed = 0;
+  let variable = 0;
+  for (const item of items) {
+    if (!Number.isFinite(item.cost) || item.cost < 0 || !['fixed', 'per-pax'].includes(item.mode)) {
+      throw new RangeError('Chi phí tour hoặc cách phân bổ không hợp lệ.');
+    }
+    if (item.mode === 'fixed') fixed += item.cost;
+    else variable += item.cost;
+  }
+  const overhead = fixed + foc * variable;
+  const total = overhead + pax * variable;
+  const netPerPax = total / pax;
+  // This validator quotes in whole monetary units, as in the original VND API.
+  const grossPerPax = Math.round(netPerPax * (100 + marginPct) / 100);
+  const totalProfit = grossPerPax * pax - total;
+  const contribution = grossPerPax - variable;
+  let breakEvenPax: number | null = null;
+  if (contribution > 0) breakEvenPax = Math.max(1, Math.ceil(overhead / contribution));
+  else if (contribution === 0 && overhead === 0) breakEvenPax = 1;
+  if (![netPerPax, grossPerPax, totalProfit].every(Number.isFinite) ||
+      (breakEvenPax !== null && !Number.isSafeInteger(breakEvenPax))) {
+    throw new RangeError('Kết quả giá tour vượt phạm vi số.');
+  }
+  return {netPerPax, grossPerPax, totalProfit, breakEvenPax};
 }
 
 export interface SecondOrderStepMetrics {
-  dampingClass: 'underdamped' | 'critically-damped' | 'overdamped';
+  dampingClass: 'undamped' | 'underdamped' | 'critically-damped' | 'overdamped';
   overshootPct: number;
   settlingTime2PctSec: number;
   peakTimeSec: number | null;
   dampedFreqRadS: number;
 }
 
-/** Deterministic Control Systems 2nd-Order Step Response Validator (Mp%, Ts, Tp). */
-export function computeSecondOrderStepMetrics(
-  wn: number,
-  zeta: number,
-): SecondOrderStepMetrics {
-  const safeWn = Math.max(0.01, wn);
-  const safeZeta = Math.max(0.01, zeta);
-  if (safeZeta < 0.999) {
-    const wd = safeWn * Math.sqrt(1 - safeZeta * safeZeta);
-    const mp = Math.exp((-Math.PI * safeZeta) / Math.sqrt(1 - safeZeta * safeZeta)) * 100;
-    const tp = Math.PI / wd;
-    const ts = 4 / (safeZeta * safeWn);
-    return {
-      dampingClass: 'underdamped',
-      overshootPct: Math.round(mp * 100) / 100,
-      settlingTime2PctSec: Math.round(ts * 100) / 100,
-      peakTimeSec: Math.round(tp * 100) / 100,
-      dampedFreqRadS: Math.round(wd * 100) / 100,
-    };
+/** Unit step, unity DC gain, no zeros. Time to the last crossing of the ±2% band. */
+export function computeSecondOrderStepMetrics(wn: number, zeta: number): SecondOrderStepMetrics {
+  if (!Number.isFinite(wn) || wn <= 0 || !Number.isFinite(zeta) || zeta < 0) {
+    throw new RangeError('Cần ωn > 0 và ζ ≥ 0.');
   }
-  const ts = safeZeta <= 1.001 ? 4.75 / safeWn : (4 * safeZeta) / safeWn;
+  if (zeta === 0) return {
+    dampingClass: 'undamped', overshootPct: 100, settlingTime2PctSec: Infinity,
+    peakTimeSec: Math.PI / wn, dampedFreqRadS: wn,
+  };
+  // Work in dimensionless time x = ωn t.
+  let low = 0;
+  let high: number;
+  let error: (x: number) => number;
+  const q = zeta < 1 ? Math.sqrt((1-zeta)*(1+zeta)) : 0;
+  if (zeta < 1) {
+    const halfCycle = Math.PI / q;
+    const lastOutsidePeak = Math.max(0, Math.ceil(Math.log(50) / (zeta * halfCycle)) - 1);
+    low = lastOutsidePeak * halfCycle;
+    high = low + (Math.PI - Math.acos(zeta)) / q;
+    error = x => Math.exp(-zeta*x) * (Math.cos(q*x) + zeta*Math.sin(q*x)/q);
+  } else {
+    const gap = Math.sqrt(zeta-1)*Math.sqrt(zeta+1);
+    const slow = 1 / (zeta+gap);
+    error = zeta === 1 ? x => Math.exp(-x)*(1+x) :
+      x => Math.exp(-slow*x)*(1 - slow*Math.expm1(-2*gap*x)/(2*gap));
+    high = 8 / slow;
+  }
+  for (let i = 0; i < 80; i++) {
+    const mid = low + (high-low)/2;
+    if (Math.abs(error(mid)) > 0.02) low = mid;
+    else high = mid;
+  }
   return {
-    dampingClass: safeZeta <= 1.001 ? 'critically-damped' : 'overdamped',
-    overshootPct: 0,
-    settlingTime2PctSec: Math.round(ts * 100) / 100,
-    peakTimeSec: null,
-    dampedFreqRadS: 0,
+    dampingClass: zeta < 1 ? 'underdamped' : zeta === 1 ? 'critically-damped' : 'overdamped',
+    overshootPct: q ? 100*Math.exp(-Math.PI*zeta/q) : 0,
+    settlingTime2PctSec: high / wn,
+    peakTimeSec: q ? Math.PI / (wn*q) : null,
+    dampedFreqRadS: wn*q,
   };
 }

@@ -190,6 +190,86 @@ const NON_HEADING_NOISE_RE =
   /^[·•▪◦×÷=+\-–—$€£¥%()[\]]|[×÷=]\s*\d|(?:^|\s)\d{1,3}[.,]\d{3}\b|\s(?:đ|vnđ|vnd|usd|%)\s*$/i;
 const OUTCOME_CODE_RE = /\b(?:MT\d+\.\d+|CLO\s*\d+|PLO\s*\d+|CĐR\s*\d*)\b/i;
 
+/**
+ * Closed vocabulary of recurring textbook sidebar / callout headings that must NEVER
+ * be promoted into standalone chapters (ported from DeepTutor `COLUMN_BLACKLIST` &
+ * localized for Vietnamese + English university textbooks).
+ */
+export const TEXTBOOK_COLUMN_BLACKLIST: ReadonlySet<string> = new Set([
+  // Vietnamese recurring callout boxes
+  'bài tập',
+  'bài tập chương',
+  'bài tập cuối chương',
+  'bài tập ôn tập',
+  'bài tập thực hành',
+  'bài tập vận dụng',
+  'câu hỏi ôn tập',
+  'câu hỏi thảo luận',
+  'câu hỏi kiểm tra',
+  'câu hỏi và bài tập',
+  'câu hỏi trắc nghiệm',
+  'ví dụ',
+  'ví dụ minh họa',
+  'ghi chú',
+  'lưu ý',
+  'chú ý',
+  'tóm tắt',
+  'tóm tắt chương',
+  'hoạt động',
+  'hoạt động thực hành',
+  'đọc thêm',
+  'tài liệu tham khảo',
+  'luyện tập',
+  'vận dụng',
+  'khởi động',
+  'khung kiến thức',
+  'em có biết',
+  'mục tiêu chương',
+  'mục tiêu học tập',
+  'từ khóa',
+  'bảng thuật ngữ',
+  'thuật ngữ',
+  'đáp án',
+  'hướng dẫn giải',
+  // English recurring callout boxes
+  'exercises',
+  'practice exercises',
+  'review questions',
+  'discussion questions',
+  'problems',
+  'summary',
+  'chapter summary',
+  'key terms',
+  'key concepts',
+  'glossary',
+  'references',
+  'further reading',
+  'bibliography',
+  'note',
+  'notes',
+  'example',
+  'worked example',
+  'activity',
+  'learning objectives',
+  'objectives',
+  'answers',
+  'solutions',
+]);
+
+export function isBlacklistedTextbookHeading(rawTitle: string): boolean {
+  const normalized = (rawTitle || '')
+    .normalize('NFC')
+    .toLowerCase()
+    .replace(/[:.\-–—!?()[\]]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!normalized) return false;
+  if (TEXTBOOK_COLUMN_BLACKLIST.has(normalized)) return true;
+  // Also match trailing numeric callouts like "Ví dụ 1", "Bài tập 2", "Note 3"
+  const withoutTrailingNum = normalized.replace(/\s+\d+(?:\.\d+)?$/, '').trim();
+  return withoutTrailingNum.length > 0 && TEXTBOOK_COLUMN_BLACKLIST.has(withoutTrailingNum);
+}
+
 function isValidDecimalHeading(numToken: string, rest: string, expectedChapterNum?: string): boolean {
   const parts = numToken.split('.');
   const major = Number(parts[0]);
@@ -603,13 +683,15 @@ export function parseTextbookOutline(params: {
         if (!rawTitle && li + 1 < u.lines.length && u.lines[li + 1].length < 100) {
           rawTitle = u.lines[li + 1];
         }
+        const cleanedTitle = cleanHeadingTitle(rawTitle);
+        if (cleanedTitle && isBlacklistedTextbookHeading(cleanedTitle)) continue;
         chapterMarkers.push({
           kind: 'chapter',
           bodyUnitIdx: bui,
           lineIdx: li,
           codeLabel: `Chương ${chMatch[1]}`,
           numToken: chMatch[1],
-          title: cleanHeadingTitle(rawTitle) || `Chương ${chMatch[1]}`,
+          title: cleanedTitle || `Chương ${chMatch[1]}`,
         });
         continue;
       }
@@ -642,28 +724,45 @@ export function parseTextbookOutline(params: {
         if (line.length > 120 || isTocLine(line)) continue;
         const m = line.match(LESSON_HEADING_RE);
         if (m) {
+          const cleanedTitle = cleanHeadingTitle(m[2]);
+          if (cleanedTitle && isBlacklistedTextbookHeading(cleanedTitle)) continue;
           chapterMarkers.push({
             kind: 'chapter',
             bodyUnitIdx: bui,
             lineIdx: li,
             codeLabel: `Phần ${m[1]}`,
             numToken: m[1],
-            title: cleanHeadingTitle(m[2]) || `Phần ${m[1]}`,
+            title: cleanedTitle || `Phần ${m[1]}`,
           });
         }
       }
     }
   }
 
-  // Deduplicate accidental repeated running header on consecutive pages (same codeLabel)
-  const dedupChapters: Marker[] = [];
-  const seenChapterKeys = new Set<string>();
+  // Two-step chapter deduplication (DeepTutor `_dedupe_keep_last` + running-header safety):
+  // 1) Collapse CONSECUTIVE identical chapter keys (running header repeated across pages of one chapter)
+  //    to the FIRST page of that contiguous run so early pages of the chapter are preserved.
+  // 2) Across NON-CONSECUTIVE duplicate keys (e.g. an unskipped early Table-of-Contents listing
+  //    Ch1..Ch5 followed by real body hits Ch1..Ch5 later), keep the LAST / highest bodyUnitIdx run!
+  const contiguousRuns: Array<{ key: string; marker: Marker }> = [];
   for (const mk of chapterMarkers) {
     const key = `${mk.kind}:${mk.numToken.toUpperCase()}`;
-    if (seenChapterKeys.has(key)) continue;
-    seenChapterKeys.add(key);
-    dedupChapters.push(mk);
+    const prev = contiguousRuns[contiguousRuns.length - 1];
+    if (prev && prev.key === key) {
+      continue;
+    }
+    contiguousRuns.push({ key, marker: mk });
   }
+  const latestByKey = new Map<string, Marker>();
+  for (const run of contiguousRuns) {
+    const existing = latestByKey.get(run.key);
+    if (!existing || run.marker.bodyUnitIdx > existing.bodyUnitIdx) {
+      latestByKey.set(run.key, run.marker);
+    }
+  }
+  const dedupChapters: Marker[] = Array.from(latestByKey.values()).sort(
+    (a, b) => a.bodyUnitIdx - b.bodyUnitIdx || a.lineIdx - b.lineIdx,
+  );
 
   const chapters: TextbookChapter[] = [];
 

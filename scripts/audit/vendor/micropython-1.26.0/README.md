@@ -1,0 +1,3 @@
+The unmodified `micropython.mjs` and `micropython.wasm` files come from [@micropython/micropython-webassembly-pyscript 1.26.0](https://www.npmjs.com/package/@micropython/micropython-webassembly-pyscript/v/1.26.0). The [upstream license](https://github.com/micropython/micropython/blob/v1.26.0/LICENSE) is included alongside the files and in the Python lesson bundle.
+
+The lesson builds a classic browser worker that imports the module from an embedded data URL. The worker receives the displayed exercise source and three numeric values. The lesson closes the worker on execution failure, cancellation, or timeout.

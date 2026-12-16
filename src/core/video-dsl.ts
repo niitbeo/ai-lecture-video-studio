@@ -1,7 +1,10 @@
+import { h5NarrationTimingScript, usesNarrationTiming } from './h5-narration-timing';
+import { h5FrameBridgeScript } from '@/core/h5-frame-bridge';
 import {
   CHANNEL_DNA_SPECS,
   type ChannelDnaId,
 } from '@/core/channel-dna';
+import type { BeatVisualPlan } from '@/core/skill-packs';
 import { ALL_VENDOR_GLOBAL_NAMES, VENDOR_GLOBAL_RE, buildVendorHeadTags } from '@/core/vendor-registry';
 import {
   BRAND_COLOR_PALETTES,
@@ -15,6 +18,7 @@ import {
   getBrandPalette,
   getUniversityFacultyPreset,
   getVisualArtStyle,
+  normalizeLectureTheme,
   resolveSmartDefaultBackground,
   type BrandPaletteId,
   type BrandPaletteSpec,
@@ -40,6 +44,7 @@ export {
   getBrandPalette,
   getUniversityFacultyPreset,
   getVisualArtStyle,
+  normalizeLectureTheme,
   resolveSmartDefaultBackground,
   type BrandPaletteId,
   type BrandPaletteSpec,
@@ -91,9 +96,86 @@ export type VideoThemeId =
   | 'cream-editorial'
   | 'amber-gold'
   | 'midnight-tech'
+  | 'obsidian-dark'
   | 'emerald-science'
   | 'crimson-alert'
   | 'slate-academic';
+
+export type SimulationSurfaceId = 'white' | 'cream' | 'dark' | 'navy';
+
+export interface SimulationSurfaceOption {
+  id: SimulationSurfaceId;
+  mode: 'light' | 'dark';
+  label: string;
+  shortLabel: string;
+  themeId: VideoThemeId;
+  dot: string;
+  border: string;
+  bgCss: string;
+}
+
+export const SIMULATION_SURFACE_OPTIONS: readonly SimulationSurfaceOption[] = [
+  {
+    id: 'white',
+    mode: 'light',
+    label: 'Trắng Studio (Sạch)',
+    shortLabel: 'Trắng Studio',
+    themeId: 'slate-academic',
+    dot: '#FFFFFF',
+    border: '#CBD5E1',
+    bgCss: 'radial-gradient(ellipse 88% 82% at 50% 45%, #ffffff 0%, #f8fafc 60%, #f1f5f9 100%)',
+  },
+  {
+    id: 'cream',
+    mode: 'light',
+    label: 'Giấy Kem Học thuật',
+    shortLabel: 'Giấy Kem',
+    themeId: 'cream-editorial',
+    dot: '#F6F5F0',
+    border: '#D6C7B2',
+    bgCss: 'radial-gradient(ellipse 88% 82% at 50% 45%, #faf9f5 0%, #f6f5f0 58%, #ecebe4 100%)',
+  },
+  {
+    id: 'dark',
+    mode: 'dark',
+    label: 'Tối Obsidian',
+    shortLabel: 'Tối Obsidian',
+    themeId: 'obsidian-dark',
+    dot: '#111317',
+    border: '#475569',
+    bgCss: 'radial-gradient(ellipse 88% 82% at 50% 45%, #191d24 0%, #111317 58%, #0b0d10 100%)',
+  },
+  {
+    id: 'navy',
+    mode: 'dark',
+    label: 'Xanh Đêm Kỹ thuật',
+    shortLabel: 'Xanh Đêm',
+    themeId: 'midnight-tech',
+    dot: '#0B1222',
+    border: '#38BDF8',
+    bgCss: 'radial-gradient(ellipse 88% 82% at 50% 45%, #132038 0%, #0b1222 60%, #070c17 100%)',
+  },
+];
+
+export function simulationSurfaceToThemeId(surface: SimulationSurfaceId): VideoThemeId {
+  switch (surface) {
+    case 'white':
+      return 'slate-academic';
+    case 'cream':
+      return 'cream-editorial';
+    case 'dark':
+      return 'obsidian-dark';
+    case 'navy':
+      return 'midnight-tech';
+  }
+}
+
+export function themeIdToSimulationSurface(themeId?: VideoThemeId | string | null): SimulationSurfaceId {
+  if (themeId === 'obsidian-dark' || themeId === 'dark') return 'dark';
+  if (themeId === 'midnight-tech' || themeId === 'navy') return 'navy';
+  if (themeId === 'cream-editorial' || themeId === 'amber-gold' || themeId === 'cream') return 'cream';
+  return 'white';
+}
 export type VoiceId =
   | 'vi-VN-HoaiMyNeural'
   | 'vi-VN-HoaiMyYoung'
@@ -334,6 +416,13 @@ export function getVoiceOption(id?: string): VoiceOptionSpec {
   return VOICE_OPTIONS.find((v) => v.id === id) ?? VOICE_OPTIONS[0];
 }
 
+export function narrationForVoice(beat: VideoBeat, voiceId: VoiceId): string {
+  const language = getVoiceOption(voiceId).lang;
+  const translation = language === 'en' ? beat.narrationEn
+    : language === 'zh' ? beat.narrationZh : undefined;
+  return translation?.trim() || beat.narration;
+}
+
 export type VideoStylePreset = 'reel-explainer' | 'slide-lecture' | 'photo-breakdown';
 
 export interface VideoThemeSpec {
@@ -441,6 +530,23 @@ export const VIDEO_THEMES: readonly VideoThemeSpec[] = [
     isDark: false,
   },
   {
+    id: 'obsidian-dark',
+    nameVi: 'Tối Obsidian Studio',
+    swatchHex: '#111317',
+    bgTop: '#191D24',
+    bgMid: '#111317',
+    bgBottom: '#0B0D10',
+    gridColor: 'rgba(148, 163, 184, 0.08)',
+    inkPrimary: '#F2F2EF',
+    inkSecondary: '#A0A4AD',
+    accent: '#F06D42',
+    secondaryAccent: '#38BDF8',
+    subBg: 'rgba(17, 19, 23, 0.92)',
+    subBorder: 'rgba(242, 242, 239, 0.22)',
+    subText: '#F2F2EF',
+    isDark: true,
+  },
+  {
     id: 'slate-academic',
     nameVi: 'Trắng Xanh Giảng đường',
     swatchHex: '#2563EB',
@@ -478,7 +584,7 @@ function adjustHexForContrast(hex: string, bgHex: string, minRatio = 4.5): strin
   const lum = (rgb: [number, number, number]): number => {
     const v = rgb.map((c) => {
       const n = c / 255;
-      return n <= 0.03928 ? n / 12.92 : Math.pow((n + 0.055) / 1.055, 2.4);
+      return n <= 0.04045 ? n / 12.92 : Math.pow((n + 0.055) / 1.055, 2.4);
     });
     return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2];
   };
@@ -560,6 +666,16 @@ export type DiagramPreset =
   | 'layered-cutaway'
   | 'step-timeline'
   | 'comparison-split';
+
+export function hasNativePileDiagram(beat: Pick<VideoBeat, 'diagramPreset' | 'visualMode' | 'h5TemplateId'>): boolean {
+  return beat.visualMode === 'diagram-2d' && beat.diagramPreset === 'pile-group-stress' && !beat.h5TemplateId?.startsWith('error:');
+}
+
+export function isSceneVisualPending(beat: VideoBeat): boolean {
+  if (beat.h5TemplateId?.startsWith('error:')) return true;
+  if (beat.visualMode === 'diagram-2d') return !hasNativePileDiagram(beat);
+  return beat.visualMode === 'h5-scene' && !beat.h5Html?.trim() && !beat.hasH5;
+}
 
 export type AnnotationType =
   | 'arrow'
@@ -898,6 +1014,8 @@ export type BeatStageShell =
   | 'split-contrast-arena';
 
 export interface VideoBeat {
+  /** Explicit pedagogical reuse of a prior visual model; included in teacher-review hash. */
+  visualContinuity?: { fromBeatId: string; reason: string };
   id: string;
   title: string;
   visualMode: BeatVisualMode;
@@ -913,6 +1031,8 @@ export interface VideoBeat {
   diagramStage?: number; // 0..3 progression inside diagram
   /** Self-contained HTML5 + SVG + Canvas scene exposing window.__seek(progress: 0..1) */
   h5Html?: string;
+  /** Lightweight summary flag populated by ?summary=1 when non-hero h5Html is omitted */
+  hasH5?: boolean;
   h5TemplateId?: string;
   /** Real-world photo search query (English/Vietnamese) proposed by AI for Architecture/Interior/Tourism scenes */
   imageQuery?: string;
@@ -934,6 +1054,8 @@ export interface VideoBeat {
   animationAction?: string;
   /** Optional semantic simulation engine hint chosen by Storyboard AI ("custom-svg-metaphor" or "<VendorViz.method>") */
   engineHint?: string;
+  /** Semantic Visual Plan emitted by Storyboard Scene Director, scoped to the active Domain Skill Pack */
+  visualPlan?: BeatVisualPlan;
   /** Source page/slide/section citation when grounded in an uploaded document (e.g. "Trang 11–12") */
   sourceRef?: string;
   /** Short verbatim keyword/formula/table anchor from the source document */
@@ -983,9 +1105,14 @@ export interface IngestedAsset {
   sizeBytes: number;
   savedVisionPct?: number;
   compressionStats?: IngestCompressionStats;
+  sourceCoverage?: { totalPages: number; textPages: number[]; unreadPages: number[] };
+  sourceUrl?: string;
+  attribution?: string;
+  license?: string;
 }
 
 export interface TokenUsageRecord {
+  eventId?: string;
   provider: string;
   model: string;
   inputTokens: number;
@@ -1421,11 +1548,19 @@ export function resolveLectureDepthPlan(params: {
   };
 }
 
+export type StudioProjectMode = 'lecture' | 'simulation';
+
 export interface LectureVideoProject {
+  /** Optimistic concurrency version supplied by the repository. */
+  revision?: number;
   id: string;
   title: string;
   domain: string;
   prompt: string;
+  /** 'lecture' (multi-scene lecture video, default) vs 'simulation' (single continuous interactive stage across narrated chapters) */
+  projectMode?: StudioProjectMode;
+  /** Single persistent HTML5/WebGL/SVG stage shared across all narrated chapters when projectMode === 'simulation' */
+  sharedStageHtml?: string;
   aspectRatio: AspectRatio;
   stylePreset: VideoStylePreset;
   themeId?: VideoThemeId;
@@ -1435,6 +1570,8 @@ export interface LectureVideoProject {
   artStyleId?: VisualArtStyleId;
   /** 2-color Brand Palette overriding primary/accent across H5, Infographic & Embed */
   brandPaletteId?: BrandPaletteId;
+  /** Absent on legacy projects: retain their stored appearance until explicitly changed. */
+  appearanceMode?: 'auto' | 'manual';
   /** Default reveal animation style for scenes */
   revealAnimation?: RevealAnimationPreset;
   subtitlePreset: SubtitlePreset;
@@ -1459,6 +1596,7 @@ export interface LectureVideoProject {
   assets: IngestedAsset[];
   beats: VideoBeat[];
   reviewedByTeacher: boolean;
+  teacherReview?: { contentHash: string; reviewedAt: string };
   lastTokenUsage?: TokenUsageRecord;
   /** Cumulative per-project AI token/VND ledger across storyboard + H5 + rewrites */
   tokenHistory?: TokenUsageRecord[];
@@ -1802,6 +1940,38 @@ export function estimateVietnameseDurationMs(text: string, rate = 1.0): number {
   return Math.max(2400, Math.round((words / wps) * 1000) + 450);
 }
 
+/** Keep an operator with its operands, and a reported quantity with its unit. */
+function captionClauseChunks(clause: string, limit: number): string[] {
+  const words = clause.split(/\s+/);
+  const operator = /^(?:[=+−*/×÷<>≤≥≈≠±^→-]|<=|>=|!=|==)$/;
+  const unit = /^(?:%|°[CF]|USD|VND|VNĐ|đồng|nghìn|ngàn|triệu|tỷ|tỉ|kg|g|mg|µg|mm|cm|m|km|s|ms|Hz|kHz|MHz|GHz|N|kN|Pa|kPa|MPa|V|mV|A|mA|W|kW|kWh|J|kJ|Ω|mol|byte|KB|MB|GB)(?:[²³]|[·/][\p{L}²³]+)?[.,;:!?]?$/u;
+  const canBreak = (i: number) => {
+    const left = words[i-1], right = words[i];
+    if (operator.test(left) || operator.test(right)) return false;
+    if (/[\d²³]$/.test(left) && unit.test(right)) return false;
+    return !(/^(?:nghìn|ngàn|triệu|tỷ|tỉ)$/.test(left) && /^(?:đồng|USD|VND|VNĐ)[.,;:!?]?$/.test(right));
+  };
+  const chunks: string[] = [];
+  for (let start = 0; start < words.length;) {
+    const ideal = Math.min(start + limit, words.length);
+    let end = ideal;
+    if (words.length - end === 1) end++;
+    if (end < words.length && !canBreak(end)) {
+      while (end > start && !canBreak(end)) end--;
+      if (end === start) {
+        // The expression itself fills a cue. A long chain can continue at the
+        // next operator, with its operand, to fit the phone caption area.
+        end = ideal;
+        while (end < words.length && !canBreak(end) &&
+               !(end >= ideal + 2 && operator.test(words[end]))) end++;
+      }
+    }
+    chunks.push(words.slice(start,end).join(' '));
+    start = end;
+  }
+  return chunks;
+}
+
 export function splitVietnameseCaptions(
   beatId: string,
   narration: string,
@@ -1843,40 +2013,23 @@ export function splitVietnameseCaptions(
       .filter(Boolean);
 
     for (const clause of clauses) {
-      const words = clause.split(/\s+/);
-      if (words.length <= maxWordsPerCue) {
-        chunks.push(clause);
-      } else {
-        for (let i = 0; i < words.length; i += maxWordsPerCue) {
-          const slice = words.slice(i, i + maxWordsPerCue);
-          // Avoid orphaned 1-word tail
-          if (words.length - (i + maxWordsPerCue) === 1) {
-            slice.push(words[i + maxWordsPerCue]);
-            i += 1;
-          }
-          chunks.push(slice.join(' '));
-        }
-      }
+      for (const chunk of captionClauseChunks(clause, Math.max(1, Math.floor(maxWordsPerCue) || 6))) chunks.push(chunk);
     }
   }
 
+  if (!Number.isFinite(durationMs) || durationMs <= 0) return [];
+  const span = Math.max(1, Math.round(durationMs));
+  // Merge overflow chunks rather than creating invisible zero-length cues.
+  while (chunks.length > span) chunks.splice(chunks.length - 2, 2, chunks.slice(-2).join(' '));
   const totalWeight = chunks.reduce((sum, c) => sum + Math.max(2, c.length), 0) || 1;
   let cursor = beatStartMs;
-
+  let consumed = 0;
   return chunks.map((text, idx) => {
-    const isLast = idx === chunks.length - 1;
-    const weight = Math.max(2, text.length);
-    const sliceMs = isLast
-      ? Math.max(400, beatStartMs + durationMs - cursor)
-      : Math.max(450, Math.round((weight / totalWeight) * durationMs));
-    const cue: CaptionCue = {
-      index: idx + 1,
-      beatId,
-      startMs: cursor,
-      endMs: Math.min(beatStartMs + durationMs, cursor + sliceMs),
-      text,
-    };
-    cursor = cue.endMs;
+    consumed += Math.max(2, text.length);
+    const endMs = idx === chunks.length - 1 ? beatStartMs + span
+      : Math.min(beatStartMs + span - (chunks.length - idx - 1), Math.max(cursor + 1, beatStartMs + Math.round(consumed / totalWeight * span)));
+    const cue = { index: idx + 1, beatId, startMs: cursor, endMs, text };
+    cursor = endMs;
     return cue;
   });
 }
@@ -1972,10 +2125,60 @@ export function resolveActiveCaption(
   return { primary: viActive, secondary: enActive };
 }
 
+export function isSingleStageSimulation(
+  project?: Pick<LectureVideoProject, 'projectMode' | 'sharedStageHtml'> | null,
+): boolean {
+  return Boolean(
+    project &&
+      project.projectMode === 'simulation' &&
+      typeof project.sharedStageHtml === 'string' &&
+      project.sharedStageHtml.trim().length > 40,
+  );
+}
+
+/**
+ * Computes exact normalized phase start timestamps `[0, t1/T, t2/T, ...]` from real beat MP3 durations
+ * so a Single-Stage Simulation's camera moves, Dim & Illuminate, callouts, and rail steps stay 0ms synced with voiceover!
+ */
+export function computeSimulationPhaseStarts(
+  beats: ReadonlyArray<Pick<VideoBeat, 'durationMs'>>,
+): number[] {
+  if (!Array.isArray(beats) || beats.length === 0) return [0];
+  const durs = beats.map((b) => Math.max(800, Number(b?.durationMs) || 4000));
+  const total = durs.reduce((sum, d) => sum + d, 0);
+  if (total <= 0) return beats.map((_, i) => i / Math.max(1, beats.length));
+  const out: number[] = [];
+  let acc = 0;
+  for (let i = 0; i < durs.length; i += 1) {
+    out.push(Number((acc / total).toFixed(5)));
+    acc += durs[i];
+  }
+  return out;
+}
+
+/** Converts `(beatIndex, localFrac)` into continuous `[0..1]` timeline progress across the entire single-stage simulation. */
+export function resolveSimulationGlobalFrac(
+  beats: ReadonlyArray<Pick<VideoBeat, 'durationMs'>>,
+  beatIndex: number,
+  localFrac: number,
+): number {
+  if (!Array.isArray(beats) || beats.length === 0) return Math.max(0, Math.min(1, localFrac));
+  const durs = beats.map((b) => Math.max(800, Number(b?.durationMs) || 4000));
+  const total = durs.reduce((sum, d) => sum + d, 0);
+  if (total <= 0) return 0;
+  const clampedIdx = Math.max(0, Math.min(durs.length - 1, beatIndex));
+  let before = 0;
+  for (let i = 0; i < clampedIdx; i += 1) before += durs[i];
+  const curMs = before + durs[clampedIdx] * Math.max(0, Math.min(1, localFrac));
+  return Math.max(0, Math.min(1, curMs / total));
+}
+
 export function applyThemeToH5Html(
   h5Html: string,
   themeId?: VideoThemeId,
   opts?: {
+    narration?: string;
+    beatDurationMs?: number;
     gsapUrl?: string;
     mathVendorBaseUrl?: string;
     forceMath?: boolean;
@@ -1986,9 +2189,39 @@ export function applyThemeToH5Html(
     brandPaletteId?: BrandPaletteId;
     channelDnaId?: ChannelDnaId;
     artStyleId?: VisualArtStyleId;
+    /** Exact normalized phase starts `[0, ...]` injected as `window.__SIM_PHASE_STARTS__` for Single-Stage Simulation mode */
+    simPhaseStarts?: number[];
+    /** When true, strips duplicate inside-iframe chrome & makes the simulation full-bleed 100vw x 100vh for Frameless Cinema Presentation mode */
+    cinemaShell?: boolean;
   },
 ): string {
   let safeHtml = sanitizeH5Html(h5Html);
+  safeHtml = safeHtml.replace(/<script\b[^>]*id=["']alv-frame-bridge["'][^>]*>[\s\S]*?<\/script>/gi, '');
+  const rawHtmlForVendorDetect = safeHtml;
+  safeHtml = /<\/body>/i.test(safeHtml) ? safeHtml.replace(/<\/body>/i, h5FrameBridgeScript() + '</body>') : safeHtml + h5FrameBridgeScript();
+  if (Array.isArray(opts?.simPhaseStarts) && opts.simPhaseStarts.length > 0) {
+    const cleanStarts = opts.simPhaseStarts.map((v) =>
+      Number.isFinite(v) ? Number(Math.max(0, Math.min(0.9999, v)).toFixed(5)) : 0,
+    );
+    const phaseScript = `<script id="alv-sim-phases">window.__SIM_PHASE_STARTS__=${JSON.stringify(cleanStarts)};</script>`;
+    safeHtml = safeHtml.replace(/<script\b[^>]*id=["']alv-sim-phases["'][^>]*>[\s\S]*?<\/script>/gi, '');
+    safeHtml = /<head\b[^>]*>/i.test(safeHtml)
+      ? safeHtml.replace(/<head\b[^>]*>/i, (tag) => tag + phaseScript)
+      : safeHtml.replace(
+          /^(\s*(?:<!doctype\s+html[^>]*>\s*)?(?:<html\b[^>]*>\s*)?)/i,
+          (opening) => opening + '<head>' + phaseScript + '</head>',
+        );
+  }
+  if (opts?.cinemaShell) {
+    const cinemaBootScript = `<script id="alv-cinema-shell">window.__CINEMA_SHELL__=true;(function(){window.addEventListener("keydown",function(e){var tag=e.target&&e.target.tagName?e.target.tagName.toLowerCase():"";if(tag==="input"||tag==="textarea"||tag==="select")return;if(e.code==="Space"||e.key==="ArrowRight"||e.key==="ArrowLeft"||(e.key>="1"&&e.key<="9")||/^[ctrf]$/i.test(e.key)||e.key==="Escape"){e.preventDefault();try{window.parent.postMessage({type:"sim:keydown",key:e.key,code:e.code},"*");}catch(err){}}});function parseRgb(c){if(!c||c==="none"||c==="transparent")return null;var s=String(c).trim().toLowerCase();var h=s.match(/^#([0-9a-f]{3}|[0-9a-f]{6})$/);if(h){var x=h[1];if(x.length===3)x=x[0]+x[0]+x[1]+x[1]+x[2]+x[2];return[parseInt(x.slice(0,2),16),parseInt(x.slice(2,4),16),parseInt(x.slice(4,6),16),1];}var m=s.match(/^rgba?\\((\\d+)\\s*,\\s*(\\d+)\\s*,\\s*(\\d+)(?:\\s*,\\s*([\\d.]+))?\\)/);if(m)return[+m[1],+m[2],+m[3],m[4]===undefined?1:+m[4]];return null;}function isDarkInk(c){var rgb=parseRgb(c);if(!rgb||rgb[3]<0.3)return false;var lum=(0.2126*rgb[0]+0.7152*rgb[1]+0.0722*rgb[2])/255;var sat=Math.max(rgb[0],rgb[1],rgb[2])-Math.min(rgb[0],rgb[1],rgb[2]);return lum<0.32&&(sat<65||lum<0.18);}function isLightFill(c){var rgb=parseRgb(c);if(!rgb||rgb[3]<0.5)return false;var lum=(0.2126*rgb[0]+0.7152*rgb[1]+0.0722*rgb[2])/255;return lum>0.68;}function hasLightBackdrop(svg){var p=svg;while(p&&p!==document.documentElement){var bg=parseRgb(getComputedStyle(p).backgroundColor);if(bg&&bg[3]>0.5&&((0.2126*bg[0]+0.7152*bg[1]+0.0722*bg[2])/255)>0.62)return true;p=p.parentElement;}var vb=(svg.getAttribute("viewBox")||"").trim().split(/[\\s,]+/).map(Number);var vw=vb.length===4&&vb[2]>0?vb[2]:600,vh=vb.length===4&&vb[3]>0?vb[3]:350;var rects=svg.querySelectorAll("rect");for(var i=0;i<rects.length;i++){var r=rects[i];var rw=parseFloat(r.getAttribute("width")||"0"),rh=parseFloat(r.getAttribute("height")||"0");if(rw>=vw*0.65&&rh>=vh*0.65){var f=getComputedStyle(r).fill||r.getAttribute("fill")||"";if(f&&f!=="none"&&f!=="transparent"&&!f.startsWith("url("))return true;}}return false;}function insideLightPill(el){var prev=el.previousElementSibling;if(prev&&prev.tagName&&prev.tagName.toLowerCase()==="rect"){var f=getComputedStyle(prev).fill||prev.getAttribute("fill")||"";if(isLightFill(f))return true;}return false;}function sync2DSvgTheme(dark){document.querySelectorAll("svg").forEach(function(svg){if(svg.getAttribute("data-tactileviz-el")==="1"||svg.getAttribute("data-threeviz-overlay")==="1")return;if(hasLightBackdrop(svg))return;svg.querySelectorAll("text,tspan").forEach(function(el){if(dark){if(insideLightPill(el))return;var cf=getComputedStyle(el).fill||el.getAttribute("fill")||"";if(isDarkInk(cf)){if(!el.hasAttribute("data-cs-orig-fill"))el.setAttribute("data-cs-orig-fill",el.style.fill||"");el.style.setProperty("fill","#F1F5F9","important");}}else{if(el.hasAttribute("data-cs-orig-fill")){var orig=el.getAttribute("data-cs-orig-fill");if(orig)el.style.fill=orig;else el.style.removeProperty("fill");el.removeAttribute("data-cs-orig-fill");}}});});}window.addEventListener("message",function(ev){var m=ev&&ev.data;if(!m||typeof m!=="object")return;if(m.type==="sim:setTheme"&&(m.theme==="light"||m.theme==="dark"||m.theme==="white"||m.theme==="navy"||m.theme==="cream")){var dark=m.theme==="dark"||m.theme==="navy";var mode=dark?"dark":"light";document.documentElement.dataset.cinemaTheme=mode;if(document.body)document.body.dataset.cinemaTheme=mode;if(window.__SIM_CTRL__&&typeof window.__SIM_CTRL__.setTheme==="function")return;var bgMap={white:"#f8fafc",light:"#f8fafc",cream:"#f6f5f0",dark:"#111317",navy:"#0b1222"};document.documentElement.style.setProperty("--bg",bgMap[m.theme]||(dark?"#111317":"#f8fafc"));document.documentElement.style.setProperty("--surface",dark?"rgba(24,28,35,0.86)":"rgba(255,255,255,0.94)");document.documentElement.style.setProperty("--ink",dark?"#f2f2ef":"#0f172a");document.documentElement.style.setProperty("--muted",dark?"#a0a4ad":"#475569");document.documentElement.style.setProperty("--border",dark?"rgba(242,242,239,0.14)":"rgba(15,23,42,0.12)");sync2DSvgTheme(dark);}});})();</script>`;
+    safeHtml = safeHtml.replace(/<script\b[^>]*id=["']alv-cinema-shell["'][^>]*>[\s\S]*?<\/script>/gi, '');
+    safeHtml = /<head\b[^>]*>/i.test(safeHtml)
+      ? safeHtml.replace(/<head\b[^>]*>/i, (tag) => tag + cinemaBootScript)
+      : safeHtml.replace(
+          /^(\s*(?:<!doctype\s+html[^>]*>\s*)?(?:<html\b[^>]*>\s*)?)/i,
+          (opening) => opening + '<head>' + cinemaBootScript + '</head>',
+        );
+  }
   // Rewrite any stale __LMS_VENDOR__/ placeholders OR root-relative /vendor/* references to the active vendor base URL
   // so opaque sandbox="allow-scripts" srcDoc iframes, offline LMS exports, and headless Chromium verifier resolve 100% deterministically!
   if (opts?.mathVendorBaseUrl) {
@@ -1999,6 +2232,15 @@ export function applyThemeToH5Html(
     if (safeHtml.includes('/vendor/')) {
       safeHtml = safeHtml.replace(/(["'(])\/vendor\//g, `$1${cleanBase}/`);
     }
+  }
+  if (usesNarrationTiming(safeHtml)) {
+    const duration = opts?.beatDurationMs || 10000;
+    const cues = splitVietnameseCaptions('h5', opts?.narration || '', 0, duration);
+    const timing = h5NarrationTimingScript(cues,duration);
+    safeHtml = safeHtml.replace(/<script\b[^>]*id=["']alv-narration-timing["'][^>]*>[\s\S]*?<\/script>/gi, '');
+    safeHtml = /<head\b[^>]*>/i.test(safeHtml)
+      ? safeHtml.replace(/<head\b[^>]*>/i, tag => tag + timing)
+      : safeHtml.replace(/^(\s*(?:<!doctype\s+html[^>]*>\s*)?(?:<html\b[^>]*>\s*)?)/i, opening => opening + '<head>' + timing + '</head>');
   }
   const vendorContractGuardScript = `<script id="alv-vendor-contract-guard">
 (function(){
@@ -2055,6 +2297,23 @@ export function applyThemeToH5Html(
     if (isPlainObj(opts.center)) syncItemAliases(opts.center);
     if (isPlainObj(opts.boundary)) syncItemAliases(opts.boundary);
 
+    if (engName === 'MetaphorViz' && method === 'splitArena') {
+      if (!opts.centerLabel && typeof opts.vsLabel === 'string') opts.centerLabel = opts.vsLabel;
+      [opts.left, opts.right].forEach(function(side) {
+        if (!isPlainObj(side) || !Array.isArray(side.points)) return;
+        side.points = side.points.map(function(point) {
+          if (typeof point === 'string' || typeof point === 'number') return String(point);
+          if (isPlainObj(point)) {
+            syncItemAliases(point);
+            var parts = [point.label, point.detail].filter(function(v) { return typeof v === 'string' && v.trim(); });
+            if (parts.length) return parts.filter(function(v, i) { return parts.indexOf(v) === i; }).join(': ');
+          }
+          reportContractError('MetaphorViz.splitArena: mục không có nhãn/nội dung đọc được!');
+          return '';
+        });
+      });
+    }
+
     var arrKeys = ['nodes','edges','steps','items','events','stages','layers','branches','callouts','slices','milestones','levels','rings'];
     for (var ki = 0; ki < arrKeys.length; ki++) {
       var k = arrKeys[ki];
@@ -2082,8 +2341,8 @@ export function applyThemeToH5Html(
     }
     if (engName === 'FinanceViz' && method === 'candlestick') {
       if (!Array.isArray(opts.candles)) opts.candles = opts.data || opts.items || opts.ohlc;
-      if (!Array.isArray(opts.candles) || opts.candles.length < 3) {
-        reportContractError('FinanceViz.candlestick: thiếu mảng dữ liệu "candles: [{ t, o, h, l, c }, ...]" (>= 3 phiên) khớp nội dung bài giảng!');
+      if (!Array.isArray(opts.candles) || opts.candles.length === 0) {
+        reportContractError('FinanceViz.candlestick: thiếu mảng dữ liệu "candles: [{ t, o, h, l, c }, ...]" (ít nhất một phiên) khớp nội dung bài giảng!');
       }
     }
     if (engName === 'FinanceViz' && method === 'sankey' && !Array.isArray(opts.flows)) {
@@ -2098,10 +2357,16 @@ export function applyThemeToH5Html(
         }
       }
     }
-    if (engName === 'FinanceViz' && method === 'npvCashflow' && !Array.isArray(opts.cashflows)) {
-      opts.cashflows = opts.cfs || opts.values || opts.data;
+    if (engName === 'FinanceViz' && method === 'npvCashflow') {
+      if (!Array.isArray(opts.cashflows)) opts.cashflows = opts.cfs || opts.values || opts.data;
       if (opts.ratePct === undefined && (opts.wacc !== undefined || opts.discountRate !== undefined)) {
         opts.ratePct = opts.wacc !== undefined ? opts.wacc : opts.discountRate;
+      }
+      if (!Array.isArray(opts.cashflows) || opts.cashflows.length < 2) {
+        reportContractError('FinanceViz.npvCashflow: cần dòng tiền kỳ 0 và ít nhất một kỳ tiếp theo từ nguồn.');
+      }
+      if (opts.ratePct == null && opts.rate == null) {
+        reportContractError('FinanceViz.npvCashflow: cần tỷ lệ chiết khấu theo % từ nguồn, kể cả khi tỷ lệ bằng 0.');
       }
     }
     if (engName === 'ProjectViz' && method === 'cpmGantt' && !Array.isArray(opts.tasks)) {
@@ -2109,27 +2374,6 @@ export function applyThemeToH5Html(
     }
     if (engName === 'ProjectViz' && method === 'evmCurve' && !Array.isArray(opts.periods)) {
       opts.periods = opts.labels || opts.months || opts.categories;
-    }
-    if (engName === 'ProjectViz' && method === 'boqTable') {
-      if (!Array.isArray(opts.items)) opts.items = opts.rows || opts.data;
-      if (opts.vatPct === undefined && opts.vatRate !== undefined) {
-        var vr = Number(opts.vatRate);
-        if (Number.isFinite(vr)) opts.vatPct = vr > 0 && vr < 1 ? Math.round(vr * 1000) / 10 : vr;
-      }
-      if (Array.isArray(opts.items) && opts.items.length > 0) {
-        var hasPositivePrice = false;
-        for (var bi = 0; bi < opts.items.length; bi++) {
-          var bIt = opts.items[bi];
-          if (isPlainObj(bIt)) {
-            if (bIt.unitPrice === undefined) bIt.unitPrice = bIt.price !== undefined ? bIt.price : (bIt.rate !== undefined ? bIt.rate : bIt.cost);
-            if (bIt.qty === undefined && bIt.quantity !== undefined) bIt.qty = bIt.quantity;
-            if (Number(bIt.unitPrice) > 0) hasPositivePrice = true;
-          }
-        }
-        if (!hasPositivePrice) {
-          reportContractError('ProjectViz.boqTable: thiếu đơn giá "unitPrice" > 0 cho các hạng mục dự toán (tổng dự toán = 0)!');
-        }
-      }
     }
     if (engName === 'EditorialViz' && method === 'venn' && !Array.isArray(opts.sets)) {
       opts.sets = opts.items || opts.circles || opts.groups;
@@ -2219,6 +2463,8 @@ export function applyThemeToH5Html(
     normalizeVendorPayload(engName, method, opts);
     if (isPlainObj(opts)) {
       var capChecks = [
+        [engName === 'MetaphorViz' && method === 'splitArena', opts.left && opts.left.points, 4, 'mục bên trái'],
+        [engName === 'MetaphorViz' && method === 'splitArena', opts.right && opts.right.points, 4, 'mục bên phải'],
         [engName === 'WhiteboardViz' && (method === 'sketchFlow' || method === 'board'), opts.steps, 6, 'bước'],
         [engName === 'WhiteboardViz' && method === 'conceptPin', opts.callouts, 4, 'nhánh'],
         [engName === 'MetaphorViz' && method === 'entityFlow', opts.nodes, 4, 'thực thể (dùng MetaphorViz.flowGraph cho 5-6 nút)'],
@@ -2233,7 +2479,6 @@ export function applyThemeToH5Html(
       }
       var reqLabelLists = [
         [engName === 'MetaphorViz' && (method === 'entityFlow' || method === 'flowGraph'), opts.nodes],
-        [engName === 'WhiteboardViz' && (method === 'sketchFlow' || method === 'board'), opts.steps],
         [engName === 'EditorialViz' && method === 'timeline', opts.events]
       ];
       for (var ri = 0; ri < reqLabelLists.length; ri++) {
@@ -2270,7 +2515,8 @@ export function applyThemeToH5Html(
     ChartViz: ['bar','stackedBar','horizontalBar','waterfall','line','donut','pie'],
     WhiteboardViz: ['sketchFlow','conceptPin','board'],
     MetaphorViz: ['flowGraph','xrayDiff','documentErosion','anchorDrift','prismFilter','balanceScale','nestedLayers','gaugeMeter','splitArena','entityFlow'],
-    EditorialViz: ['timeline','venn','syntaxTree'],
+    EditorialViz: ['timeline','venn','syntaxTree','englishIntonation'],
+    LangViz: ['sentenceSurgery','legoSentence','dialogueStage','jpPitchSkyline','radicalBreakdown','tenseTimeline','conjugationBoard'],
     DiagramKit: ['connectBoxes'],
     FlowLayout: ['connect','archDiagram','erdDiagram'],
     ThreeViz: ['createStage']
@@ -2310,7 +2556,7 @@ export function applyThemeToH5Html(
             }
             if (engName === 'AlgoViz' && m === 'treeGraph' && Array.isArray(args[1].nodes) && args[1].nodes.length >= 3) {
               var hasNodeHierarchy = args[1].nodes.some(function(nd) { return nd && (nd.parent !== undefined || nd.left !== undefined || nd.right !== undefined || Array.isArray(nd.children)); });
-              if ((!Array.isArray(args[1].edges) || args[1].edges.length === 0) && !hasNodeHierarchy) {
+              if (!Array.isArray(args[1].edges) && !hasNodeHierarchy) {
                 reportContractError('AlgoViz.treeGraph: có ' + args[1].nodes.length + ' nút nhưng thiếu mảng cạnh nối "edges: [{ from, to }]" (sẽ làm cây bị xếp phẳng 1 hàng ngang)!');
               }
             }
@@ -2325,8 +2571,10 @@ export function applyThemeToH5Html(
 })();
 </script>`;
   // Auto-inject every required offline H5 plugin from the single VENDOR_REGISTRY source of truth (0 external CDN!)
+  // IMPORTANT: scan rawHtmlForVendorDetect (BEFORE h5FrameBridgeScript injection, which mentions window.katex!)
+  // so non-math slides do not needlessly load 966KB of KaTeX + MathEngine!
   if (opts?.mathVendorBaseUrl) {
-    const vendorTags = buildVendorHeadTags(safeHtml, opts.mathVendorBaseUrl, {
+    const vendorTags = buildVendorHeadTags(rawHtmlForVendorDetect, opts.mathVendorBaseUrl, {
       forceMath: opts.forceMath,
       forceSketch: opts.forceSketch,
       forceThree: opts.forceThree,
@@ -2400,13 +2648,232 @@ export function applyThemeToH5Html(
     } catch (_) {}
     return 0;
   }
+  var rawSvgGetTotalLength = (typeof SVGGeometryElement !== 'undefined' && SVGGeometryElement.prototype && typeof SVGGeometryElement.prototype.getTotalLength === 'function')
+    ? SVGGeometryElement.prototype.getTotalLength
+    : null;
+  function parseMarkerFilledXSpan(markerEl) {
+    try {
+      var shapes = markerEl.querySelectorAll('path, polygon, polyline');
+      var minX = Infinity, maxX = -Infinity, found = false;
+      for (var si = 0; si < shapes.length; si++) {
+        var sh = shapes[si];
+        var fillAttr = (sh.getAttribute('fill') || '').trim().toLowerCase();
+        var fillStyle = (sh.style && sh.style.fill || '').trim().toLowerCase();
+        if (fillAttr === 'none' || fillAttr === 'transparent' || fillStyle === 'none' || fillStyle === 'transparent') continue;
+        var tag = (sh.tagName || '').toLowerCase();
+        if (tag === 'polygon' || tag === 'polyline') {
+          var nums = (sh.getAttribute('points') || '').match(/-?[\\d.]+(?:e[+-]?\\d+)?/gi);
+          if (nums && nums.length >= 4) {
+            for (var pi = 0; pi + 1 < nums.length; pi += 2) {
+              var px = parseFloat(nums[pi]);
+              if (Number.isFinite(px)) { if (px < minX) minX = px; if (px > maxX) maxX = px; found = true; }
+            }
+          }
+        } else if (tag === 'path') {
+          var dStr = sh.getAttribute('d') || '';
+          var tokens = dStr.match(/[a-zA-Z]|-?(?:\\d+\\.?\\d*|\\.\\d+)(?:e[+-]?\\d+)?/gi);
+          if (!tokens) continue;
+          var cx = 0, cy = 0, sx = 0, sy = 0, cmd = '', ti = 0;
+          var recX = function(xv) { if (Number.isFinite(xv)) { if (xv < minX) minX = xv; if (xv > maxX) maxX = xv; found = true; } };
+          while (ti < tokens.length) {
+            if (/^[a-zA-Z]$/.test(tokens[ti])) { cmd = tokens[ti++]; if (cmd === 'Z' || cmd === 'z') { cx = sx; cy = sy; continue; } }
+            var up = cmd.toUpperCase();
+            var rel = cmd !== up;
+            if (up === 'M' || up === 'L' || up === 'T') {
+              var x1 = parseFloat(tokens[ti++]), y1 = parseFloat(tokens[ti++]);
+              cx = rel ? cx + x1 : x1; cy = rel ? cy + y1 : y1;
+              if (up === 'M') { sx = cx; sy = cy; cmd = rel ? 'l' : 'L'; }
+              recX(cx);
+            } else if (up === 'H') {
+              var hx = parseFloat(tokens[ti++]); cx = rel ? cx + hx : hx; recX(cx);
+            } else if (up === 'V') {
+              var vy = parseFloat(tokens[ti++]); cy = rel ? cy + vy : vy;
+            } else if (up === 'Q' || up === 'S') {
+              var qx1 = parseFloat(tokens[ti++]), qy1 = parseFloat(tokens[ti++]);
+              var qx = parseFloat(tokens[ti++]), qy = parseFloat(tokens[ti++]);
+              recX(rel ? cx + qx1 : qx1);
+              cx = rel ? cx + qx : qx; cy = rel ? cy + qy : qy; recX(cx);
+            } else if (up === 'C') {
+              var cx1 = parseFloat(tokens[ti++]), cy1 = parseFloat(tokens[ti++]);
+              var cx2 = parseFloat(tokens[ti++]), cy2 = parseFloat(tokens[ti++]);
+              var cx3 = parseFloat(tokens[ti++]), cy3 = parseFloat(tokens[ti++]);
+              recX(rel ? cx + cx1 : cx1); recX(rel ? cx + cx2 : cx2);
+              cx = rel ? cx + cx3 : cx3; cy = rel ? cy + cy3 : cy3; recX(cx);
+            } else if (up === 'A') {
+              ti += 5;
+              var ax = parseFloat(tokens[ti++]), ay = parseFloat(tokens[ti++]);
+              cx = rel ? cx + ax : ax; cy = rel ? cy + ay : ay; recX(cx);
+            } else { ti++; }
+          }
+        }
+      }
+      if (!found || !Number.isFinite(minX) || !Number.isFinite(maxX) || (maxX - minX) < 2) return null;
+      return { minX: minX, maxX: maxX, width: maxX - minX };
+    } catch (_) { return null; }
+  }
+  function normalizeSvgArrowheadEl(el) {
+    try {
+      if (!el || !el.ownerSVGElement || !el.isConnected) return false;
+      if (el.__alvArrowNormalized || (el.hasAttribute && el.hasAttribute('data-alv-arrow-norm'))) return false;
+      var tag = String(el.tagName || '').toLowerCase();
+      if (tag !== 'path' && tag !== 'line' && tag !== 'polyline') return false;
+      if (el.closest && el.closest('defs, marker, clipPath, mask')) return false;
+      var attrEnd = (el.getAttribute('marker-end') || '').trim();
+      var styleEnd = (el.style && el.style.markerEnd || '').trim();
+      var compEnd = (!attrEnd && !styleEnd && window.getComputedStyle) ? (window.getComputedStyle(el).markerEnd || '').trim() : '';
+      var endRef = (attrEnd && attrEnd !== 'none') ? attrEnd : ((styleEnd && styleEnd !== 'none') ? styleEnd : ((compEnd && compEnd !== 'none') ? compEnd : ''));
+      if (!endRef) return false;
+      var mMatch = endRef.match(/url\\(\\s*['"]?#([^'")\\s]+)['"]?\\s*\\)/i);
+      if (!mMatch || !mMatch[1]) return false;
+      var origId = mMatch[1];
+      var svg = el.ownerSVGElement;
+      var markerEl = (typeof svg.getElementById === 'function' ? svg.getElementById(origId) : null) || document.getElementById(origId);
+      if (!markerEl || markerEl.getAttribute('data-alv-base-marker') === '1') {
+        el.__alvArrowNormalized = true;
+        return false;
+      }
+      var span = parseMarkerFilledXSpan(markerEl);
+      if (!span) { el.__alvArrowNormalized = true; return false; }
+      var oldRefX = parseFloat(markerEl.getAttribute('refX') || '0') || 0;
+      if (oldRefX <= span.minX + span.width * 0.45) {
+        el.__alvArrowNormalized = true;
+        return false;
+      }
+      var origLen = rawSvgGetTotalLength ? rawSvgGetTotalLength.call(el) : (typeof el.getTotalLength === 'function' ? el.getTotalLength() : 0);
+      if (!Number.isFinite(origLen) || origLen < 10) {
+        el.__alvArrowNormalized = true;
+        return false;
+      }
+      var units = (markerEl.getAttribute('markerUnits') || 'strokeWidth').trim();
+      var swAttr = parseFloat(el.getAttribute('stroke-width') || '');
+      var swComp = window.getComputedStyle ? parseFloat(window.getComputedStyle(el).strokeWidth || '') : NaN;
+      var sw = Number.isFinite(swComp) && swComp > 0 ? swComp : (Number.isFinite(swAttr) && swAttr > 0 ? swAttr : 2);
+      var unitScale = units === 'userSpaceOnUse' ? 1 : sw;
+      var mw = (parseFloat(markerEl.getAttribute('markerWidth') || '3') || 3) * unitScale;
+      var mh = (parseFloat(markerEl.getAttribute('markerHeight') || '3') || 3) * unitScale;
+      var vbStr = (markerEl.getAttribute('viewBox') || '').trim();
+      var vbW = mw, vbH = mh;
+      if (vbStr) {
+        var parts = vbStr.split(/[\\s,]+/).map(Number);
+        if (parts.length === 4 && parts[2] > 0 && parts[3] > 0) { vbW = parts[2]; vbH = parts[3]; }
+      }
+      var uniScale = Math.min(mw / vbW, mh / vbH);
+      if (!Number.isFinite(uniScale) || uniScale <= 0) { el.__alvArrowNormalized = true; return false; }
+      var desiredNewRefX = span.minX + span.width * 0.25;
+      var desiredTrim = (oldRefX - desiredNewRefX) * uniScale;
+      var pEnd = el.getPointAtLength(origLen);
+      var pPrev = el.getPointAtLength(Math.max(0, origLen - 1.5));
+      var endAngle = Math.atan2(pEnd.y - pPrev.y, pEnd.x - pPrev.x);
+      var tailLen = origLen;
+      var maxProbe = Math.min(origLen - 2, desiredTrim + 8);
+      for (var s = 2; s <= maxProbe; s += 2) {
+        var q1 = el.getPointAtLength(Math.max(0, origLen - s));
+        var q2 = el.getPointAtLength(Math.max(0, origLen - s + 1.5));
+        var ang = Math.atan2(q2.y - q1.y, q2.x - q1.x);
+        var dAng = Math.abs(Math.atan2(Math.sin(ang - endAngle), Math.cos(ang - endAngle)));
+        if (dAng > 0.24) { tailLen = s - 2; break; }
+      }
+      var maxTrim = Math.max(0, Math.min(origLen - 4, tailLen - 1.5));
+      var trimDist = Math.min(desiredTrim, maxTrim);
+      if (trimDist < 1.0) { el.__alvArrowNormalized = true; return false; }
+      var actualNewRefX = oldRefX - (trimDist / uniScale);
+      var targetLen = origLen - trimDist;
+      var pBack = el.getPointAtLength(targetLen);
+      var trimmed = false;
+      if (tag === 'line') {
+        el.setAttribute('x2', pBack.x.toFixed(2));
+        el.setAttribute('y2', pBack.y.toFixed(2));
+        trimmed = true;
+      } else if (tag === 'polyline') {
+        var pNums = (el.getAttribute('points') || '').match(/-?[\\d.]+(?:e[+-]?\\d+)?/gi);
+        if (pNums && pNums.length >= 4) {
+          var pts = [];
+          for (var pi2 = 0; pi2 + 1 < pNums.length; pi2 += 2) pts.push([parseFloat(pNums[pi2]), parseFloat(pNums[pi2 + 1])]);
+          var rem = trimDist;
+          while (pts.length > 2) {
+            var a = pts[pts.length - 2], b = pts[pts.length - 1];
+            var seg = Math.hypot(b[0] - a[0], b[1] - a[1]);
+            if (rem >= seg - 0.5) { rem -= seg; pts.pop(); } else break;
+          }
+          pts[pts.length - 1] = [pBack.x, pBack.y];
+          el.setAttribute('points', pts.map(function(pt) { return pt[0].toFixed(2) + ',' + pt[1].toFixed(2); }).join(' '));
+          trimmed = true;
+        }
+      } else if (tag === 'path') {
+        var dRaw = (el.getAttribute('d') || '').trim();
+        var pMid = el.getPointAtLength(origLen - trimDist * 0.5);
+        var midErr = Math.hypot(pMid.x - (pEnd.x + pBack.x) * 0.5, pMid.y - (pEnd.y + pBack.y) * 0.5);
+        var endStraightRe = /(?:([Ll])\\s*(-?[\\d.eE+-]+)[\\s,]+(-?[\\d.eE+-]+)|([HhVv])\\s*(-?[\\d.eE+-]+))\\s*$/;
+        if (midErr < 0.12 && endStraightRe.test(dRaw) && !/[Zz]\\s*$/.test(dRaw)) {
+          el.setAttribute('d', dRaw.replace(endStraightRe, 'L ' + pBack.x.toFixed(2) + ' ' + pBack.y.toFixed(2)));
+          trimmed = true;
+        } else if (dRaw && !/[Zz]\\s*$/.test(dRaw)) {
+          var steps = Math.max(18, Math.min(72, Math.ceil(targetLen / 3.5)));
+          var dOut = [];
+          for (var k = 0; k <= steps; k++) {
+            var sp = el.getPointAtLength((targetLen * k) / steps);
+            dOut.push((k === 0 ? 'M' : 'L') + sp.x.toFixed(2) + ' ' + sp.y.toFixed(2));
+          }
+          el.setAttribute('d', dOut.join(' '));
+          trimmed = true;
+        }
+      }
+      if (!trimmed) { el.__alvArrowNormalized = true; return false; }
+      // Preserve single-number draw-on dash scale if already hardcoded before normalization
+      var existingDa = (el.style && el.style.strokeDasharray) || el.getAttribute('stroke-dasharray') || '';
+      var existingDaTrim = String(existingDa).trim();
+      if (existingDaTrim && existingDaTrim !== 'none' && !/[\\s,]/.test(existingDaTrim)) {
+        var exNum = parseFloat(existingDaTrim);
+        if (Number.isFinite(exNum) && exNum >= origLen * 0.85 && !el.hasAttribute('pathLength')) {
+          el.setAttribute('pathLength', origLen.toFixed(2));
+        }
+      }
+      var baseId = origId + '__alvr' + Math.round(actualNewRefX * 100);
+      var clonedMarker = (typeof svg.getElementById === 'function' ? svg.getElementById(baseId) : null) || document.getElementById(baseId);
+      if (!clonedMarker && markerEl.parentNode) {
+        clonedMarker = markerEl.cloneNode(true);
+        clonedMarker.setAttribute('id', baseId);
+        clonedMarker.setAttribute('refX', actualNewRefX.toFixed(2));
+        clonedMarker.setAttribute('data-alv-base-marker', '1');
+        markerEl.parentNode.insertBefore(clonedMarker, markerEl.nextSibling);
+      }
+      var newRef = 'url(#' + baseId + ')';
+      if (attrEnd && attrEnd !== 'none') el.setAttribute('marker-end', newRef);
+      if (styleEnd && styleEnd !== 'none') el.style.markerEnd = newRef;
+      else if (!attrEnd) el.style.markerEnd = newRef;
+      if (actualNewRefX > span.minX + span.width * 0.35) {
+        el.style.strokeLinecap = 'butt';
+      }
+      el.__alvArrowNormalized = true;
+      el.setAttribute('data-alv-arrow-norm', '1');
+      return true;
+    } catch (_) { return false; }
+  }
+  function normalizeAllSvgArrowheads() {
+    try {
+      var els = document.querySelectorAll('svg path, svg line, svg polyline');
+      for (var i = 0; i < els.length; i++) normalizeSvgArrowheadEl(els[i]);
+    } catch (_) {}
+  }
+  window.__alvNormalizeArrowheads = normalizeAllSvgArrowheads;
+  if (rawSvgGetTotalLength && !SVGGeometryElement.prototype.__alvGetLenHooked) {
+    SVGGeometryElement.prototype.__alvGetLenHooked = true;
+    SVGGeometryElement.prototype.getTotalLength = function() {
+      if (this && !this.__alvArrowNormalized && this.ownerSVGElement && this.isConnected) {
+        normalizeSvgArrowheadEl(this);
+      }
+      return rawSvgGetTotalLength.call(this);
+    };
+  }
   function readCurrentDashArray(el, fallbackLen) {
     try {
       var s = (el.style && el.style.strokeDasharray) || (el.getAttribute && el.getAttribute('stroke-dasharray')) || '';
       var trimmed = String(s).trim();
-      if (trimmed && trimmed !== 'none' && !/[\\s,]/.test(trimmed)) {
+      if (trimmed && trimmed !== 'none') {
         var n = parseFloat(trimmed);
-        if (Number.isFinite(n) && n > 0) return n;
+        if (Number.isFinite(n) && n > 0) {
+          if (!/[\\s,]/.test(trimmed) || n >= fallbackLen * 0.85) return n;
+        }
       }
     } catch (_) {}
     return el.__alvOwnDashLen || fallbackLen;
@@ -2474,6 +2941,7 @@ export function applyThemeToH5Html(
     el.__alvMarkerSyncReady = true;
     el.__alvHasAnyMarker = false;
     try {
+      normalizeSvgArrowheadEl(el);
       var tlLen = el.getTotalLength();
       if (!Number.isFinite(tlLen) || tlLen <= 4) return false;
       el.__alvTotalLen = tlLen;
@@ -2502,14 +2970,25 @@ export function applyThemeToH5Html(
   function syncSvgMarkers(el, explicitOffset) {
     if (!el || !el.__alvHasAnyMarker) return;
     try {
-      // Do not interfere with repeating-dash (marching-ants) paths; those fade smoothly via opacity
-      var da = (el.style && el.style.strokeDasharray) || (el.getAttribute && el.getAttribute('stroke-dasharray')) || '';
-      if (/[\\s,]/.test(String(da).trim())) {
-        if (el.__alvTipMarker && el.__alvTipMarker.node) el.__alvTipMarker.node.style.display = 'none';
-        return;
-      }
       var totalLen = el.__alvTotalLen || 0;
       if (totalLen <= 4) return;
+      // Do not interfere with genuine repeating-dash (marching-ants) paths; always restore native marker-end so dashed arrows NEVER stay permanently hidden!
+      var da = (el.style && el.style.strokeDasharray) || (el.getAttribute && el.getAttribute('stroke-dasharray')) || '';
+      var daTrim = String(da).trim();
+      var firstDash = parseFloat(daTrim);
+      var isRepeatingDash = /[\\s,]/.test(daTrim) && !(Number.isFinite(firstDash) && firstDash >= totalLen * 0.85);
+      if (isRepeatingDash) {
+        if (el.__alvTipMarker && el.__alvTipMarker.node) el.__alvTipMarker.node.style.display = 'none';
+        if (el.__alvHasMarkerEnd) {
+          var restEnd = el.__alvOrigStyleMarkerEnd || '';
+          if (el.style.markerEnd !== restEnd) el.style.markerEnd = restEnd;
+        }
+        if (el.__alvHasMarkerStart) {
+          var restStart = el.__alvOrigStyleMarkerStart || '';
+          if (el.style.markerStart !== restStart) el.style.markerStart = restStart;
+        }
+        return;
+      }
       var daNum = readCurrentDashArray(el, totalLen);
       var curOffset = typeof explicitOffset === 'number' ? Math.abs(explicitOffset) : readCurrentDashOffset(el);
       // Exact SVG geometry: visible drawn portion is clamp(0, totalLen, daNum - curOffset)
@@ -3109,12 +3588,21 @@ export function applyThemeToH5Html(
             if (de < endDist) { endDist = de; endNode = nb; }
           }
           if (!startNode && !endNode) continue;
-          var hiddenEndpoint =
-            (startNode && (startNode.opacity < 0.25 || startNode.clipped)) ||
-            (endNode && (endNode.opacity < 0.25 || endNode.clipped));
+          // Causal draw-on arrows (animated via strokeDashoffset) MUST be visible as soon as their SOURCE box appears
+          // so the shaft + riding arrowhead smoothly glide out from source toward target before target fades in!
+          // Only static (non-draw-on) arrows need both endpoints visible to prevent orphan floating connectors.
+          var isCausalDrawArrow = Boolean(conn.__alvHasAnyMarker || conn.__alvOwnDashLen);
+          var startHidden = Boolean(startNode && (startNode.opacity < 0.25 || startNode.clipped));
+          var endHidden = Boolean(endNode && (endNode.opacity < 0.25 || endNode.clipped));
+          var hiddenEndpoint = isCausalDrawArrow
+            ? (startNode ? startHidden : endHidden)
+            : (startHidden || endHidden);
           conn.style.visibility = hiddenEndpoint ? 'hidden' : '';
           if (conn.__alvTipMarker && conn.__alvTipMarker.node) {
             conn.__alvTipMarker.node.style.visibility = hiddenEndpoint ? 'hidden' : '';
+          }
+          if (conn.__alvPacketOrb && hiddenEndpoint) {
+            conn.__alvPacketOrb.setAttribute('opacity', '0');
           }
         }
       }
@@ -3145,13 +3633,16 @@ export function applyThemeToH5Html(
   setTimeout(function() { clearInterval(orphanPoll); syncOrphanSvgConnectors(); }, 3000);
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', function() {
+      normalizeAllSvgArrowheads();
       syncShortSvgDashArrays();
-      setTimeout(syncOrphanSvgConnectors, 40);
+      setTimeout(function() { normalizeAllSvgArrowheads(); syncOrphanSvgConnectors(); }, 40);
     });
   } else {
+    normalizeAllSvgArrowheads();
     syncShortSvgDashArrays();
-    setTimeout(syncOrphanSvgConnectors, 40);
+    setTimeout(function() { normalizeAllSvgArrowheads(); syncOrphanSvgConnectors(); }, 40);
   }
+  window.addEventListener('load', function() { normalizeAllSvgArrowheads(); });
 })();</script>`;
     const gsapTag = `<script src="${opts.gsapUrl}"></script>${gsapShim}`;
     safeHtml = /<head[^>]*>/i.test(safeHtml)
@@ -3201,7 +3692,7 @@ export function applyThemeToH5Html(
   }
   function lum(rgb) {
     var v = [rgb[0]/255, rgb[1]/255, rgb[2]/255].map(function(c){
-      return c <= 0.03928 ? c/12.92 : Math.pow((c+0.055)/1.055, 2.4);
+      return c <= 0.04045 ? c/12.92 : Math.pow((c+0.055)/1.055, 2.4);
     });
     return 0.2126*v[0] + 0.7152*v[1] + 0.0722*v[2];
   }
@@ -3258,16 +3749,16 @@ export function applyThemeToH5Html(
   }
   function harmonizeDarkSurfaces() {
     if (!IS_DARK) return;
-    // 1. Convert bright white/light HTML card wrappers into dark slate cards
-    var blocks = document.querySelectorAll('div, section, main, article');
+    // 1. Convert bright white/light HTML card wrappers, pills, badges & chips into dark slate surfaces
+    var blocks = document.querySelectorAll('div, section, main, article, span, li, p, a, button, header, footer, label, td, th');
     for (var i = 0; i < blocks.length; i++) {
       var el = blocks[i];
-      if (el === document.body || el === document.documentElement) continue;
+      if (el === document.body || el === document.documentElement || el.closest('svg, .katex, [data-wcag-specimen="1"]')) continue;
       if (el.dataset && el.dataset.cgDarkDone) continue;
       var cs = getComputedStyle(el);
       var bg = parseRgb(cs.backgroundColor);
       var hasLightGrad = false;
-      if ((!bg || lum(bg) <= 0.74) && cs.backgroundImage && cs.backgroundImage !== 'none') {
+      if ((!bg || lum(bg) <= 0.72) && cs.backgroundImage && cs.backgroundImage !== 'none') {
         var gMatches = cs.backgroundImage.match(/rgba?\\([^)]+\\)|#[0-9a-f]{3,6}/gi);
         if (gMatches) {
           for (var gi = 0; gi < gMatches.length; gi++) {
@@ -3279,11 +3770,24 @@ export function applyThemeToH5Html(
           }
         }
       }
-      if ((bg && lum(bg) > 0.74) || hasLightGrad) {
-        var sat = bg ? (Math.max(bg[0], bg[1], bg[2]) - Math.min(bg[0], bg[1], bg[2])) : 0;
-        el.style.setProperty('background', sat < 35 ? 'rgba(15, 23, 42, 0.86)' : '#1E293B', 'important');
+      if ((bg && lum(bg) > 0.72) || hasLightGrad) {
+        var boxEl = el.getBoundingClientRect();
+        if (boxEl.width < 18 && boxEl.height < 18) continue; // keep tiny white dots/bullets intact
+        var r = bg ? bg[0] : 255, g = bg ? bg[1] : 255, b = bg ? bg[2] : 255;
+        var sat = bg ? (Math.max(r, g, b) - Math.min(r, g, b)) : 0;
+        var nextHtmlBg = 'rgba(15, 23, 42, 0.86)';
+        var nextHtmlBorder = 'rgba(148,163,184,0.28)';
+        if (sat >= 28) {
+          if (r >= g && r >= b && g < r - 18) { nextHtmlBg = 'rgba(69, 26, 34, 0.92)'; nextHtmlBorder = 'rgba(248,113,113,0.45)'; }
+          else if (g >= r && g >= b) { nextHtmlBg = 'rgba(16, 53, 42, 0.92)'; nextHtmlBorder = 'rgba(52,211,153,0.45)'; }
+          else if (b >= r && b >= g) { nextHtmlBg = 'rgba(23, 46, 82, 0.92)'; nextHtmlBorder = 'rgba(56,189,248,0.45)'; }
+          else { nextHtmlBg = 'rgba(61, 46, 16, 0.92)'; nextHtmlBorder = 'rgba(251,191,36,0.45)'; }
+        } else if (boxEl.height <= 42 && boxEl.width <= 360) {
+          nextHtmlBg = 'rgba(30, 41, 59, 0.92)';
+        }
+        el.style.setProperty('background', nextHtmlBg, 'important');
         el.style.setProperty('background-image', 'none', 'important');
-        el.style.setProperty('border-color', 'rgba(148,163,184,0.24)', 'important');
+        el.style.setProperty('border-color', nextHtmlBorder, 'important');
         if (el.dataset) el.dataset.cgDarkDone = '1';
       }
     }
@@ -3346,6 +3850,7 @@ export function applyThemeToH5Html(
     var cardNodes = document.querySelectorAll('.h5-card, .h5-panel, .tb-bridge, .h5-svg-box, .h5-card-visual, .st-panel, .card, .panel, .box, .vocab-card, .lang-bubble, .lang-tile, .t-account, [class*="card"]');
     for (var i = 0; i < cardNodes.length; i++) {
       var el = cardNodes[i];
+      if (el.closest('[data-wcag-specimen="1"]')) continue;
       if (el.dataset && el.dataset.cgLightDone) continue;
       if (el.matches && el.matches('.h5-code, pre, code, .h5-badge, .h5-pill, .pill, .badge, button')) continue;
       var cs = getComputedStyle(el);
@@ -3552,7 +4057,7 @@ export function applyThemeToH5Html(
       var el = nodes[i];
       var tag = (el.tagName || '').toUpperCase();
       if (skipTags[tag]) continue;
-      if (el.closest && (el.closest('svg') || el.closest('.katex-mathml'))) continue;
+      if (el.closest('svg, .katex-mathml, [data-wcag-specimen="1"]')) continue;
       var isKatexRoot = el.classList && el.classList.contains('katex');
       if (!isKatexRoot && el.closest && el.closest('.katex')) continue;
       var hasDirectText = isKatexRoot;
@@ -3581,8 +4086,11 @@ export function applyThemeToH5Html(
       var cRgb = parseRgb(cs.color);
       if (!cRgb) continue;
       var fs = parseFloat(cs.fontSize || '14');
-      var minCr = fs >= 22 ? 3.5 : 4.5;
-      if (ratio(lum(cRgb), bgL) < minCr) {
+      var minCr = IS_DARK ? 4.8 : (fs >= 22 ? 3.5 : 4.5);
+      // Factor element's own translucent opacity (e.g. muted/strikethrough text opacity:0.65) into perceived contrast
+      var elOp = parseFloat(cs.opacity || '1');
+      var effCRgb = (Number.isFinite(elOp) && elOp >= 0.35 && elOp < 0.92) ? blendOver([cRgb[0], cRgb[1], cRgb[2], elOp], bgRgb) : cRgb;
+      if (ratio(lum(effCRgb), bgL) < minCr) {
         var ownBg = parseRgb(cs.backgroundColor);
         var elRect = el.getBoundingClientRect();
         // If white text sits inside a compact colored pill/badge (e.g. #0284C7 / #059669 / #D97706), deepen pill bg to keep white text sleek!
@@ -3594,8 +4102,12 @@ export function applyThemeToH5Html(
           continue;
         }
         var isSecondary = Boolean(el.matches && el.matches('.h5-card-sub, .h5-card-desc, .sub, .subtitle, .st-caption, .st-note-sub, .st-panel-sub, .st-anchor-sub, .tb-rule-detail, .tb-pillar-desc'));
-        var fixedInk = adjustInkHuePreserving(cRgb, bgRgb, minCr, isSecondary);
+        // Never stamp muted grey !important onto interactive buttons/badges on dark mode — keep them crisp white/high-contrast!
+        var fixedInk = (IS_DARK && el.matches && el.matches('button, .ex2-opt, .ctrl-btn, .h5-badge, .h5-pill'))
+          ? (bgL < 0.36 ? '#F8FAFC' : '#0F172A')
+          : adjustInkHuePreserving(cRgb, bgRgb, minCr, isSecondary);
         if (fixedInk) {
+          el.style.setProperty('transition', 'none', 'important');
           el.style.setProperty('color', fixedInk, 'important');
           el.style.setProperty('-webkit-text-fill-color', fixedInk, 'important');
         }
@@ -3665,22 +4177,21 @@ export function applyThemeToH5Html(
     if (!${hasCustomPalette ? 'true' : 'false'}) return;
     var P1 = ${JSON.stringify(effAccent)};
     var P2 = ${JSON.stringify(effAccent2)};
-    // Repaint common default theme accent hex colors inside existing H5 SVGs/HTML so switching Brand Palette works instantly!
+    // Only explicitly branded elements may be repainted. Hex values alone do not
+    // distinguish decoration from correct/incorrect states or chart categories.
     var primarySwaps = ['#38bdf8','#0ea5e9','#2563eb','#1d4ed8','#c2410c','#be123c','#047857','#b45309'];
     var secondarySwaps = ['#f59e0b','#fbbf24','#0f766e','#0284c7','#9a3412','#34d399','#a78bfa'];
-    var els = document.querySelectorAll('svg [stroke], svg [fill], .h5-badge, .h5-card, [style]');
+    var els = document.querySelectorAll('[data-color-role="primary"], [data-color-role="accent"], [data-color-role="primary"] *, [data-color-role="accent"] *');
     for (var i = 0; i < els.length; i++) {
       var el = els[i];
-      if (el.classList && el.classList.contains('h5-badge')) {
-        el.style.setProperty('border-color', P1, 'important');
-        el.style.setProperty('color', P1, 'important');
-      }
+      if (el.closest('[data-semantic-color], [data-color-role="positive"], [data-color-role="negative"], [data-color-role="warning"], [data-color-role="data"]')) continue;
+      var owner = el.closest('[data-color-role]');
+      var paint = owner && owner.getAttribute('data-color-role') === 'accent' ? P2 : P1;
+      var explicit = owner === el;
       var st = (el.getAttribute && el.getAttribute('stroke') || '').toLowerCase();
-      if (st && primarySwaps.indexOf(st) !== -1) el.setAttribute('stroke', P1);
-      else if (st && secondarySwaps.indexOf(st) !== -1) el.setAttribute('stroke', P2);
+      if (st && st !== 'none' && st !== 'transparent' && (explicit || primarySwaps.indexOf(st) !== -1 || secondarySwaps.indexOf(st) !== -1)) el.setAttribute('stroke', paint);
       var fl = (el.getAttribute && el.getAttribute('fill') || '').toLowerCase();
-      if (fl && primarySwaps.indexOf(fl) !== -1) el.setAttribute('fill', P1);
-      else if (fl && secondarySwaps.indexOf(fl) !== -1) el.setAttribute('fill', P2);
+      if (fl && fl !== 'none' && fl !== 'transparent' && (explicit || primarySwaps.indexOf(fl) !== -1 || secondarySwaps.indexOf(fl) !== -1)) el.setAttribute('fill', paint);
     }
   }
   function fixSvgParticleZOrderAndContrast() {
@@ -3715,9 +4226,11 @@ export function applyThemeToH5Html(
           }
         }
       }
-      // 3b. Boost near-invisible connector/diagram strokes on BOTH light and dark themes (including CSS-classed paths!)
+      // 3b. Boost near-invisible connector/diagram strokes AND matching <marker> arrowheads on BOTH light and dark themes!
       var sBgRgb = getHtmlBgRgb(sEl);
       var sBgL = lum(sBgRgb);
+      var minStrokeCr = IS_DARK ? 3.8 : 2.35;
+      var targetStrokeCr = IS_DARK ? 4.4 : 2.95;
       var connPaths = sEl.querySelectorAll('path, line, polyline');
       for (var pi = 0; pi < connPaths.length; pi++) {
         var cp = connPaths[pi];
@@ -3732,9 +4245,30 @@ export function applyThemeToH5Html(
         if (/grid|guide|tick-bg|bg-ring|halo|glow|decor/.test(cpCls)) continue;
         var stRgb = parseRgb(cpCs.stroke || cp.getAttribute('stroke'));
         if (!stRgb) continue;
-        if (ratio(lum(stRgb), sBgL) < 2.25) {
-          var boostedStroke = adjustInkHuePreserving(stRgb, sBgRgb, 2.85, true);
+        if (ratio(lum(stRgb), sBgL) < minStrokeCr) {
+          var boostedStroke = adjustInkHuePreserving(stRgb, sBgRgb, targetStrokeCr, true);
           if (boostedStroke) cp.style.setProperty('stroke', boostedStroke, 'important');
+        }
+      }
+      // Keep <marker> arrowhead shapes AND cloned riding tip heads matched to the same luminous dark/light contrast!
+      var markerShapes = sEl.querySelectorAll('marker path, marker polygon, marker polyline, g[data-alv-tip-head="1"] path, g[data-alv-tip-head="1"] polygon');
+      for (var mi = 0; mi < markerShapes.length; mi++) {
+        var ms = markerShapes[mi];
+        var msFillRaw = ms.style.fill || ms.getAttribute('fill') || getComputedStyle(ms).fill;
+        if (msFillRaw && msFillRaw !== 'none' && msFillRaw !== 'transparent' && msFillRaw !== 'context-stroke') {
+          var msRgb = parseRgb(msFillRaw);
+          if (msRgb && ratio(lum(msRgb), sBgL) < minStrokeCr) {
+            var boostedFill = adjustInkHuePreserving(msRgb, sBgRgb, targetStrokeCr, true);
+            if (boostedFill) ms.style.setProperty('fill', boostedFill, 'important');
+          }
+        }
+        var msStrokeRaw = ms.style.stroke || ms.getAttribute('stroke');
+        if (msStrokeRaw && msStrokeRaw !== 'none' && msStrokeRaw !== 'transparent' && msStrokeRaw !== 'context-stroke') {
+          var msSRgb = parseRgb(msStrokeRaw);
+          if (msSRgb && ratio(lum(msSRgb), sBgL) < minStrokeCr) {
+            var boostedMS = adjustInkHuePreserving(msSRgb, sBgRgb, targetStrokeCr, true);
+            if (boostedMS) ms.style.setProperty('stroke', boostedMS, 'important');
+          }
         }
       }
     }
@@ -3751,6 +4285,7 @@ export function applyThemeToH5Html(
         }
       }
       applyBrandPaletteAccent();
+      if (typeof window.__alvNormalizeArrowheads === 'function') window.__alvNormalizeArrowheads();
       harmonizeDarkSurfaces();
       harmonizeLightSurfaces();
       fixSvgParticleZOrderAndContrast();
@@ -3785,11 +4320,11 @@ export function applyThemeToH5Html(
       enforceRevealFloorAt(numP);
       if (!svgContrastDoneMid && numP >= 0.45) {
         svgContrastDoneMid = true;
-        try { refreshRootBgState(); fixSvgParticleZOrderAndContrast(); enforceSvgTextContrast(); enforceHtmlTextContrast(); } catch (e) {}
+        try { refreshRootBgState(); harmonizeDarkSurfaces(); harmonizeLightSurfaces(); fixSvgParticleZOrderAndContrast(); enforceSvgTextContrast(); enforceHtmlTextContrast(); } catch (e) {}
       }
-      if (!svgContrastDoneLate && numP >= 0.78) {
+      if (!svgContrastDoneLate && numP >= 0.70) {
         svgContrastDoneLate = true;
-        try { refreshRootBgState(); fixSvgParticleZOrderAndContrast(); enforceSvgTextContrast(); enforceHtmlTextContrast(); } catch (e) {}
+        try { refreshRootBgState(); harmonizeDarkSurfaces(); harmonizeLightSurfaces(); fixSvgParticleZOrderAndContrast(); enforceSvgTextContrast(); enforceHtmlTextContrast(); } catch (e) {}
       }
     };
     wrapped.__revealFloorAttached = true;
@@ -3805,9 +4340,10 @@ export function applyThemeToH5Html(
     setTimeout(attachSeekRevealFloor, 180);
   }
   if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', function() { setTimeout(runOnce, 30); });
+    document.addEventListener('DOMContentLoaded', function() { attachSeekRevealFloor(); setTimeout(runOnce, 15); });
   } else {
-    setTimeout(runOnce, 30);
+    attachSeekRevealFloor();
+    setTimeout(runOnce, 15);
   }
 })();
 </script>`;
@@ -3822,6 +4358,7 @@ export function applyThemeToH5Html(
   const responsiveFitScript = `
 <script id="studio-responsive-fit">
 (function(){
+  if (window.__CINEMA_SHELL__) return;
   var SUB_BOTTOM_PCT = ${subBottomPct};
   var origInlineMap = new WeakMap();
   var origViewBoxMap = new WeakMap();
@@ -3928,7 +4465,8 @@ export function applyThemeToH5Html(
 
   function polishPortraitHybrid(root, baseW) {
     // 1) Lock crisp aspect-ratio on all diagram SVGs + tightly crop wasted horizontal whitespace on wide SVGs
-    var svgs = root.querySelectorAll('svg[viewBox]');
+    // treeGraph allocates a separate grid row for its visit order and distances.
+    var svgs = root.querySelectorAll('svg[viewBox]:not([data-graph-algorithm]):not([data-erd-schema]):not([data-market-plot]):not([data-cashflow-plot]):not([data-threeviz-overlay]):not([data-tactileviz-el]):not(.ec-svg)');
     for (var sIdx = 0; sIdx < svgs.length; sIdx++) {
       var svg = svgs[sIdx];
       var attrW = parseFloat(svg.getAttribute('width') || '');
@@ -3967,7 +4505,10 @@ export function applyThemeToH5Html(
         svg.style.setProperty('height', 'auto', 'important');
         svg.style.setProperty('flex', '0 0 auto', 'important');
         svg.style.setProperty('aspect-ratio', vbW.toFixed(1) + ' / ' + vbH.toFixed(1), 'important');
-        svg.style.setProperty('max-height', (vbW / vbH > 1.35 ? '400px' : '460px'), 'important');
+        // A dedicated portrait drawing uses its full aspect ratio. The stage
+        // still measures it together with the title, caption and subtitle space.
+        var usesPortraitViewBox = svg.hasAttribute('data-studio-portrait-layout') && vbH > vbW;
+        svg.style.setProperty('max-height', usesPortraitViewBox ? 'none' : (vbW / vbH > 1.35 ? '400px' : '460px'), 'important');
         if (svg.parentElement && svg.parentElement !== root) {
           var pcs = getComputedStyle(svg.parentElement);
           var parentFlexCol = pcs.display === 'flex' && pcs.flexDirection === 'column';
@@ -4041,7 +4582,10 @@ export function applyThemeToH5Html(
             kids[fk].setAttribute('data-studio-reflow', '1');
             kids[fk].style.setProperty('width', '100%', 'important');
             kids[fk].style.setProperty('max-width', '100%', 'important');
-            kids[fk].style.setProperty('flex', '0 0 auto', 'important');
+            if (kids[fk].matches && kids[fk].matches('#sim, .st-canvas') && document.getElementById('alv-seamless-sim-canvas')) {
+            continue;
+          }
+          kids[fk].style.setProperty('flex', '0 0 auto', 'important');
           }
         }
       }
@@ -4149,7 +4693,8 @@ export function applyThemeToH5Html(
 
     // Lock explicit aspect-ratio on large diagram <svg viewBox> elements BEFORE collapsing parent heights
     // NEVER stretch tiny inline icon SVGs (<= 76px, e.g. TechIcons logos inside card headers)!
-    var svgs = root.querySelectorAll('svg[viewBox]');
+    // treeGraph allocates a separate grid row for its visit order and distances.
+    var svgs = root.querySelectorAll('svg[viewBox]:not([data-graph-algorithm]):not([data-erd-schema]):not([data-market-plot]):not([data-cashflow-plot]):not([data-threeviz-overlay]):not([data-tactileviz-el]):not(.ec-svg)');
     for (var sIdx = 0; sIdx < svgs.length; sIdx++) {
       var svg = svgs[sIdx];
       var attrW = parseFloat(svg.getAttribute('width') || '');
@@ -4225,6 +4770,9 @@ export function applyThemeToH5Html(
         el.style.setProperty('gap', '12px', 'important');
         for (var kIdx = 0; kIdx < elemKids.length; kIdx++) {
           var child = elemKids[kIdx];
+          if (child.matches && child.matches('#sim, .st-canvas') && document.getElementById('alv-seamless-sim-canvas')) {
+            continue;
+          }
           rememberStyle(child);
           child.setAttribute('data-studio-reflow', '1');
           child.style.setProperty('width', '100%', 'important');
@@ -4241,15 +4789,26 @@ export function applyThemeToH5Html(
   function measureContentUnion(root) {
     var minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
     var count = 0;
+    // A scrollable panel contributes its viewport. Its offscreen history must
+    // not make the whole lesson shrink or jump when the active line changes.
+    var scrollPanels = new Set();
     var nodes = root.querySelectorAll('*');
     for (var i = 0; i < nodes.length; i++) {
       var el = nodes[i];
+      if (scrollPanels.has(el.parentElement)) {
+        scrollPanels.add(el);
+        continue;
+      }
       var tag = (el.tagName || '').toUpperCase();
       if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'DEFS' || tag === 'CLIPPATH' || tag === 'MASK' || tag === 'PATTERN' || tag === 'LINEARGRADIENT' || tag === 'RADIALGRADIENT' || tag === 'STOP') continue;
       if (el.closest && el.closest('svg') && tag !== 'SVG') continue; // measure <svg> as a whole (preserveAspectRatio keeps all inner geometry inside!)
       var cs = getComputedStyle(el);
       if (cs.display === 'none') continue;
+      var scrolling = /^(auto|scroll)$/.test(cs.overflowY) && /^(auto|scroll)$/.test(cs.overflowX) &&
+        (el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1);
+      if (scrolling) scrollPanels.add(el);
       var hasDirectContent =
+        scrolling ||
         tag === 'SVG' || tag === 'CANVAS' || tag === 'IMG' || tag === 'TABLE' ||
         (el.classList && el.classList.contains('katex')) ||
         (el.children.length === 0 && (el.textContent || '').trim().length > 0) ||
@@ -4307,10 +4866,22 @@ export function applyThemeToH5Html(
         root.style.setProperty('overflow', 'hidden', 'important');
         refreshDynamicCharts();
         // Protect bottom 10.8% subtitle pill zone if any bottom quote/footer reaches past y = 482px on the 960x540 canvas!
+        var safeBottomLimit = baseH * 0.892;
         var fixedBox = measureContentUnion(root);
         var fixedRootRect = root.getBoundingClientRect();
         var rawBottomInStage = fixedBox.maxY - fixedRootRect.top;
-        var safeBottomLimit = baseH * 0.892;
+        if (rawBottomInStage > safeBottomLimit + 4) {
+          root.setAttribute('data-studio-compact', '1');
+          fixedBox = measureContentUnion(root);
+          fixedRootRect = root.getBoundingClientRect();
+          rawBottomInStage = fixedBox.maxY - fixedRootRect.top;
+          if (rawBottomInStage > safeBottomLimit + 4) {
+            root.setAttribute('data-studio-compact', '2');
+            fixedBox = measureContentUnion(root);
+            fixedRootRect = root.getBoundingClientRect();
+            rawBottomInStage = fixedBox.maxY - fixedRootRect.top;
+          }
+        }
         var subGuardRatio = rawBottomInStage > safeBottomLimit
           ? Math.max(0.84, safeBottomLimit / rawBottomInStage)
           : 1;
@@ -4367,9 +4938,9 @@ export function applyThemeToH5Html(
       }
 
       var padX = isPortrait ? 10 : 16;
-      var padTop = isPortrait ? 14 : 10;
+      var padTop = isPortrait ? 22 : 10;
       var extraSub = Math.max(0, (SUB_BOTTOM_PCT - 3) * baseH / 100);
-      var subtitleReserve = Math.round(baseH * (isPortrait ? 0.102 : 0.122)) + extraSub;
+      var subtitleReserve = Math.round(baseH * (isPortrait ? 0.118 : 0.122)) + extraSub;
       var safeW = Math.max(100, baseW - padX * 2);
       var safeH = Math.max(100, baseH - padTop - subtitleReserve);
 
@@ -4457,9 +5028,17 @@ export function applyThemeToH5Html(
       var scaledW = contentW * fitScale;
       var scaledH = contentH * fitScale;
       var targetLeft = (padX + (safeW - scaledW) / 2) * vpScale;
-      var targetTop = (padTop + Math.max(0, (safeH - scaledH) * (isPortrait ? 0.44 : 0.38))) * vpScale;
-      var tx = targetLeft - rr.left - (box.minX - rr.left) * finalScale;
-      var ty = targetTop - rr.top - (box.minY - rr.top) * finalScale;
+      // On 9:16 hybrid stages, keep .h5-hdr anchored near top while .h5-body centers & breathes in the middle.
+      // Only add top cushion from leftover vertical slack so dense slides never get pushed down into the subtitle pill,
+      // and clamp transient GSAP negative-y offsets so entrance animations never shove the whole header downward!
+      var portraitSlack = Math.max(0, safeH - scaledH);
+      var targetTop = (isPortrait && hasNativeHybrid)
+        ? (padTop + Math.min(22, portraitSlack * 0.35)) * vpScale
+        : (padTop + Math.max(0, (safeH - scaledH) * (isPortrait ? 0.30 : 0.38))) * vpScale;
+      var fitMinX = (isPortrait && hasNativeHybrid) ? Math.max(rr.left, box.minX) : box.minX;
+      var fitMinY = (isPortrait && hasNativeHybrid) ? Math.max(rr.top + 8, box.minY) : box.minY;
+      var tx = targetLeft - rr.left - (fitMinX - rr.left) * finalScale;
+      var ty = targetTop - rr.top - (fitMinY - rr.top) * finalScale;
 
       // Make root background transparent so full-bleed theme gradient+grid on body stays 100% seamless!
       root.style.setProperty('background', 'transparent', 'important');
@@ -4508,10 +5087,135 @@ export function applyThemeToH5Html(
     } catch (_) {}
   }
 
+  var _autoFitObserved = typeof WeakSet !== 'undefined' ? new WeakSet() : null;
+  var _SVG_SHAPES_SEL = 'circle, ellipse, foreignObject, image, line, path, polygon, polyline, rect, text, use';
+  var _SVG_DEFS_SEL = 'clipPath, defs, marker, mask, pattern, symbol';
+
+  function autoFitSvg(svgEl, opts) {
+    try {
+      if (!svgEl || svgEl.tagName.toLowerCase() !== 'svg') return false;
+      if (svgEl.hasAttribute('data-vendor-viz') || (svgEl.classList && (svgEl.classList.contains('mathviz-auto-svg') || svgEl.classList.contains('sketchviz-auto-svg')))) {
+        return false;
+      }
+      if (!svgEl.hasAttribute('data-orig-viewbox')) {
+        svgEl.setAttribute('data-orig-viewbox', svgEl.getAttribute('viewBox') || '');
+      }
+      if (svgEl.style.overflow !== 'visible') {
+        svgEl.style.setProperty('overflow', 'visible', 'important');
+      }
+      var shapes = svgEl.querySelectorAll(_SVG_SHAPES_SEL);
+      if (!shapes.length || shapes.length > 2048) return false;
+      var rootCtm = svgEl.getScreenCTM && svgEl.getScreenCTM();
+      if (!rootCtm) return false;
+      var invCtm;
+      try { invCtm = rootCtm.inverse(); } catch (_) { return false; }
+
+      var minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+      var counted = 0;
+      for (var i = 0; i < shapes.length; i++) {
+        var sh = shapes[i];
+        if (sh.closest && sh.closest(_SVG_DEFS_SEL)) continue;
+        var cs = getComputedStyle(sh);
+        if (cs.display === 'none' || cs.visibility === 'hidden') continue;
+        var rect = sh.getBoundingClientRect();
+        if (!rect.width && !rect.height) continue;
+        var stroke = cs.stroke === 'none' ? 0 : (parseFloat(cs.strokeWidth) || 0) / 2;
+        var shCtm = stroke && cs.vectorEffect !== 'non-scaling-stroke' && sh.getScreenCTM ? sh.getScreenCTM() : null;
+        var tagL = (sh.localName || sh.tagName || '').toLowerCase();
+        var miter = cs.strokeLinejoin === 'miter' && /^(path|polygon|polyline)$/.test(tagL)
+          ? Math.max(1, Math.min(4, parseFloat(cs.strokeMiterlimit) || 1))
+          : Math.SQRT2;
+        var padScreenX = stroke * miter * (shCtm ? Math.hypot(shCtm.a, shCtm.c) : 1);
+        var padScreenY = stroke * miter * (shCtm ? Math.hypot(shCtm.b, shCtm.d) : 1);
+        var sMinX = rect.left - padScreenX;
+        var sMinY = rect.top - padScreenY;
+        var sMaxX = rect.right + padScreenX;
+        var sMaxY = rect.bottom + padScreenY;
+        var corners = [
+          [sMinX, sMinY],
+          [sMaxX, sMinY],
+          [sMinX, sMaxY],
+          [sMaxX, sMaxY],
+        ];
+        for (var ci = 0; ci < 4; ci++) {
+          var ux = invCtm.a * corners[ci][0] + invCtm.c * corners[ci][1] + invCtm.e;
+          var uy = invCtm.b * corners[ci][0] + invCtm.d * corners[ci][1] + invCtm.f;
+          if (Number.isFinite(ux) && Number.isFinite(uy)) {
+            if (ux < minX) minX = ux;
+            if (uy < minY) minY = uy;
+            if (ux > maxX) maxX = ux;
+            if (uy > maxY) maxY = uy;
+          }
+        }
+        counted++;
+      }
+      if (!counted || !Number.isFinite(minX) || maxX <= minX || maxY <= minY) return false;
+      var rawW = maxX - minX;
+      var rawH = maxY - minY;
+      var pad = (opts && typeof opts.padding === 'number')
+        ? opts.padding
+        : Math.max(10, Math.min(28, Math.min(rawW, rawH) * 0.045));
+      var vbX = (minX - pad).toFixed(1);
+      var vbY = (minY - pad).toFixed(1);
+      var vbW = (rawW + pad * 2).toFixed(1);
+      var vbH = (rawH + pad * 2).toFixed(1);
+      var nextVb = vbX + ' ' + vbY + ' ' + vbW + ' ' + vbH;
+      if (svgEl.getAttribute('viewBox') !== nextVb) {
+        svgEl.setAttribute('viewBox', nextVb);
+      }
+      if (svgEl.getAttribute('preserveAspectRatio') !== 'xMidYMid meet') {
+        svgEl.setAttribute('preserveAspectRatio', 'xMidYMid meet');
+      }
+      if (svgEl.getAttribute('data-autofit-ready') !== '1') {
+        svgEl.setAttribute('data-autofit-ready', '1');
+      }
+
+      if (_autoFitObserved && !_autoFitObserved.has(svgEl) && typeof MutationObserver !== 'undefined') {
+        _autoFitObserved.add(svgEl);
+        var refitTimer = null;
+        var obs = new MutationObserver(function() {
+          if (!svgEl.isConnected) return;
+          if (refitTimer) clearTimeout(refitTimer);
+          refitTimer = setTimeout(function() {
+            refitTimer = null;
+            if (svgEl.isConnected) autoFitSvg(svgEl, opts);
+          }, 24);
+        });
+        // Observe ONLY geometry/DOM-content changes — never viewBox/style/opacity/transform/dash animations
+        obs.observe(svgEl, {
+          subtree: true,
+          childList: true,
+          characterData: true,
+          attributes: true,
+          attributeFilter: ['d', 'points', 'x', 'y', 'width', 'height', 'cx', 'cy', 'r', 'rx', 'ry', 'x1', 'y1', 'x2', 'y2'],
+        });
+      }
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function autoFitAllSvgs() {
+    try {
+      var list = document.querySelectorAll('svg[data-autofit="1"]');
+      for (var i = 0; i < list.length; i++) {
+        autoFitSvg(list[i]);
+      }
+    } catch (_) {}
+  }
+
+  window.StageKit = window.StageKit || {};
+  window.StageKit.autoFitSvg = autoFitSvg;
+  window.StageKit.autoFitAll = autoFitAllSvgs;
+
   window.__studioRefit = fitStage;
   function scheduleFit() {
-    setTimeout(fitStage, 45);
-    setTimeout(fitStage, 180);
+    setTimeout(function() { autoFitAllSvgs(); fitStage(); }, 45);
+    setTimeout(function() { autoFitAllSvgs(); fitStage(); }, 180);
+    if (document.fonts && document.fonts.ready) {
+      document.fonts.ready.then(function() { autoFitAllSvgs(); fitStage(); }).catch(function() {});
+    }
   }
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', scheduleFit);
@@ -4532,16 +5236,28 @@ export function applyThemeToH5Html(
 </script>`;
 
   let themedHtml = safeHtml;
+  const hasSeamlessCanvasEngine = /\b(?:Cad3DViz|Cyber3DViz|ThreeViz|TactileViz)\s*\./.test(safeHtml);
+  const isSeamlessSimCanvas =
+    Boolean(opts?.simPhaseStarts && opts.simPhaseStarts.length > 0) || hasSeamlessCanvasEngine;
+  const seamlessStudioBg = theme.isDark
+    ? theme.id === 'midnight-tech'
+      ? '#0B1222'
+      : '#111317'
+    : theme.id === 'cream-editorial'
+      ? '#F6F5F0'
+      : '#F8FAFC';
   const dnaSpec = opts?.channelDnaId ? CHANNEL_DNA_SPECS[opts.channelDnaId] : undefined;
   const surfaceMode = dnaSpec?.surfaceMode ?? 'tech-grid';
-  const surfaceBgImage =
-    surfaceMode === 'clean-paper' || surfaceMode === 'editorial-rules'
+  const surfaceBgImage = isSeamlessSimCanvas
+    ? 'none'
+    : surfaceMode === 'clean-paper' || surfaceMode === 'editorial-rules'
       ? `radial-gradient(circle at 82% 16%, ${effAccent}14 0%, transparent 48%), linear-gradient(180deg, ${theme.bgTop} 0%, ${theme.bgMid} 58%, ${theme.bgBottom} 100%)`
       : surfaceMode === 'dot-lab'
         ? `radial-gradient(${theme.gridColor} 1.25px, transparent 1.25px), linear-gradient(180deg, ${theme.bgTop} 0%, ${theme.bgMid} 58%, ${theme.bgBottom} 100%)`
         : `linear-gradient(${theme.gridColor} 1px, transparent 1px), linear-gradient(90deg, ${theme.gridColor} 1px, transparent 1px), linear-gradient(180deg, ${theme.bgTop} 0%, ${theme.bgMid} 58%, ${theme.bgBottom} 100%)`;
-  const surfaceBgSize =
-    surfaceMode === 'clean-paper' || surfaceMode === 'editorial-rules'
+  const surfaceBgSize = isSeamlessSimCanvas
+    ? 'auto'
+    : surfaceMode === 'clean-paper' || surfaceMode === 'editorial-rules'
       ? '100% 100%, 100% 100%'
       : surfaceMode === 'dot-lab'
         ? '26px 26px, 100% 100%'
@@ -4618,6 +5334,11 @@ export function applyThemeToH5Html(
     --st-font-head: ${stageHeadingFont};
     --st-font-body: ${stageBodyFont};
   }
+  /* A generated caption can carry ink from the theme used during authoring. */
+  .h5-stage .h5-body > .st-caption {
+    color: ${theme.inkSecondary};
+    background-color: ${theme.bgMid};
+  }
   *, *::before, *::after { box-sizing: border-box; }
   html, body {
     --accent: ${effAccent};
@@ -4631,10 +5352,10 @@ export function applyThemeToH5Html(
     overflow: hidden !important;
   }
   html:not([data-dsl-skin]), body:not([data-dsl-skin]) {
-    background-color: ${theme.bgMid} !important;
+    background-color: ${opts?.cinemaShell ? 'transparent' : theme.bgMid} !important;
     color: ${theme.inkPrimary};
-    background-image: ${surfaceBgImage} !important;
-    background-size: ${surfaceBgSize} !important;
+    background-image: ${opts?.cinemaShell ? 'none' : surfaceBgImage} !important;
+    background-size: ${opts?.cinemaShell ? 'auto' : surfaceBgSize} !important;
   }
   svg[viewBox] { max-width: 100%; max-height: 100%; }
   .w-full { width: 100%; } .h-full { height: 100%; }
@@ -4716,7 +5437,7 @@ export function applyThemeToH5Html(
     display: flex;
     flex-direction: column;
     align-items: center;
-    justify-content: center;
+    justify-content: safe center;
     gap: 14px;
   }
   .h5-grid-2 {
@@ -4738,7 +5459,7 @@ export function applyThemeToH5Html(
     display: grid;
     grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
     gap: 20px;
-    align-items: center;
+    align-items: safe center;
   }
   .h5-flow-row {
     width: 100%;
@@ -4859,7 +5580,7 @@ export function applyThemeToH5Html(
       position: relative;
       width: 100%;
       flex: 1 1 0%;
-      min-height: 300px;
+      min-height: 0;
       background: transparent;
       border: none;
       box-shadow: none;
@@ -4867,7 +5588,7 @@ export function applyThemeToH5Html(
       display: flex;
       flex-direction: column;
       align-items: center;
-      justify-content: center;
+      justify-content: safe center;
       gap: 10px;
     }
     .st-canvas > svg {
@@ -4875,6 +5596,53 @@ export function applyThemeToH5Html(
       max-height: 365px;
       height: auto;
       display: block;
+    }
+    /* === 9-RAMP SEMANTIC SVG THEME (Auto Light/Dark WCAG Contrast + Guaranteed Vertical Centering!) === */
+    svg[data-semantic-svg] text {
+      dominant-baseline: central;
+      font-family: var(--st-font-body);
+    }
+    svg text.st-t, svg text.st-th {
+      font-size: 14px;
+      fill: var(--st-ink);
+    }
+    svg text.st-th { font-weight: 700; }
+    svg text.st-ts {
+      font-size: 12px;
+      fill: var(--st-muted);
+    }
+    svg .st-box {
+      fill: var(--st-surface);
+      stroke: var(--st-border);
+      stroke-width: 1.25;
+    }
+    svg .st-arr {
+      stroke: ${theme.isDark ? '#94A3B8' : '#475569'};
+      stroke-width: 1.8;
+      fill: none;
+    }
+    svg .st-leader {
+      stroke: ${theme.isDark ? '#94A3B8' : '#64748B'};
+      stroke-width: 1;
+      stroke-dasharray: 4 3;
+      fill: none;
+    }
+    svg .c-gray   { --c-fill: ${theme.isDark ? '#334155' : '#F1EFE8'}; --c-stroke: ${theme.isDark ? '#CBD5E1' : '#5F5E5A'}; --c-text: ${theme.isDark ? '#F1F5F9' : '#2C2C2A'}; }
+    svg .c-blue   { --c-fill: ${theme.isDark ? '#1E3A5F' : '#E6F1FB'}; --c-stroke: ${theme.isDark ? '#7DD3FC' : '#185FA5'}; --c-text: ${theme.isDark ? '#E0F2FE' : '#0C447C'}; }
+    svg .c-teal   { --c-fill: ${theme.isDark ? '#114B46' : '#E1F5EE'}; --c-stroke: ${theme.isDark ? '#5EEAD4' : '#0F6E56'}; --c-text: ${theme.isDark ? '#CCFBF1' : '#085041'}; }
+    svg .c-coral  { --c-fill: ${theme.isDark ? '#5C2412' : '#FAECE7'}; --c-stroke: ${theme.isDark ? '#FDBA74' : '#993C1D'}; --c-text: ${theme.isDark ? '#FFEDD5' : '#712B13'}; }
+    svg .c-pink   { --c-fill: ${theme.isDark ? '#601E38' : '#FBEAF0'}; --c-stroke: ${theme.isDark ? '#F9A8D4' : '#993556'}; --c-text: ${theme.isDark ? '#FCE7F3' : '#72243E'}; }
+    svg .c-purple { --c-fill: ${theme.isDark ? '#352B75' : '#EEEDFE'}; --c-stroke: ${theme.isDark ? '#C4B5FD' : '#534AB7'}; --c-text: ${theme.isDark ? '#EDE9FE' : '#3C3489'}; }
+    svg .c-green  { --c-fill: ${theme.isDark ? '#1E4620' : '#EAF3DE'}; --c-stroke: ${theme.isDark ? '#86EFAC' : '#3B6D11'}; --c-text: ${theme.isDark ? '#DCFCE7' : '#27500A'}; }
+    svg .c-amber  { --c-fill: ${theme.isDark ? '#59330A' : '#FAEEDA'}; --c-stroke: ${theme.isDark ? '#FCD34D' : '#854F0B'}; --c-text: ${theme.isDark ? '#FEF3C7' : '#633806'}; }
+    svg .c-red    { --c-fill: ${theme.isDark ? '#631D1D' : '#FCEBEB'}; --c-stroke: ${theme.isDark ? '#FCA5A5' : '#A32D2D'}; --c-text: ${theme.isDark ? '#FEE2E2' : '#791F1F'}; }
+    svg :is(.c-gray,.c-blue,.c-teal,.c-coral,.c-pink,.c-purple,.c-green,.c-amber,.c-red) > :is(rect,circle,ellipse,polygon),
+    svg :is(rect,circle,ellipse,polygon):is(.c-gray,.c-blue,.c-teal,.c-coral,.c-pink,.c-purple,.c-green,.c-amber,.c-red) {
+      fill: var(--c-fill);
+      stroke: var(--c-stroke);
+    }
+    svg :is(.c-gray,.c-blue,.c-teal,.c-coral,.c-pink,.c-purple,.c-green,.c-amber,.c-red) text {
+      fill: var(--c-text);
     }
     .st-callouts,
     .st-float-tags {
@@ -4918,13 +5686,13 @@ export function applyThemeToH5Html(
       display: grid;
       grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr);
       gap: 28px;
-      align-items: center;
+      align-items: safe center;
     }
     .st-hero-focus {
       display: flex;
       flex-direction: column;
       align-items: flex-start;
-      justify-content: center;
+      justify-content: safe center;
       gap: 10px;
       padding: 6px 4px;
     }
@@ -4959,7 +5727,7 @@ export function applyThemeToH5Html(
       display: flex;
       flex-direction: column;
       align-items: center;
-      justify-content: center;
+      justify-content: safe center;
     }
 
     /* 3. triptych-story-strip: 3 sequential visual story frames (01 -> 02 -> 03) */
@@ -5034,19 +5802,27 @@ export function applyThemeToH5Html(
     .st-arena:not(:has(> :nth-child(2))) {
       display: flex;
       flex-direction: column;
-      justify-content: center;
+      justify-content: safe center;
     }
 
     /* 5. journey-timeline: Open horizontal causal progression / cycle */
     .st-timeline {
       width: 100%;
       flex: 1 1 0%;
-      min-height: 295px;
+      min-height: 0;
+      overflow: hidden;
       display: flex;
       flex-direction: column;
-      justify-content: center;
+      justify-content: safe center;
       gap: 14px;
       background: transparent;
+    }
+    .st-timeline > svg,
+    .st-canvas > svg {
+      max-height: 100%;
+      max-width: 100%;
+      flex: 1 1 0%;
+      min-height: 0;
     }
 
     /* 6. editorial-takeaway: Closing core maxim + 3 clean unboxed anchors */
@@ -5055,7 +5831,7 @@ export function applyThemeToH5Html(
       flex: 1 1 0%;
       display: flex;
       flex-direction: column;
-      justify-content: center;
+      justify-content: safe center;
       gap: 22px;
     }
     .st-maxim {
@@ -5105,7 +5881,7 @@ export function applyThemeToH5Html(
       display: grid;
       grid-template-columns: minmax(0, 1.2fr) minmax(0, 0.8fr);
       gap: 22px;
-      align-items: center;
+      align-items: safe center;
     }
     .st-note {
       padding-left: 13px;
@@ -5154,12 +5930,12 @@ export function applyThemeToH5Html(
       .st-hero-grid,
       .st-workbench,
       .st-anchors {
-        grid-template-columns: 1fr;
-        gap: 16px;
+        grid-template-columns: 1fr !important;
+        gap: 16px !important;
       }
       .st-arena:has(> :nth-child(2)) {
-        grid-template-columns: 1fr;
-        gap: 14px;
+        grid-template-columns: 1fr !important;
+        gap: 14px !important;
       }
       .st-hero-num {
         font-size: 52px;
@@ -5171,8 +5947,21 @@ export function applyThemeToH5Html(
         font-size: 15.5px;
       }
       .st-triptych {
-        grid-template-columns: 1fr;
-        gap: 12px;
+        display: grid !important;
+        grid-template-columns: 1fr !important;
+        flex-direction: column !important;
+        gap: 12px !important;
+        width: 100% !important;
+      }
+      .st-triptych > .st-panel {
+        width: 100% !important;
+        min-width: 0 !important;
+        padding: 12px 14px !important;
+      }
+      .st-triptych > .st-panel svg {
+        max-height: 112px !important;
+        width: auto !important;
+        max-width: 100% !important;
       }
       .st-panel:has(.st-panel-viz) {
         display: grid;
@@ -5236,6 +6025,19 @@ export function applyThemeToH5Html(
       grid-template-columns: 1fr !important;
       gap: 16px;
     }
+    .h5-stage pre,
+    .h5-stage code {
+      max-width: 100% !important;
+      white-space: pre-wrap !important;
+      word-break: break-word !important;
+      overflow-x: hidden !important;
+    }
+    .h5-body > *,
+    .h5-split > *,
+    .h5-grid-2 > * {
+      min-width: 0 !important;
+      max-width: 100% !important;
+    }
     .h5-flow-row {
       flex-direction: column !important;
       gap: 12px;
@@ -5270,7 +6072,7 @@ export function applyThemeToH5Html(
     ? themedHtml.replace(/<head([^>]*)>/i, `<head$1>${layoutSafetyCss}`)
     : `${layoutSafetyCss}${themedHtml}`;
 
-  if (theme.id !== 'cream-editorial') {
+  if (theme.id !== 'cream-editorial' && !opts?.cinemaShell) {
     const overrideCss = `
 <style id="studio-theme-override">
   html, body {
@@ -5325,9 +6127,31 @@ export function applyThemeToH5Html(
     background: transparent !important;
     border: none !important;
     box-shadow: none !important;
-    justify-content: center !important;
-    padding: 14px 20px 62px 20px !important;
+    justify-content: safe center !important;
+    padding: 14px 20px 84px 20px !important;
     gap: 11px !important;
+  }
+  /* Prevent ANY stage shell container from overflowing upward onto .h5-hdr when content is tall */
+  .h5-body, .st-canvas, .st-arena:not(:has(> :nth-child(2))), .st-timeline, .st-takeaway, .st-hero-proof, .st-hero-focus {
+    justify-content: safe center !important;
+  }
+  .st-hero-grid, .st-workbench {
+    align-items: safe center !important;
+  }
+  .st-arena {
+    min-height: 0 !important;
+  }
+  /* Keep bottom .st-caption breathing cleanly below tall split-contrast-arena SVGs */
+  .h5-body:has(> .st-caption) > .st-arena > svg,
+  .h5-body:has(> .st-caption) > svg[viewBox] {
+    max-height: 332px !important;
+    width: auto !important;
+    max-width: 100% !important;
+    margin-inline: auto !important;
+  }
+  /* If an AI inline style puts flex row align-items:center on .st-canvas or .st-hero-proof, safe-center prevents upward bleed over .h5-hdr */
+  .st-canvas, .st-hero-proof {
+    align-items: safe center !important;
   }
   /* Never allow LLM-invented absolute bottom bars (.h5-caption, .h5-footer, .footer-caption) to collide with the live player subtitle pill! */
   .h5-stage > .h5-caption,
@@ -5453,7 +6277,7 @@ export function applyThemeToH5Html(
     }
     /* Progressive 16:9 Vertical-Compact Tiers (triggered by fitStage before uniform scale-down so width stays ~94-96%!) */
     .h5-stage[data-studio-compact="1"] {
-      padding: 10px 18px 56px 18px !important;
+      padding: 10px 18px 76px 18px !important;
       gap: 8px !important;
     }
     .h5-stage[data-studio-compact="1"] .h5-hdr {
@@ -5477,7 +6301,7 @@ export function applyThemeToH5Html(
       line-height: 1.35 !important;
     }
     .h5-stage[data-studio-compact="2"] {
-      padding: 8px 16px 52px 16px !important;
+      padding: 8px 16px 72px 16px !important;
       gap: 6px !important;
     }
     .h5-stage[data-studio-compact="2"] .h5-hdr {
@@ -5646,24 +6470,24 @@ export function applyThemeToH5Html(
     max-height: 44px !important;
   }
   @media (max-aspect-ratio: 1 / 1) {
-    /* Portrait 9:16 support for Fixed Stage scenes: full-width 1-column stack + vertically balanced above subtitle zone */
+    /* Portrait 9:16 phone-first layout: Header anchored cleanly at top, content centered & evenly spaced through the middle zone above subtitle pill! */
     body[data-stage-mode="fixed"] .h5-stage {
       width: 100% !important;
       height: auto !important;
-      min-height: 100% !important;
+      min-height: 100vh !important;
       max-height: none !important;
       display: flex !important;
       flex-direction: column !important;
       align-items: stretch !important;
-      justify-content: center !important;
+      justify-content: flex-start !important;
       overflow: visible !important;
-      padding: 24px 16px 96px !important;
-      gap: 16px !important;
+      padding: 36px 18px 112px !important;
+      gap: 20px !important;
     }
     body[data-stage-mode="fixed"] .h5-body {
       width: 100% !important;
       max-width: 100% !important;
-      flex: 0 1 auto !important;
+      flex: 1 1 auto !important;
       min-height: 0 !important;
       height: auto !important;
       max-height: none !important;
@@ -5671,8 +6495,8 @@ export function applyThemeToH5Html(
       grid-template-rows: auto !important;
       flex-direction: column !important;
       align-items: stretch !important;
-      justify-content: center !important;
-      gap: 14px !important;
+      justify-content: safe center !important;
+      gap: 20px !important;
     }
     body[data-stage-mode="fixed"] .h5-body > * {
       width: 100% !important;
@@ -5694,7 +6518,7 @@ export function applyThemeToH5Html(
     }
   }
   @media (min-aspect-ratio: 1 / 1) {
-    body[data-stage-mode="fixed"] .h5-body svg[viewBox] {
+    body[data-stage-mode="fixed"] .h5-body svg[viewBox]:not([data-threeviz-overlay="1"]) {
       max-height: 390px;
     }
     /* 4 Responsive Teaching Stage Shells (always pair Simulation + Concise Notes cleanly in 16:9 — works both with .h5-body wrapper AND direct .h5-stage > .h5-sim-pane children!) */
@@ -5702,7 +6526,7 @@ export function applyThemeToH5Html(
     .h5-stage[data-shell="sim-right-notes-left"]:has(> .h5-sim-pane) {
       display: grid !important;
       grid-template-columns: minmax(0, 0.72fr) minmax(0, 1.15fr) !important;
-      align-items: center !important;
+      align-items: safe center !important;
       gap: 20px !important;
       flex: 1 1 auto !important;
       min-height: 0 !important;
@@ -5717,7 +6541,7 @@ export function applyThemeToH5Html(
     .h5-stage[data-shell="sim-left-notes-right"]:has(> .h5-sim-pane) {
       display: grid !important;
       grid-template-columns: minmax(0, 1.18fr) minmax(0, 0.76fr) !important;
-      align-items: center !important;
+      align-items: safe center !important;
       gap: 20px !important;
       flex: 1 1 auto !important;
       min-height: 0 !important;
@@ -5733,7 +6557,7 @@ export function applyThemeToH5Html(
       display: flex !important;
       flex-direction: column !important;
       align-items: stretch !important;
-      justify-content: center !important;
+      justify-content: safe center !important;
       gap: 12px !important;
       flex: 1 1 auto !important;
       min-height: 0 !important;
@@ -5750,8 +6574,8 @@ export function applyThemeToH5Html(
     }
     :where(.h5-stage[data-shell="sim-top-notes-bottom"] .h5-sim-pane) {
       display: flex;
-      align-items: center;
-      justify-content: center;
+      align-items: safe center;
+      justify-content: safe center;
       gap: 18px;
     }
     .h5-stage[data-shell="sim-top-notes-bottom"] .h5-notes-pane {
@@ -5767,7 +6591,7 @@ export function applyThemeToH5Html(
       display: flex !important;
       flex-direction: column !important;
       align-items: stretch !important;
-      justify-content: center !important;
+      justify-content: safe center !important;
       gap: 12px !important;
       flex: 1 1 auto !important;
       min-height: 0 !important;
@@ -5789,14 +6613,14 @@ export function applyThemeToH5Html(
     }
     :where(.h5-stage[data-shell="notes-top-sim-bottom"] .h5-sim-pane) {
       display: flex;
-      align-items: center;
-      justify-content: center;
+      align-items: safe center;
+      justify-content: safe center;
       gap: 18px;
     }
     .h5-stage[data-shell="split-contrast-arena"] .h5-body {
       display: flex !important;
       flex-direction: column !important;
-      justify-content: center !important;
+      justify-content: safe center !important;
       gap: 12px !important;
       flex: 1 1 auto !important;
       min-height: 0 !important;
@@ -5810,7 +6634,7 @@ export function applyThemeToH5Html(
     :where(.h5-stage[data-shell="sim-left-notes-right"] .h5-sim-pane:not(:has(> :nth-child(2)))) {
       display: flex;
       flex-direction: column;
-      justify-content: center;
+      justify-content: safe center;
       gap: 16px;
     }
     .h5-stage:not([data-shell="sim-top-notes-bottom"]):not([data-shell="notes-top-sim-bottom"]) .h5-sim-pane > .chart-container,
@@ -5909,32 +6733,52 @@ export function applyThemeToH5Html(
       width: 100% !important;
       position: relative !important;
     }
+    /* A single measurement chart can use the space between heading and captions. */
+    .h5-stage .h5-body:not(:has(> :not([data-metric-chart], .st-caption))):not(:has(> [data-metric-chart] ~ [data-metric-chart])) > [data-metric-chart] {
+      height: clamp(300px, 51vh, 560px) !important;
+      min-height: 0 !important;
+      max-height: none !important;
+      flex: 0 0 auto !important;
+    }
     .h5-stage[data-shell] .h5-notes-pane {
       width: 100% !important;
       display: flex !important;
       flex-direction: column !important;
-      gap: 10px !important;
+      gap: 14px !important;
       flex: 0 0 auto !important;
     }
     body[data-stage-mode="fixed"] .h5-stage[data-studio-compact="p1"] {
-      padding: 16px 14px 92px !important;
-      gap: 11px !important;
+      padding: 24px 16px 112px !important;
+      gap: 14px !important;
     }
     body[data-stage-mode="fixed"] .h5-stage[data-studio-compact="p1"] .h5-body {
-      gap: 10px !important;
+      gap: 12px !important;
     }
     body[data-stage-mode="fixed"] .h5-stage[data-studio-compact="p2"] {
-      padding: 12px 12px 88px !important;
-      gap: 8px !important;
+      padding: 18px 14px 112px !important;
+      gap: 10px !important;
     }
     body[data-stage-mode="fixed"] .h5-stage[data-studio-compact="p2"] .h5-body {
-      gap: 8px !important;
+      gap: 9px !important;
     }
     /* Portrait 9:16 Phone-First Typography & Full-Width Stage System (canonical 540x960 logical canvas) */
     .h5-stage {
-      padding: 20px 14px 96px 14px !important;
-      gap: 14px !important;
-      justify-content: center !important;
+      padding: 36px 18px 112px 18px !important;
+      gap: 20px !important;
+      justify-content: flex-start !important;
+    }
+    .h5-stage > .h5-body {
+      flex: 1 1 auto !important;
+      justify-content: safe center !important;
+      gap: 20px !important;
+    }
+    /* Plain worked examples place their heading and steps directly in the stage. */
+    .h5-stage:has(> :is(h1,h2):first-child):has(> p ~ p):not(:has(> :not(h1,h2,p,script,style))) {
+      display: flex !important;
+      flex-direction: column !important;
+      justify-content: space-evenly !important;
+      align-items: stretch !important;
+      padding-inline: clamp(18px, 6vw, 40px) !important;
     }
     .h5-header,
     .h5-hdr {
@@ -6170,7 +7014,213 @@ export function applyThemeToH5Html(
     (studioOrigin || isLmsOfflineBundle) && !themedHtml.includes('http-equiv="Content-Security-Policy"')
       ? `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' ${allowedScriptOrigins} blob: data:; style-src 'unsafe-inline' ${allowedScriptOrigins} data:; font-src ${allowedScriptOrigins} data:; img-src 'self' ${studioOrigin} data: blob:; media-src 'self' ${studioOrigin} data: blob:; connect-src ${allowedConnectOrigins} data: blob:; worker-src blob:; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none';" />`
       : '';
-  const combinedHeadCss = `${cspMetaTag}${hybridLockCss}${artSkinTag}`;
+  const cinemaShellCss = opts?.cinemaShell
+    ? `<style id="alv-cinema-shell-css">
+  html, body, html:not([data-dsl-skin]), body:not([data-dsl-skin]) {
+    width: 100vw !important;
+    height: 100vh !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: hidden !important;
+    background: transparent !important;
+    background-color: transparent !important;
+    background-image: none !important;
+  }
+  .h5-stage > :not(.h5-body):not(#sim):not(.st-canvas),
+  .h5-header, .h5-hdr, .h5-head, .h5-top, .h5-topbar, .h5-badge, .h5-kicker, .h5-title, .h5-subtitle,
+  .st-header, .st-hdr, .st-caption, .h5-caption, .h5-footer,
+  .h5-stage > header, .h5-stage > h1, .h5-stage > h2 {
+    display: none !important;
+  }
+  .h5-stage {
+    position: fixed !important;
+    inset: 0 !important;
+    width: 100vw !important;
+    height: 100vh !important;
+    max-width: none !important;
+    max-height: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    background: transparent !important;
+    background-image: none !important;
+    display: flex !important;
+    flex-direction: column !important;
+  }
+  .h5-stage > .h5-body {
+    position: fixed !important;
+    inset: 0 !important;
+    box-sizing: border-box !important;
+    width: 100vw !important;
+    height: 100vh !important;
+    margin: 0 !important;
+    padding: 88px 32px 148px !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    background: transparent !important;
+    display: flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    overflow: hidden !important;
+  }
+  .h5-stage > .h5-body:has(canvas[data-cad3dviz="1"]),
+  .h5-stage > .h5-body:has(canvas[data-cyber3dviz="1"]),
+  .h5-stage > .h5-body:has(canvas[data-threeviz-el="1"]) {
+    padding: 0 !important;
+  }
+  .h5-stage > .h5-body > #sim,
+  .h5-stage > .h5-body > .st-canvas {
+    position: relative !important;
+    flex: 1 1 auto !important;
+    width: 100% !important;
+    height: 100% !important;
+    max-width: 1120px !important;
+    max-height: 100% !important;
+    min-height: 320px !important;
+    margin: 0 auto !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    background: transparent !important;
+  }
+  .h5-stage > .h5-body:has(canvas[data-cad3dviz="1"]) > #sim,
+  .h5-stage > .h5-body:has(canvas[data-cad3dviz="1"]) > .st-canvas,
+  .h5-stage > .h5-body:has(canvas[data-cyber3dviz="1"]) > #sim,
+  .h5-stage > .h5-body:has(canvas[data-cyber3dviz="1"]) > .st-canvas,
+  .h5-stage > .h5-body:has(canvas[data-threeviz-el="1"]) > #sim,
+  .h5-stage > .h5-body:has(canvas[data-threeviz-el="1"]) > .st-canvas {
+    position: fixed !important;
+    inset: 0 !important;
+    width: 100vw !important;
+    height: 100vh !important;
+    max-width: none !important;
+    max-height: none !important;
+    min-height: 100vh !important;
+  }
+  .h5-stage > .h5-body svg[data-threeviz-overlay="1"] {
+    position: absolute !important;
+    inset: 0 !important;
+    width: 100% !important;
+    height: 100% !important;
+    max-width: none !important;
+    max-height: none !important;
+  }
+  .h5-stage > .h5-body svg[viewBox]:not([data-threeviz-overlay="1"]) {
+    max-height: none !important;
+  }
+  html[data-cinema-theme="dark"] .ec-svg,
+  html[data-cinema-theme="dark"] svg {
+    filter: drop-shadow(0 6px 24px rgba(0, 0, 0, 0.35));
+  }
+  @media (max-width: 680px) {
+    .h5-stage > .h5-body {
+      padding: 112px 12px 150px !important;
+    }
+    .h5-stage > .h5-body:has(canvas[data-cad3dviz="1"]),
+    .h5-stage > .h5-body:has(canvas[data-cyber3dviz="1"]),
+    .h5-stage > .h5-body:has(canvas[data-threeviz-el="1"]) {
+      padding: 0 !important;
+    }
+  }
+</style>`
+    : '';
+  const seamlessSimCss =
+    isSeamlessSimCanvas && !opts?.cinemaShell
+      ? `<style id="alv-seamless-sim-canvas">
+  html, body, html:not([data-dsl-skin]), body:not([data-dsl-skin]) {
+    background: ${seamlessStudioBg} !important;
+    background-color: ${seamlessStudioBg} !important;
+    background-image: none !important;
+  }
+  html body .h5-stage {
+    display: flex !important;
+    flex-direction: column !important;
+    height: 100vh !important;
+    min-height: 100vh !important;
+    max-height: 100vh !important;
+    justify-content: flex-start !important;
+    padding: 14px 24px 64px 24px !important;
+    gap: 6px !important;
+    background: transparent !important;
+    background-image: none !important;
+  }
+  html body .h5-stage > .h5-header,
+  html body .h5-stage > .h5-hdr {
+    border-bottom: none !important;
+    padding-bottom: 0 !important;
+    margin-bottom: 0 !important;
+    flex-shrink: 0 !important;
+  }
+  html body:not([data-stage-mode="fixed"]) .h5-stage > .h5-body,
+  html body .h5-stage > .h5-body {
+    flex: 1 1 0% !important;
+    min-height: 0 !important;
+    height: 100% !important;
+    width: 100% !important;
+    display: flex !important;
+    flex-direction: column !important;
+    gap: 6px !important;
+    padding: 0 !important;
+    background: transparent !important;
+  }
+  html body .h5-stage > .h5-body > #sim,
+  html body .h5-stage > .h5-body > .st-canvas {
+    flex: 1 1 0% !important;
+    min-height: 260px !important;
+    height: 100% !important;
+    width: 100% !important;
+    background: transparent !important;
+    border: none !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+  }
+  html body .h5-stage > .h5-body svg[data-threeviz-overlay="1"] {
+    position: absolute !important;
+    inset: 0 !important;
+    width: 100% !important;
+    height: 100% !important;
+    max-width: none !important;
+    max-height: none !important;
+  }
+  html body .h5-stage > .h5-body > .st-caption {
+    flex-shrink: 0 !important;
+    background: transparent !important;
+    background-color: transparent !important;
+    border: none !important;
+    box-shadow: none !important;
+    padding: 2px 12px !important;
+    margin: 0 !important;
+  }
+  @media (max-aspect-ratio: 1/1) {
+    html body .h5-stage,
+    html body[data-stage-mode="fixed"] .h5-stage {
+      height: 100vh !important;
+      min-height: 100vh !important;
+      max-height: 100vh !important;
+      justify-content: flex-start !important;
+      padding: 18px 18px 88px 18px !important;
+    }
+    html body .h5-stage > .h5-body,
+    html body[data-stage-mode="fixed"] .h5-stage > .h5-body {
+      flex: 1 1 0% !important;
+      min-height: 0 !important;
+      height: 100% !important;
+      justify-content: flex-start !important;
+    }
+    html body .h5-stage > .h5-body > #sim,
+    html body .h5-stage > .h5-body > .st-canvas,
+    html body[data-stage-mode="fixed"] .h5-stage > .h5-body > #sim,
+    html body[data-stage-mode="fixed"] .h5-stage > .h5-body > .st-canvas {
+      flex: 1 1 0% !important;
+      min-height: 360px !important;
+      height: 100% !important;
+    }
+  }
+</style>`
+      : '';
+  const combinedHeadCss = `${cspMetaTag}${hybridLockCss}${artSkinTag}${seamlessSimCss}${cinemaShellCss}`;
   if (/<\/head>/i.test(themedHtml)) {
     themedHtml = themedHtml.replace(/<\/head>/i, `${combinedHeadCss}</head>`);
   } else {
@@ -6184,10 +7234,37 @@ export function applyThemeToH5Html(
     /<html([^>]*)>/i,
     `<html$1 data-studio-aspect="${targetAspect}"${artAttr}>`,
   );
+  // Legacy H5 fragments can put a shim before the document's doctype. Chrome
+  // then uses quirks mode and KaTeX silently falls back to raw LaTeX text.
+  if (!/^<!doctype html\s*>/i.test(themedHtml)) {
+    themedHtml = '<!doctype html>\n' + themedHtml.replace(/<!doctype html\s*>(?=\s*<html[\s>])/i, '');
+  }
   if (/<\/body>/i.test(themedHtml)) {
     return themedHtml.replace(/<\/body>/i, `${endScripts}</body>`);
   }
   return `${themedHtml}${endScripts}`;
+}
+
+/** Merge both cue timelines so a longer translation remains visible in full. */
+export function beatSubtitleEntries(beat: VideoBeat, startMs: number, durationMs: number, mode: SubtitleLanguageMode, maxWords = 6) {
+  const bilingual = mode.startsWith('bilingual');
+  const translation = mode.endsWith('ja') ? beat.narrationJa : mode.endsWith('zh') ? beat.narrationZh : beat.narrationEn;
+  const english = mode === 'en' || mode === 'bilingual';
+  const vi = splitVietnameseCaptions(beat.id, beat.narration, startMs, durationMs, maxWords);
+  if (mode === 'vi' || !translation?.trim()) return vi;
+  const translated = splitVietnameseCaptions(beat.id, translation, startMs, durationMs, maxWords + (english ? 2 : 0));
+  if (!bilingual || !vi.length) return translated;
+  const entries: {startMs:number; endMs:number; text:string}[] = [];
+  let i = 0, j = 0, cursor = startMs;
+  while (i < vi.length && j < translated.length) {
+    const first = vi[i], second = translated[j];
+    const endMs = Math.min(first.endMs, second.endMs);
+    entries.push({startMs:cursor, endMs, text:first.text + '\n' + second.text});
+    if (first.endMs === endMs) i++;
+    if (second.endMs === endMs) j++;
+    cursor = endMs;
+  }
+  return entries;
 }
 
 export function compileProjectSrt(
@@ -6198,38 +7275,9 @@ export function compileProjectSrt(
   let cursor = 0;
   const entries: Array<{ startMs: number; endMs: number; text: string }> = [];
   for (const beat of beats) {
-    const sourceText =
-      subtitleMode === 'en' && beat.narrationEn?.trim()
-        ? beat.narrationEn
-        : subtitleMode === 'ja' && beat.narrationJa?.trim()
-          ? beat.narrationJa
-          : subtitleMode === 'zh' && beat.narrationZh?.trim()
-            ? beat.narrationZh
-            : beat.narration;
-    const cues = splitVietnameseCaptions(beat.id, sourceText, cursor, beat.durationMs, maxWordsPerCue);
-    const secondaryCues =
-      subtitleMode === 'bilingual' && beat.narrationEn?.trim()
-        ? splitVietnameseCaptions(`${beat.id}_en`, beat.narrationEn, cursor, beat.durationMs, maxWordsPerCue + 2)
-        : subtitleMode === 'bilingual-ja' && beat.narrationJa?.trim()
-          ? splitVietnameseCaptions(`${beat.id}_ja`, beat.narrationJa, cursor, beat.durationMs, maxWordsPerCue)
-          : subtitleMode === 'bilingual-zh' && beat.narrationZh?.trim()
-            ? splitVietnameseCaptions(`${beat.id}_zh`, beat.narrationZh, cursor, beat.durationMs, maxWordsPerCue)
-            : [];
-
-    cues.forEach((cue, idx) => {
-      const secLine =
-        secondaryCues.length > 0
-          ? secondaryCues[Math.min(secondaryCues.length - 1, Math.floor((idx / Math.max(1, cues.length)) * secondaryCues.length))]?.text
-          : undefined;
-      entries.push({
-        startMs: cue.startMs,
-        endMs: cue.endMs,
-        text: secLine ? `${cue.text}\n${secLine}` : cue.text,
-      });
-    });
+    for (const entry of beatSubtitleEntries(beat, cursor, beat.durationMs, subtitleMode, maxWordsPerCue)) entries.push(entry);
     cursor += beat.durationMs;
   }
-
   return entries
     .map(
       (cue, idx) =>
@@ -6296,8 +7344,8 @@ export function sanitizeBeats(
   let prevImageLabels = new Set<string>();
 
   const filteredBeats = rawBeats
-    .filter((b) => typeof b.narration === 'string' && b.narration.trim().length > 0)
-    .slice(0, 24);
+    .filter((b) => typeof b.narration === 'string' && b.narration.trim().length > 0);
+  if (filteredBeats.length !== rawBeats.length) throw new Error('Kịch bản có cảnh thiếu lời giảng. Hãy sửa cảnh lỗi; không tự bỏ cảnh.');
   return filteredBeats
     .map((b, idx) => {
       const narration = (b.narration ?? '').replace(/\s+/g, ' ').trim();
@@ -6317,14 +7365,12 @@ export function sanitizeBeats(
         rawMode === 'image-focus'
           ? resolveValidImageAssetId(b.assetId, idx, fallbackAssetId, validImages)
           : undefined;
-      // Only Beat 1 (opening hook) should use static Canvas title-card; closing/summary beats MUST use diagram-2d so AI generates bespoke H5 closing visuals!
-      const isClosingTitleCard =
-        idx > 0 && idx === filteredBeats.length - 1 && filteredBeats.length >= 3 && rawMode === 'title-card';
-      const visualMode: BeatVisualMode = isClosingTitleCard
-        ? 'diagram-2d'
-        : rawMode === 'image-focus' && !resolvedAssetId && !hasPendingQuery
-          ? 'diagram-2d'
-          : rawMode;
+      // Retire static non-AI Canvas title-card & legacy diagram-2d on newly parsed storyboards:
+      // every non-photo scene (including Opening #1 & Closing) defaults to bespoke AI `h5-scene`!
+      const visualMode: BeatVisualMode =
+        rawMode === 'image-focus' && (resolvedAssetId || hasPendingQuery)
+          ? 'image-focus'
+          : 'h5-scene';
 
       const rawAnns: VectorAnnotation[] = Array.isArray(b.annotations)
         ? b.annotations.slice(0, 4).map((a, aIdx) => {
@@ -6491,16 +7537,16 @@ export function sanitizeBeats(
       const stageShell = validStageShell(b.stageShell);
       const visualConcept =
         typeof b.visualConcept === 'string' && b.visualConcept.trim()
-          ? b.visualConcept.replace(/\s+/g, ' ').trim().slice(0, 260)
+          ? b.visualConcept.replace(/\s+/g, ' ').trim()
           : undefined;
       const animationAction =
         typeof b.animationAction === 'string' && b.animationAction.trim()
-          ? b.animationAction.replace(/\s+/g, ' ').trim().slice(0, 220)
+          ? b.animationAction.replace(/\s+/g, ' ').trim()
           : undefined;
       const rawEngineHint =
         typeof b.engineHint === 'string' ? b.engineHint.trim().slice(0, 64) : '';
       const engineHint =
-        /^(?:custom-svg-metaphor|[A-Z][A-Za-z0-9]*(?:\.[A-Za-z0-9]+)?)$/.test(rawEngineHint)
+        /^(?:custom-svg-metaphor|decision-tree|echarts-compare|elk-diagram|live-code-sim|comparison-split|timeline-steps|[A-Z][A-Za-z0-9]*(?:\.[A-Za-z0-9]+)?)$/.test(rawEngineHint)
           ? rawEngineHint
           : undefined;
 
@@ -6515,7 +7561,7 @@ export function sanitizeBeats(
             ? b.compareAssetId
             : undefined,
         photoOverlay: validOverlay(b.photoOverlay),
-        diagramPreset: b.diagramPreset || 'pile-group-stress',
+        diagramPreset: b.diagramPreset,
         diagramLabels: Array.isArray(b.diagramLabels)
           ? b.diagramLabels.filter((x): x is string => typeof x === 'string').slice(0, 6)
           : undefined,
@@ -6536,9 +7582,10 @@ export function sanitizeBeats(
         visualConcept,
         animationAction,
         engineHint,
+        visualPlan: b.visualPlan,
         sourceRef:
           typeof b.sourceRef === 'string' && b.sourceRef.trim()
-            ? b.sourceRef.trim().slice(0, 80)
+            ? b.sourceRef.trim()
             : undefined,
         sourceAnchor:
           typeof b.sourceAnchor === 'string' && b.sourceAnchor.trim()
@@ -6546,7 +7593,7 @@ export function sanitizeBeats(
             : undefined,
         sourceExcerpt:
           typeof b.sourceExcerpt === 'string' && b.sourceExcerpt.trim()
-            ? b.sourceExcerpt.trim().slice(0, 950)
+            ? b.sourceExcerpt.trim()
             : undefined,
         focusX: clamp01(b.focusX, 0.5),
         focusY: clamp01(b.focusY, 0.45),
@@ -6641,17 +7688,17 @@ export function createStarterReelProject(): LectureVideoProject {
     },
     {
       id: 'beat_3',
-      title: '3. Khi đặt nhiều cọc quá sát (< 3D)',
+      title: '3. Vùng ứng suất của các cọc ở gần nhau',
       visualMode: 'diagram-2d',
       diagramPreset: 'pile-group-stress',
-      diagramLabels: ['Đáy tầng hầm', 'Khoảng cách cọc < 3D', 'Chồng lấn ứng suất'],
+      diagramLabels: ['Đáy tầng hầm', 'Các cọc ở gần nhau', 'Chồng lấn ứng suất'],
       diagramStage: 2,
       focusX: 0.5,
       focusY: 0.5,
       zoomFrom: 1.0,
       zoomTo: 1.06,
       narration:
-        'Nhưng khi chúng ta bố trí các cọc quá sát nhau, khoảng cách tim cọc nhỏ hơn ba lần đường kính, các củ hành áp lực lập tức lấn chồng lên nhau.',
+        'Khi các cọc ở gần nhau, vùng đất chịu ảnh hưởng của các cọc có thể chồng lấn. Hình tô màu minh họa phần giao nhau của các vùng này.',
       durationMs: 9400,
       annotations: [
         {
@@ -6659,7 +7706,7 @@ export function createStarterReelProject(): LectureVideoProject {
           type: 'callout',
           x: 0.5,
           y: 0.31,
-          label: 'Khoảng cách cọc < 3D',
+          label: 'Các cọc ở gần nhau',
           color: '#C2410C',
         },
       ],
@@ -6676,7 +7723,7 @@ export function createStarterReelProject(): LectureVideoProject {
       zoomFrom: 1.0,
       zoomTo: 1.08,
       narration:
-        'Lúc này toàn bộ cụm cọc và khối đất kẹp giữa hoạt động như một khối móng ảo khổng lồ, đè võng tầng đất yếu bên dưới gây lún lệch nghiêm trọng.',
+        'Mô hình móng ảo, hay móng tương đương, cho phép xét tải của nhóm cọc truyền xuống từng lớp đất để ước tính độ lún. Đường cong trong hình được phóng đại để thấy biến dạng.',
       durationMs: 9600,
       annotations: [
         {
@@ -6686,24 +7733,24 @@ export function createStarterReelProject(): LectureVideoProject {
           y: 0.33,
           w: 0.52,
           h: 0.4,
-          label: 'Móng ảo',
+          label: 'Phạm vi nhóm cọc',
           color: '#B91C1C',
         },
       ],
     },
     {
       id: 'beat_5',
-      title: '5. Quy tắc thiết kế chuẩn cho kỹ sư',
+      title: '5. Cần dữ liệu gì để ước tính độ lún?',
       visualMode: 'diagram-2d',
-      diagramPreset: 'comparison-split',
-      diagramLabels: ['Khoảng cách < 3D: Lún mạnh', 'Khoảng cách ≥ 3D–4D: An toàn', 'Kiểm tra hệ số hiệu ứng nhóm'],
+      diagramPreset: 'pile-group-stress',
+      diagramLabels: ['Tải truyền xuống nhóm cọc', 'Lớp đất chịu tải', 'Móng tương đương'],
       diagramStage: 3,
       focusX: 0.5,
       focusY: 0.5,
       zoomFrom: 1.0,
       zoomTo: 1.04,
       narration:
-        'Vì vậy trong thiết kế nền móng, kỹ sư luôn giữ khoảng cách tim cọc từ ba đến bốn lần đường kính và kiểm toán độ lún tổng thể của cả khối móng ảo.',
+        'Muốn ước tính độ lún, cần biết tải trọng tác dụng, kích thước nhóm cọc và đặc trưng của các lớp đất. Riêng khoảng cách giữa hai cọc chưa đủ để kết luận.',
       durationMs: 9500,
       annotations: [
         {
@@ -6711,7 +7758,7 @@ export function createStarterReelProject(): LectureVideoProject {
           type: 'callout',
           x: 0.5,
           y: 0.25,
-          label: 'Chuẩn thiết kế: S ≥ 3D – 4D',
+          label: 'Tải trọng và địa tầng',
           color: '#0F766E',
         },
       ],
@@ -6723,7 +7770,7 @@ export function createStarterReelProject(): LectureVideoProject {
     title: 'Mẫu chuẩn Reels 9:16 — Tương tác ứng suất nhóm cọc (Móng ảo)',
     domain: 'Xây dựng & Nền móng',
     prompt:
-      'Giải thích cơ chế tương tác ứng suất giữa các cọc trong nhóm khi khoảng cách nhỏ hơn 3D, tạo thành móng ảo đè võng tầng đất yếu.',
+      'Minh họa tương tác của nhóm cọc và giải thích các dữ liệu cần có để ước tính độ lún.',
     aspectRatio: '9:16',
     stylePreset: 'reel-explainer',
     themeId: 'cream-editorial',
@@ -7205,11 +8252,27 @@ export function sanitizeH5Html(rawHtml: string): string {
       } catch (_) {}
     });
   }
+  function autoFitPortraitStage() {
+    try {
+      if (window.innerWidth >= window.innerHeight) return;
+      var stage = document.querySelector('.h5-stage');
+      if (!stage) return;
+      stage.style.zoom = '';
+      var safeH = window.innerHeight - 10;
+      if (stage.scrollHeight > safeH + 10) {
+        var ratio = Math.max(0.58, Math.min(0.98, safeH / stage.scrollHeight));
+        stage.style.zoom = ratio.toFixed(3);
+      }
+    } catch (_) {}
+  }
   window.addEventListener('DOMContentLoaded', function() {
-    setTimeout(autoFitSvgNodeBoxes, 60);
+    setTimeout(function() { autoFitSvgNodeBoxes(); autoFitPortraitStage(); }, 60);
   });
   window.addEventListener('load', function() {
-    setTimeout(autoFitSvgNodeBoxes, 120);
+    setTimeout(function() { autoFitSvgNodeBoxes(); autoFitPortraitStage(); }, 140);
+  });
+  window.addEventListener('resize', function() {
+    setTimeout(autoFitPortraitStage, 80);
   });
   window.__svgAutoFitShim = true;
   window.addEventListener('message', function(e) {
@@ -7235,8 +8298,13 @@ export function sanitizeH5Html(rawHtml: string): string {
       : `${arcShim}${html}`;
   }
 
-  // Ensure standard postMessage seek bridge exists even if AI only defined window.__seek
-  if (!/event\.data\.type\s*===\s*['"]seek['"]|e\.data\s*&&\s*e\.data\.type\s*===\s*['"]seek['"]/i.test(html)) {
+  // The SVG compatibility shim listens for seek to update its particles only.
+  // Stored scenes may already include that shim from an earlier save.
+  const hasSceneSeekListener = Array.from(html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi), ([, body]) => body)
+    .some(body => !body.includes('window.__svgArcFlagShim = true') &&
+      /(?:addEventListener\s*\(\s*['"]message['"]|\bonmessage\s*=)/.test(body) &&
+      /(?:\.type\s*={2,3}\s*['"]seek['"]|['"]seek['"]\s*={2,3}\s*[\w.]+\.type)/.test(body));
+  if (!hasSceneSeekListener) {
     const bridge = `
 <script>
 (function(){
@@ -7258,95 +8326,4 @@ export function sanitizeH5Html(rawHtml: string): string {
   return html;
 }
 
-/**
- * Cleanly strips outer LaTeX math delimiters ($$...$$, $...$, \[...\], \(...\))
- * when teachers paste formulas directly from ChatGPT, Overleaf, or Word.
- */
-export function stripOuterLatexDelimiters(raw: string): string {
-  let s = raw.trim();
-  if (s.startsWith('$$') && s.endsWith('$$') && s.length > 4) {
-    s = s.slice(2, -2).trim();
-  } else if (s.startsWith('$') && s.endsWith('$') && s.length > 2) {
-    s = s.slice(1, -1).trim();
-  } else if (s.startsWith('\\[') && s.endsWith('\\]') && s.length > 4) {
-    s = s.slice(2, -2).trim();
-  } else if (s.startsWith('\\(') && s.endsWith('\\)') && s.length > 4) {
-    s = s.slice(2, -2).trim();
-  }
-  return s;
-}
-
-/**
- * Safely replaces a KaTeX / MathViz.renderTex LaTeX formula inside `h5Html`
- * while preserving JS string escaping (`\\frac`, `\\hat{\\theta}`, quotes) so
- * edited formulas persist cleanly to PostgreSQL, MP4 1080p, and offline HTML5 LMS.
- */
-export function replaceLatexInH5Html(
-  h5Html: string,
-  origTex: string,
-  nextTex: string,
-  targetElementId?: string,
-): { html: string; replaced: boolean } {
-  const cleanOrig = stripOuterLatexDelimiters(origTex);
-  const cleanNext = stripOuterLatexDelimiters(nextTex);
-  if (!cleanNext || cleanOrig === cleanNext) {
-    return { html: h5Html, replaced: false };
-  }
-
-  const escapeForJsDouble = (s: string) =>
-    s.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\r?\n/g, ' ');
-  const escapeForJsSingle = (s: string) =>
-    s.replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/\r?\n/g, ' ');
-
-  // 1. Exact JS double-quoted literal match (most common: MathViz.renderTex("#box", "BIC = ..."))
-  const origJsDouble = escapeForJsDouble(cleanOrig);
-  const nextJsDouble = escapeForJsDouble(cleanNext);
-  if (cleanOrig && h5Html.includes(`"${origJsDouble}"`)) {
-    return {
-      html: h5Html.replace(`"${origJsDouble}"`, `"${nextJsDouble}"`),
-      replaced: true,
-    };
-  }
-
-  // 2. Exact JS single-quoted literal match
-  const origJsSingle = escapeForJsSingle(cleanOrig);
-  const nextJsSingle = escapeForJsSingle(cleanNext);
-  if (cleanOrig && h5Html.includes(`'${origJsSingle}'`)) {
-    return {
-      html: h5Html.replace(`'${origJsSingle}'`, `'${nextJsSingle}'`),
-      replaced: true,
-    };
-  }
-
-  // 3. Substring match on JS-escaped form (e.g., inside template literal or concatenated string)
-  if (cleanOrig && h5Html.includes(origJsDouble)) {
-    return {
-      html: h5Html.replace(origJsDouble, nextJsDouble),
-      replaced: true,
-    };
-  }
-
-  // 4. Raw unescaped match (e.g., String.raw`...` or data-tex="...")
-  if (cleanOrig && h5Html.includes(cleanOrig)) {
-    return {
-      html: h5Html.replace(cleanOrig, cleanNext),
-      replaced: true,
-    };
-  }
-
-  // 5. Fallback by target container ID inside MathViz.renderTex("#id", "...")
-  if (targetElementId) {
-    const safeId = targetElementId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const re = new RegExp(
-      `(renderTex\\s*\\(\\s*['"\`]#${safeId}['"\`]\\s*,\\s*)(['"\`])(?:\\\\.|(?!\\2)[\\s\\S])*?\\2`,
-    );
-    if (re.test(h5Html)) {
-      return {
-        html: h5Html.replace(re, `$1"${nextJsDouble}"`),
-        replaced: true,
-      };
-    }
-  }
-
-  return { html: h5Html, replaced: false };
-}
+export {replaceLatexInH5Html, stripOuterLatexDelimiters} from './h5-formula-source';

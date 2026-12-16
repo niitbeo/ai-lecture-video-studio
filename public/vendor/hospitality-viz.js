@@ -1,9 +1,9 @@
 /* AI Lecture Video Studio — Offline Tourism, Hotel & F&B Management Engine (HospitalityViz)
- * Deterministic 60fps SVG simulations for:
+ * Browser models and diagrams for:
  *   1. HospitalityViz.tableSetting — 5-Star European Fine-Dining / Asian Banquet cm blueprint
  *   2. HospitalityViz.tourCosting  — Tour Operator Net/Gross/FOC/Break-Even Pricing Calculator
  *   3. HospitalityViz.revparKpi    — Hotel Revenue Management (Occupancy%, ADR, RevPAR = ADR × Occ)
- * Zero external CDN. Zero AI arithmetic hallucination. 60fps window.__seek(p) compatible.
+ * Locally bundled. Scene controllers support window.__seek(p).
  */
 (function (global) {
   'use strict';
@@ -234,195 +234,272 @@
   // ---- 2. Tour Operator Pricing & Break-Even Calculator ----
   function computeTourCosting(opts) {
     opts = opts || {};
-    var pax = Math.max(1, Math.round(Number(opts.pax !== undefined ? opts.pax : opts.guests !== undefined ? opts.guests : 20) || 20));
-    var foc = Math.max(0, Math.round(Number(opts.foc !== undefined ? opts.foc : opts.freePax !== undefined ? opts.freePax : 1) || 0));
-    var marginPct = Number(
-      opts.marginPct !== undefined ? opts.marginPct :
-      opts.markupPct !== undefined ? opts.markupPct :
-      opts.profitPct !== undefined ? opts.profitPct : 15
-    );
-    if (!Number.isFinite(marginPct) || marginPct < 0) marginPct = 15;
-
-    var rawList = (Array.isArray(opts.items) && opts.items.length)
-      ? opts.items
-      : (Array.isArray(opts.costs) && opts.costs.length)
-        ? opts.costs
-        : [
-            { name: 'Xe du lịch + Xăng dầu (3N2Đ)', mode: 'fixed', cost: 14000000 },
-            { name: 'Hướng dẫn viên suốt tuyến', mode: 'fixed', cost: 4500000 },
-            { name: 'Khách sạn 4★ (2 đêm/khách)', mode: 'per-pax', cost: 1600000 },
-            { name: 'Ăn uống + Vé tham quan', mode: 'per-pax', cost: 1250000 },
-          ];
-
-    var hasAnyExplicitMode = rawList.some(function (it) {
-      return it && (it.mode !== undefined || it.type !== undefined || it.category !== undefined || typeof it.isFixed === 'boolean');
-    });
-
-    var normItems = rawList.map(function (it) {
-      var nm = String((it && (it.name || it.label || it.item || it.title)) || 'Hạng mục');
-      var rawC = Number(it && (it.cost !== undefined ? it.cost : it.amount !== undefined ? it.amount : it.price !== undefined ? it.price : it.value)) || 0;
-      var mRaw = String((it && (it.mode || it.type || it.category)) || '').toLowerCase();
-      var isFixed = Boolean(it && it.isFixed === true) || /fixed|cố\s*định|đoàn|total/.test(mRaw);
-      if (!hasAnyExplicitMode) {
-        isFixed = /thuê\s*xe|\bxe\s*\d+|vận\s*chuyển|hướng\s*dẫn\s*viên|\bhdv\b|tàu\s*riêng|cano|điều\s*hành|gala|âm\s*thanh/i.test(nm);
-      }
-      return { name: nm, mode: isFixed ? 'fixed' : 'per-pax', cost: rawC };
-    });
-
-    var maxCost = 0;
-    normItems.forEach(function (it) { if (it.cost > maxCost) maxCost = it.cost; });
-    var unit = String(opts.unit || opts.currency || '');
-    if (!unit) {
-      if (maxCost > 0 && maxCost < 1500 && /usd|\$/i.test(String(opts.title || ''))) unit = ' USD';
-      else if (maxCost > 0 && maxCost < 50000) unit = 'k đ';
-      else unit = ' đ';
-    } else if (unit.charAt(0) !== ' ') {
-      unit = ' ' + unit;
+    function readNumber(record, names) {
+      var result = null;
+      names.forEach(function (key) {
+        var raw = record[key];
+        if (raw === undefined || raw === null) return;
+        if ((typeof raw !== 'number' && typeof raw !== 'string') || !String(raw).trim() ||
+            !Number.isFinite(Number(raw)) || Number(raw) < 0) {
+          throw new Error('Giá tour: giá trị không hợp lệ (' + key + ').');
+        }
+        var value = Number(raw);
+        if (result !== null && result !== value) throw new Error('Giá tour: dữ liệu mâu thuẫn (' + key + ').');
+        result = value;
+      });
+      return result;
     }
-
-    var totalFixed = 0, varPerPerson = 0;
-    normItems.forEach(function (it) {
-      if (it.mode === 'fixed') totalFixed += it.cost;
-      else varPerPerson += it.cost;
+    var pax = readNumber(opts, ['pax', 'guests']);
+    var foc = readNumber(opts, ['foc', 'freePax']);
+    var markup = readNumber(opts, ['markupPct', 'marginPct', 'profitPct']);
+    if ((pax !== null && !Number.isSafeInteger(pax)) || (foc !== null && !Number.isSafeInteger(foc))) {
+      throw new Error('Giá tour: số khách phải là số nguyên.');
+    }
+    var rawItems = opts.items === undefined ? opts.costs : opts.items;
+    if (rawItems != null && !Array.isArray(rawItems)) throw new Error('Giá tour: danh sách chi phí không hợp lệ.');
+    var items = (rawItems || []).map(function (row) {
+      if (!row || typeof row !== 'object') throw new Error('Giá tour: dòng chi phí không hợp lệ.');
+      var name = String(row.name || row.label || row.item || row.title || '').trim();
+      var cost = readNumber(row, ['cost','amount','price','value']);
+      var mode = String(row.mode || row.type || row.category || '').toLowerCase().trim();
+      if (/^(fixed|cố định|theo đoàn|đoàn|total)$/.test(mode)) mode = 'fixed';
+      else if (/^(per[- ]pax|per[- ]person|variable|biến đổi|theo khách|mỗi khách)$/.test(mode)) mode = 'per-pax';
+      else if (mode) throw new Error('Giá tour: loại chi phí không rõ ở dòng ' + name + '.');
+      if (typeof row.isFixed === 'boolean') {
+        var explicit = row.isFixed ? 'fixed' : 'per-pax';
+        if (mode && mode !== explicit) throw new Error('Giá tour: loại chi phí mâu thuẫn ở dòng ' + name + '.');
+        mode = explicit;
+      }
+      return {name:name, mode:mode || null, cost:cost};
     });
-    var totalTravelers = pax + foc;
-    var totalNetCost = totalFixed + varPerPerson * totalTravelers;
-    var netPerPax = Math.round(totalNetCost / pax);
-    var grossPerPax = Math.round(netPerPax * (1 + marginPct / 100));
-    var profitPerPax = grossPerPax - netPerPax;
-    var totalProfit = profitPerPax * pax;
-    var contribPerPax = Math.max(1, grossPerPax - varPerPerson);
-    var breakEvenPax = totalFixed > 0
-      ? Math.ceil((totalFixed + varPerPerson * foc) / contribPerPax)
-      : Math.max(1, Math.ceil((varPerPerson * foc) / contribPerPax));
-
-    return {
-      pax: pax, foc: foc, marginPct: marginPct, unit: unit,
-      totalFixed: totalFixed, varPerPerson: varPerPerson,
-      netPerPax: netPerPax, grossPerPax: grossPerPax,
-      profitPerPax: profitPerPax, totalProfit: totalProfit,
-      breakEvenPax: breakEvenPax, items: normItems,
-    };
+    var complete = items.length > 0 && items.every(function (it) { return it.mode && it.cost !== null; });
+    var fixed = null, variable = null;
+    if (complete) {
+      fixed = 0;
+      variable = 0;
+      items.forEach(function (it) {
+        if (it.mode === 'fixed') fixed += it.cost;
+        else variable += it.cost;
+      });
+    }
+    var unit = String(opts.unit || opts.currency || '').trim();
+    var total = complete && pax !== null && (variable === 0 || foc !== null)
+      ? fixed + variable * (pax + (foc || 0)) : null;
+    var net = pax > 0 && total !== null ? total / pax : null;
+    var price = net !== null && markup !== null ? net * (100 + markup) / 100 : null;
+    // Quote in the currency's smallest unit. Generic classroom units keep the unrounded price.
+    var decimals = null;
+    if (/^(?:đ|đồng|vnd|₫)$/i.test(unit)) decimals = 0;
+    else if (/^(?:nghìn đ(?:ồng)?|ngàn đ(?:ồng)?|k ?đ)$/i.test(unit)) decimals = 3;
+    else if (/^[a-z]{3}$/i.test(unit)) decimals = new Intl.NumberFormat('vi', {style:'currency', currency:unit.toUpperCase()}).resolvedOptions().maximumFractionDigits;
+    if (price !== null && decimals !== null) {
+      // Shift the decimal exponent to avoid rounding 1.005 USD down to 1.00.
+      var shifts = price.toString().split('e');
+      price = Math.round(Number(shifts[0] + 'e' + ((Number(shifts[1]) || 0) + decimals))) / Math.pow(10, decimals);
+    }
+    var profit = price !== null ? price * pax - total : null;
+    var breakEven = null;
+    if (price !== null) {
+      var overhead = fixed + variable * (foc || 0);
+      var contribution = price - variable;
+      if (contribution > 0) {
+        var threshold = overhead / contribution;
+        var nearest = Math.round(threshold);
+        // Handle adjacent decimal representations at an integer crossing.
+        if (Math.abs(threshold-nearest) <= Number.EPSILON * Math.max(1,threshold) * 4) threshold = nearest;
+        breakEven = Math.max(1, Math.ceil(threshold));
+      } else if (contribution === 0 && overhead === 0) breakEven = 1;
+    }
+    if ([fixed,variable,total,net,price,profit,breakEven].some(function (v) {return v !== null && !Number.isFinite(v);}) ||
+        (breakEven !== null && !Number.isSafeInteger(breakEven))) throw new Error('Giá tour: kết quả vượt phạm vi số.');
+    return {pax:pax, foc:foc, marginPct:markup, unit:unit ? ' ' + unit : ' đv tiền',
+      totalFixed:fixed, varPerPerson:variable, totalNetCost:total, netPerPax:net, grossPerPax:price,
+      profitPerPax:profit !== null ? profit / pax : null, totalProfit:profit, breakEvenPax:breakEven, items:items};
   }
 
   function tourCosting(target, opts) {
     var host = elOf(target);
-    if (!host) return { setProgress: function () {}, update: function () {} };
-    var isDark = detectDark(host, opts);
-    var c = themeColors(isDark);
-    var m = computeTourCosting(opts);
-    var title = (opts && opts.title) || ('Chiết tính Giá Tour (' + m.pax + ' khách + ' + m.foc + ' FOC)');
-
-    var vbW = 540, vbH = 310;
-    host.innerHTML = '';
-    var svg = makeEl('svg', {
-      'data-vendor-viz': 'hospitality-tour',
-      viewBox: '0 0 ' + vbW + ' ' + vbH, width: '100%', height: '100%', preserveAspectRatio: 'xMidYMid meet',
-      style: 'display:block;border-radius:12px;background:' + c.bg + ';border:1px solid ' + c.border + ';font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;',
-    });
-
-    svg.appendChild(makeEl('text', { x: 16, y: 22, fill: c.ink, 'font-size': '11.4', 'font-weight': '800' }, safeTrunc(title, 38)));
-    svg.appendChild(makeEl('text', { x: vbW - 16, y: 22, 'text-anchor': 'end', fill: c.ok, 'font-size': '10', 'font-weight': '800' },
-      'Hòa vốn: ' + m.breakEvenPax + ' khách · Lãi: +' + m.marginPct + '%'));
-
-    // Cost breakdown rows (up to 5 items)
-    var visibleItems = m.items.slice(0, 5);
-    var rowStep = visibleItems.length >= 5 ? 32 : 34;
-    var y0 = 40;
-    var rowEls = [];
-    visibleItems.forEach(function (it, idx) {
-      var y = y0 + idx * rowStep;
-      var perPaxShare = it.mode === 'fixed' ? Math.round(it.cost / m.pax) : Math.round((it.cost * (m.pax + m.foc)) / m.pax);
-      var g = makeEl('g', { opacity: '1' });
-      g.appendChild(makeEl('rect', { x: 16, y: y, width: vbW - 32, height: 28, rx: 6, fill: c.panel, stroke: c.border, 'stroke-width': '0.9' }));
-      g.appendChild(makeEl('rect', { x: 23, y: y + 6, width: 54, height: 16, rx: 4, fill: it.mode === 'fixed' ? 'rgba(37,99,235,0.16)' : 'rgba(13,148,136,0.16)' }));
-      g.appendChild(makeEl('text', { x: 50, y: y + 17, 'text-anchor': 'middle', fill: it.mode === 'fixed' ? c.blue : c.teal, 'font-size': '8.0', 'font-weight': '800' }, it.mode === 'fixed' ? 'CỐ ĐỊNH' : 'BIẾN ĐỔI'));
-      g.appendChild(makeEl('text', { x: 85, y: y + 17.5, fill: c.ink, 'font-size': '9.4', 'font-weight': '700' }, safeTrunc(it.name, 26)));
-      g.appendChild(makeEl('text', { x: 388, y: y + 17.5, 'text-anchor': 'end', fill: c.muted, 'font-size': '9.0', 'font-weight': '700' }, fmtNum(it.cost) + m.unit));
-      g.appendChild(makeEl('text', { x: 514, y: y + 17.5, 'text-anchor': 'end', fill: c.ink, 'font-size': '9.6', 'font-weight': '800' }, fmtNum(perPaxShare) + m.unit + '/k'));
-      svg.appendChild(g);
-      rowEls.push({ el: g, idx: idx });
-    });
-
-    // Bottom 3 Pricing Summary Cards
-    var sumY = 216;
-    var cards = [
-      { lbl: 'GIÁ NET / KHÁCH (' + m.pax + '+' + m.foc + ' FOC)', val: fmtNum(m.netPerPax) + m.unit, col: c.blue },
-      { lbl: 'GIÁ BÁN GROSS (+' + m.marginPct + '%)', val: fmtNum(m.grossPerPax) + m.unit, col: c.ok },
-      { lbl: 'TỔNG LÃI ĐOÀN (' + m.pax + ' KHÁCH)', val: fmtNum(m.totalProfit) + m.unit, col: c.accent },
-    ];
-    var sumG = makeEl('g', { opacity: '1' });
-    cards.forEach(function (cd, i) {
-      var cx = 16 + i * 172;
-      sumG.appendChild(makeEl('rect', { x: cx, y: sumY, width: 164, height: 76, rx: 9, fill: c.panel, stroke: cd.col, 'stroke-width': '1.4' }));
-      sumG.appendChild(makeEl('text', { x: cx + 10, y: sumY + 22, fill: c.muted, 'font-size': '8.0', 'font-weight': '800' }, safeTrunc(cd.lbl, 26)));
-      sumG.appendChild(makeEl('text', { x: cx + 10, y: sumY + 52, fill: cd.col, 'font-size': cd.val.length > 13 ? '12.2' : '13.5', 'font-weight': '900' }, cd.val));
-    });
-    svg.appendChild(sumG);
-    host.appendChild(svg);
-
-    function setProgress(p) {
-      var cl = clamp(Number(p) || 0, 0, 1);
-      rowEls.forEach(function (r) {
-        r.el.setAttribute('opacity', clamp((cl + 0.16 - r.idx * 0.1) / 0.24, 0.25, 1).toFixed(2));
-      });
-      sumG.setAttribute('opacity', clamp((cl - 0.32) / 0.28, 0.3, 1).toFixed(2));
+    if (!host) return {setProgress:function () {}, update:function () {}};
+    var c = themeColors(detectDark(host, opts));
+    var m;
+    try {
+      m = computeTourCosting(opts);
+    } catch (error) {
+      host.textContent = error.message;
+      (global.__H5_CONTRACT_ERRORS__ || (global.__H5_CONTRACT_ERRORS__ = [])).push(error.message);
+      throw error;
     }
-    setProgress(0.92);
-    return { setProgress: setProgress, update: setProgress, metrics: m };
+    var format = new Intl.NumberFormat('vi-VN', {maximumFractionDigits:6});
+    var money = function (v) { return v === null ? 'Chưa xác định' : format.format(v) + m.unit; };
+    // The phone player scales a 540px stage into the space left by player controls.
+    if (!document.getElementById('hospitality-tour-layout')) {
+      var style = document.createElement('style');
+      style.id = 'hospitality-tour-layout';
+      style.textContent = '@media(max-aspect-ratio:1/1){[data-vendor-viz="hospitality-tour"]{--tour-font:clamp(16px,4.2vw,32px);--tour-card:43%}}';
+      document.head.appendChild(style);
+    }
+    var box = document.createElement('section');
+    box.setAttribute('data-vendor-viz','hospitality-tour');
+    box.style.cssText = 'box-sizing:border-box;width:100%;max-height:100%;overflow:auto;min-width:0;padding:clamp(8px,2vmin,18px);font:var(--tour-font,clamp(16px,2.6vmin,19px))/1.32 system-ui;color:' + c.ink + ';background:' + c.bg;
+    function add(tag, parent, text, style) {
+      var el = document.createElement(tag);
+      el.textContent = text;
+      el.style.cssText = style || '';
+      parent.appendChild(el);
+      return el;
+    }
+    add('strong', box, opts && opts.title || 'Chiết tính giá tour');
+    var facts = [];
+    if (m.pax !== null) facts.push(m.pax + ' khách trả tiền');
+    if (m.foc !== null) facts.push(m.foc + ' khách miễn phí');
+    if (m.marginPct !== null) facts.push('Cộng ' + format.format(m.marginPct) + '% trên giá vốn');
+    if (facts.length) add('p', box, facts.join(' · '), 'margin:.3em 0;color:' + c.muted).setAttribute('data-tour-facts','');
+    var rows = m.items.map(function (it) {
+      var row = add('div', box, '', 'display:flex;align-items:baseline;gap:1em;padding:.28em 0;border-bottom:1px solid ' + c.border);
+      row.setAttribute('data-tour-item','');
+      add('span',row,it.name || 'Khoản chưa có tên','flex:1;overflow-wrap:anywhere');
+      var basis = it.mode === 'fixed' ? '/đoàn' : it.mode === 'per-pax' ? '/người đi' : ' · chưa rõ cách tính';
+      add('span',row,money(it.cost) + basis,'text-align:right');
+      return row;
+    });
+    var missing = [];
+    if (!m.items.length) missing.push('các khoản chi phí');
+    if (m.items.some(function (it) {return it.cost === null || !it.mode;})) missing.push('số tiền và cách tính theo đoàn hoặc theo người');
+    if (m.pax === null) missing.push('số khách trả tiền');
+    if (m.foc === null && m.varPerPerson !== 0) missing.push('số khách miễn phí');
+    if (m.marginPct === null) missing.push('tỷ lệ cộng trên giá vốn');
+    if (missing.length) add('p',box,'Còn thiếu ' + missing.join(', ') + '.', 'color:' + c.accent);
+    if (m.pax === 0) add('p',box,'Đoàn chưa có khách trả tiền để phân bổ giá vốn.');
+    var totals = add('div', box, '', 'display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,var(--tour-card,155px)),1fr));gap:.45em;margin-top:.5em');
+    function result(label, value) {
+      var item = add('div',totals,'','padding:.35em .55em;border-radius:5px;background:' + c.panel);
+      item.setAttribute('data-tour-result','');
+      add('div',item,label,'font-size:1em;color:' + c.muted);
+      add('strong',item,value);
+    }
+    if (m.totalNetCost !== null) result('Chi phí đoàn', money(m.totalNetCost));
+    if (m.netPerPax !== null) result('Giá vốn / khách trả tiền', money(m.netPerPax));
+    if (m.grossPerPax !== null) {
+      result('Giá bán / khách trả tiền', money(m.grossPerPax));
+      result('Lãi đoàn', money(m.totalProfit));
+      result('Hòa vốn tại giá bán này', m.breakEvenPax === null ? 'Không đạt' : m.breakEvenPax + ' khách trả tiền');
+    }
+    host.replaceChildren(box);
+    // Keep every cost in the document. During playback pan the overflow on the scene clock.
+    function setProgress(value) {
+      var p = clamp(Number(value) || 0,0,1);
+      var overflow = box.scrollHeight - box.clientHeight;
+      if (overflow > 0) box.scrollTop = overflow * p;
+      rows.forEach(function (row,i) {
+        row.style.fontWeight = Math.min(rows.length - 1,Math.floor(p * rows.length)) === i ? '650' : '400';
+      });
+    }
+    setProgress(0);
+    return {setProgress:setProgress, update:setProgress, metrics:m};
   }
 
   // ---- 3. Hotel Revenue Management KPI (Occupancy%, ADR, RevPAR = ADR × Occ%) ----
   function computeRevPar(opts) {
     opts = opts || {};
-    var rawOcc = opts.occPct !== undefined ? opts.occPct : opts.occupancyPct !== undefined ? opts.occupancyPct : opts.occupancy !== undefined ? opts.occupancy : opts.occ;
-    var hasExplicitOcc = rawOcc !== undefined && rawOcc !== null && Number.isFinite(Number(rawOcc));
-    var rawAdr = opts.adr !== undefined ? Number(opts.adr) : NaN;
-    var hasExplicitAdr = Number.isFinite(rawAdr) && rawAdr > 0;
-    var hasExplicitTotal = Boolean(opts.totalRooms !== undefined && Number(opts.totalRooms) > 0);
-    var hasExplicitSold = Boolean(opts.soldRooms !== undefined && Number.isFinite(Number(opts.soldRooms)));
-    var hasExplicitRev = Boolean(opts.roomRevenue !== undefined && Number.isFinite(Number(opts.roomRevenue)));
-
-    var totalRooms = Math.max(1, Math.round(hasExplicitTotal ? Number(opts.totalRooms) : (hasExplicitOcc && !hasExplicitSold ? 100 : 120)));
-    var occNum = hasExplicitOcc ? (Number(rawOcc) > 0 && Number(rawOcc) <= 1 ? Number(rawOcc) * 100 : Number(rawOcc)) : NaN;
-    var soldRooms = hasExplicitSold
-      ? clamp(Math.round(Number(opts.soldRooms)), 0, totalRooms)
-      : hasExplicitOcc
-        ? clamp(Math.round(totalRooms * (occNum / 100)), 0, totalRooms)
-        : clamp(96, 0, totalRooms);
-    var occupancyPct = hasExplicitOcc && !hasExplicitSold
-      ? Math.round(clamp(occNum, 0, 100) * 100) / 100
-      : Math.round((soldRooms / totalRooms) * 10000) / 100;
-
-    var adr = hasExplicitAdr && !hasExplicitRev
-      ? Math.round(rawAdr)
-      : hasExplicitRev
-        ? (soldRooms > 0 ? Math.round(Number(opts.roomRevenue) / soldRooms) : 0)
-        : Math.round(240000000 / Math.max(1, soldRooms));
-    var revpar = hasExplicitAdr && hasExplicitOcc && !hasExplicitRev
-      ? Math.round(adr * (occupancyPct / 100))
-      : hasExplicitRev
-        ? Math.round(Number(opts.roomRevenue) / totalRooms)
-        : Math.round((adr * soldRooms) / totalRooms);
-    var roomRevenue = hasExplicitRev
-      ? Math.max(0, Math.round(Number(opts.roomRevenue)))
-      : hasExplicitAdr && hasExplicitOcc && !hasExplicitSold
-        ? Math.round(revpar * totalRooms)
-        : Math.round(adr * soldRooms);
-    if (!hasExplicitAdr && soldRooms > 0) {
-      adr = Math.round(roomRevenue / soldRooms);
+    function inputNumber(key, count) {
+      if (opts[key] === undefined) return null;
+      var raw = opts[key];
+      var value = Number(raw);
+      if ((typeof raw !== 'number' && typeof raw !== 'string') || String(raw).trim() === '' ||
+          !Number.isFinite(value) || value < 0 || (count && !Number.isSafeInteger(value))) {
+        throw new Error('RevPAR: dữ liệu không hợp lệ (' + key + ').');
+      }
+      return value;
     }
-
-    var unit = String(opts.unit || opts.currency || '');
-    if (!unit) {
-      if (adr > 0 && adr <= 2500 && /usd|\$/i.test(String(opts.title || ''))) unit = ' USD';
-      else if (adr > 0 && adr < 20000) unit = 'k đ';
-      else unit = ' đ';
-    } else if (unit.charAt(0) !== ' ') {
-      unit = ' ' + unit;
+    function agrees(a, b) {
+      return Math.abs(a - b) <= 8 * Number.EPSILON * Math.max(Math.abs(a), Math.abs(b), 1);
     }
-
-    return { totalRooms: totalRooms, soldRooms: soldRooms, roomRevenue: roomRevenue, occupancyPct: occupancyPct, adr: adr, revpar: revpar, unit: unit };
+    function agreesAtSourcePrecision(observed, supplied) {
+      if (agrees(observed, supplied)) return true;
+      var parts = String(supplied).toLowerCase().split('e');
+      var decimals = Math.max(0, (parts[0].split('.')[1] || '').length - Number(parts[1] || 0));
+      return agrees(Number(observed.toFixed(Math.min(15, decimals))), supplied);
+    }
+    var total = inputNumber('totalRooms', true);
+    var sold = inputNumber('soldRooms', true);
+    var revenue = inputNumber('roomRevenue');
+    var adr = inputNumber('adr');
+    var occupancy = null;
+    ['occPct', 'occupancyPct', 'occupancy', 'occ'].forEach(function (key) {
+      var value = inputNumber(key);
+      if (value === null) return;
+      if ((key === 'occupancy' || key === 'occ') && value <= 1) value *= 100;
+      if (value > 100 || (occupancy !== null && !agrees(value, occupancy))) {
+        throw new Error('RevPAR: tỷ lệ công suất phòng mâu thuẫn hoặc ngoài khoảng 0–100%.');
+      }
+      occupancy = value;
+    });
+    if (total !== null && sold !== null && sold > total) {
+      throw new Error('RevPAR: số đêm phòng bán vượt số đêm phòng khả dụng.');
+    }
+    if (total === 0 && occupancy !== null) throw new Error('RevPAR: công suất không xác định khi quỹ phòng bằng 0.');
+    if (total === 0) sold = 0;
+    if (total !== null && total > 0 && sold !== null) {
+      var observed = 100 * sold / total;
+      if (occupancy !== null && !agreesAtSourcePrecision(observed, occupancy)) {
+        throw new Error('RevPAR: công suất cung cấp không khớp số đêm phòng bán và khả dụng.');
+      }
+      occupancy = observed;
+    } else if (total > 0 && occupancy !== null) {
+      if (revenue !== null && adr !== null && occupancy > 0) {
+        // Both reported rates may be rounded. Increasing sold raises occupancy
+        // and lowers ADR, so the compatible integer counts form one interval.
+        function compareCount(n) {
+          var pct = n / total * 100;
+          var price = revenue / n;
+          var pctFits = agreesAtSourcePrecision(pct, occupancy);
+          var priceFits = agreesAtSourcePrecision(price, adr);
+          if ((!pctFits && pct < occupancy) || (!priceFits && price > adr)) return -1;
+          return pctFits && priceFits ? 0 : 1;
+        }
+        var lo = 1, hi = total;
+        while (lo < hi) {
+          var mid = lo + Math.floor((hi - lo) / 2);
+          if (compareCount(mid) < 0) lo = mid + 1;
+          else hi = mid;
+        }
+        if (compareCount(lo) !== 0) throw new Error('RevPAR: công suất, ADR và doanh thu không tương thích với quỹ phòng.');
+        if (lo === total || compareCount(lo + 1) !== 0) sold = lo;
+        if (sold !== null) occupancy = sold / total * 100;
+      } else {
+        var implied = total * (occupancy / 100);
+        if (agrees(implied, Math.round(implied))) sold = Math.round(implied);
+      }
+    }
+    if ((sold === 0 && occupancy > 0) || (sold > 0 && occupancy === 0)) {
+      throw new Error('RevPAR: công suất không khớp số đêm phòng bán.');
+    }
+    if (occupancy === 0) sold = 0;
+    if (sold === 0) {
+      if (revenue > 0) throw new Error('RevPAR: có doanh thu bán phòng khi số đêm phòng bán bằng 0.');
+      revenue = 0;
+      adr = null;
+    } else if (sold !== null && revenue !== null) {
+      var observedAdr = revenue / sold;
+      if (adr !== null && !agreesAtSourcePrecision(observedAdr, adr)) {
+        throw new Error('RevPAR: ADR không khớp doanh thu và số đêm phòng bán.');
+      }
+      adr = observedAdr;
+    } else if (sold !== null && adr !== null) {
+      revenue = sold * adr;
+    } else if (adr === 0 && occupancy > 0 && revenue === null) {
+      revenue = 0;
+    }
+    var revpar = null;
+    if (total !== null && total > 0 && revenue !== null) revpar = revenue / total;
+    else if (occupancy !== null && adr !== null) revpar = adr * (occupancy / 100);
+    else if (occupancy === 0) revpar = 0;
+    if ((revenue !== null && !Number.isFinite(revenue)) || (revpar !== null && !Number.isFinite(revpar))) {
+      throw new Error('RevPAR: kết quả vượt phạm vi số hữu hạn.');
+    }
+    var currency = String(opts.unit || opts.currency || '').trim();
+    return {totalRooms:total, soldRooms:sold, roomRevenue:revenue, occupancyPct:occupancy,
+      adr:adr, revpar:revpar, unit:currency ? ' ' + currency : ' đv tiền'};
   }
 
   function revparKpi(target, opts) {
@@ -430,66 +507,109 @@
     if (!host) return { setProgress: function () {}, update: function () {} };
     var isDark = detectDark(host, opts);
     var c = themeColors(isDark);
-    var m = computeRevPar(opts);
+    var m;
+    try {
+      m = computeRevPar(opts);
+    } catch (error) {
+      host.textContent = error.message;
+      (global.__H5_CONTRACT_ERRORS__ || (global.__H5_CONTRACT_ERRORS__ = [])).push(error.message);
+      throw error;
+    }
     var title = (opts && opts.title) || 'Quản trị Doanh thu Khách sạn · Occupancy · ADR · RevPAR';
 
-    var vbW = 540, vbH = 310;
-    host.innerHTML = '';
-    var svg = makeEl('svg', {
-      'data-vendor-viz': 'hospitality-revpar',
-      viewBox: '0 0 ' + vbW + ' ' + vbH, width: '100%', height: '100%', preserveAspectRatio: 'xMidYMid meet',
-      style: 'display:block;border-radius:12px;background:' + c.bg + ';border:1px solid ' + c.border + ';font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;',
-    });
-
-    svg.appendChild(makeEl('text', { x: 16, y: 22, fill: c.ink, 'font-size': '11.4', 'font-weight': '800' }, safeTrunc(title, 40)));
-    svg.appendChild(makeEl('text', { x: vbW - 16, y: 22, 'text-anchor': 'end', fill: c.ok, 'font-size': '10', 'font-weight': '800' },
-      m.soldRooms + '/' + m.totalRooms + ' phòng khai thác'));
-
-    // Left Circular Occupancy Gauge (cx=115, cy=148)
-    var gcx = 115, gcy = 148, gr = 64, circ = 2 * Math.PI * gr;
-    svg.appendChild(makeEl('circle', { cx: gcx, cy: gcy, r: gr, fill: 'none', stroke: isDark ? '#1E293B' : '#E2E8F0', 'stroke-width': '14' }));
-    var occArc = makeEl('circle', {
-      cx: gcx, cy: gcy, r: gr, fill: 'none', stroke: c.teal, 'stroke-width': '14', 'stroke-linecap': 'round',
-      'stroke-dasharray': circ.toFixed(1), 'stroke-dashoffset': circ.toFixed(1),
-      transform: 'rotate(-90 ' + gcx + ' ' + gcy + ')',
-    });
-    svg.appendChild(occArc);
-    svg.appendChild(makeEl('text', { x: gcx, y: gcy - 2, 'text-anchor': 'middle', fill: c.ink, 'font-size': '21', 'font-weight': '900' }, m.occupancyPct.toFixed(1) + '%'));
-    svg.appendChild(makeEl('text', { x: gcx, y: gcy + 17, 'text-anchor': 'middle', fill: c.muted, 'font-size': '9.2', 'font-weight': '800' }, 'CÔNG SUẤT PHÒNG'));
-    svg.appendChild(makeEl('text', { x: gcx, y: gcy + 32, 'text-anchor': 'middle', fill: c.teal, 'font-size': '8.6', 'font-weight': '700' }, '(Occupancy Rate)'));
-
-    // Right KPI Cards (ADR, RevPAR, Total Room Revenue)
+    var format = new Intl.NumberFormat('vi-VN', {maximumSignificantDigits: 8});
+    function money(value) {
+      return value === null ? 'Chưa đủ dữ liệu' : format.format(value) + m.unit;
+    }
+    var roomsKnown = m.soldRooms !== null && m.totalRooms !== null;
+    var noSales = m.soldRooms === 0;
+    var percent = m.occupancyPct === null ? '—' : format.format(m.occupancyPct) + '%';
     var cards = [
-      { y: 48, lbl: 'GIÁ PHÒNG BÌNH QUÂN (ADR = Doanh thu ÷ Phòng bán)', val: fmtNum(m.adr) + m.unit, sub: fmtNum(m.roomRevenue) + m.unit + ' ÷ ' + m.soldRooms + ' phòng bán', col: c.blue },
-      { y: 126, lbl: 'DOANH THU / PHÒNG KHẢ DỤNG (RevPAR = ADR × Occ%)', val: fmtNum(m.revpar) + m.unit, sub: fmtNum(m.adr) + m.unit + ' × ' + m.occupancyPct.toFixed(1) + '% = ' + fmtNum(m.revpar) + m.unit, col: c.ok },
-      { y: 204, lbl: 'TỔNG DOANH THU BUỒNG PHÒNG TRONG KỲ', val: fmtNum(m.roomRevenue) + m.unit, sub: 'Quỹ phòng: ' + m.totalRooms + ' phòng · Trống: ' + (m.totalRooms - m.soldRooms) + ' phòng', col: c.accent },
+      {label:'Giá bình quân (ADR)', value:noSales ? 'Không xác định' : money(m.adr),
+        detail:noSales ? 'Số đêm phòng bán bằng 0' : 'Doanh thu phòng ÷ đêm phòng bán', color:c.blue},
+      {label:'Doanh thu mỗi đêm phòng khả dụng (RevPAR)', value:m.totalRooms === 0 ? 'Không xác định' : money(m.revpar),
+        detail:m.totalRooms === 0 ? 'Quỹ phòng bằng 0' : 'Doanh thu phòng ÷ đêm phòng khả dụng', color:c.ok},
+      {label:'Tổng doanh thu phòng trong kỳ', value:money(m.roomRevenue),
+        detail:roomsKnown ? format.format(m.soldRooms) + ' đêm phòng bán / ' + format.format(m.totalRooms) + ' khả dụng' :
+          (m.totalRooms === null ? 'Chưa có số đêm phòng khả dụng' : 'Quỹ phòng: ' + format.format(m.totalRooms) + ' đêm phòng'), color:c.accent}
     ];
-    var cardEls = [];
-    cards.forEach(function (cd, i) {
-      var g = makeEl('g', { opacity: '1' });
-      g.appendChild(makeEl('rect', { x: 214, y: cd.y, width: 310, height: 66, rx: 9, fill: c.panel, stroke: c.border, 'stroke-width': '1' }));
-      g.appendChild(makeEl('rect', { x: 214, y: cd.y, width: 5, height: 66, rx: 2, fill: cd.col }));
-      g.appendChild(makeEl('text', { x: 228, y: cd.y + 18, fill: c.muted, 'font-size': '8.2', 'font-weight': '800' }, safeTrunc(cd.lbl, 48)));
-      g.appendChild(makeEl('text', { x: 228, y: cd.y + 42, fill: cd.col, 'font-size': '15.5', 'font-weight': '900' }, cd.val));
-      g.appendChild(makeEl('text', { x: 228, y: cd.y + 57, fill: c.muted, 'font-size': '8.4', 'font-weight': '600' }, safeTrunc(cd.sub, 48)));
-      svg.appendChild(g);
-      cardEls.push({ el: g, idx: i });
+    var svg = makeEl('svg', {
+      'data-vendor-viz':'hospitality-revpar', role:'img', 'aria-label':title,
+      width:'100%', height:'100%', preserveAspectRatio:'xMidYMid meet',
+      style:'display:block;border-radius:12px;background:' + c.bg + ';font-family:system-ui,sans-serif;'
     });
-
-    svg.appendChild(makeEl('text', { x: 16, y: vbH - 12, fill: c.muted, 'font-size': '9.1', 'font-weight': '700' },
-      'Công thức chuẩn Quản trị Doanh thu: RevPAR = ADR × Occupancy% ≡ Doanh thu phòng ÷ Tổng quỹ phòng'));
-    host.appendChild(svg);
-
+    host.replaceChildren(svg);
+    var heading = makeEl('text', {x:16, y:24, fill:c.ink, 'font-size':13, 'font-weight':750}, title);
+    svg.appendChild(heading);
+    var gauge = makeEl('g');
+    var radius = 58, circumference = 2 * Math.PI * radius;
+    gauge.appendChild(makeEl('circle', {r:radius, fill:'none', stroke:c.border, 'stroke-width':10}));
+    var arc = makeEl('circle', {r:radius, fill:'none', stroke:c.teal, 'stroke-width':10,
+      'stroke-dasharray':circumference, transform:'rotate(-90)', visibility:m.occupancyPct > 0 ? 'visible' : 'hidden'});
+    gauge.appendChild(arc);
+    var percentage = makeEl('text', {y:1, 'text-anchor':'middle', fill:c.ink, 'font-size':18, 'font-weight':800}, percent);
+    gauge.appendChild(percentage);
+    gauge.appendChild(makeEl('text', {y:19, 'text-anchor':'middle', fill:c.muted, 'font-size':10}, 'Công suất phòng'));
+    svg.appendChild(gauge);
+    var panels = cards.map(function (card) {
+      var group = makeEl('g');
+      var box = makeEl('rect', {height:69, rx:8, fill:c.panel, stroke:c.border});
+      group.appendChild(box);
+      var label = makeEl('text', {x:12, y:17, fill:c.muted, 'font-size':11, 'font-weight':600}, card.label);
+      var value = makeEl('text', {x:12, y:42, fill:card.color, 'font-size':19, 'font-weight':800}, card.value);
+      var detail = makeEl('text', {x:12, y:60, fill:c.muted, 'font-size':10.5}, card.detail);
+      [label,value,detail].forEach(function (text) { group.appendChild(text); });
+      svg.appendChild(group);
+      return {group:group,box:box,text:[label,value,detail]};
+    });
+    // Scale a long numeric label to its panel while keeping every digit and its unit.
+    function fit(label, width) {
+      label.removeAttribute('textLength');
+      if (label.getComputedTextLength() > width) {
+        label.setAttribute('textLength', width);
+        label.setAttribute('lengthAdjust', 'spacingAndGlyphs');
+      }
+    }
+    var singleCanvas = host.matches('.h5-body > .st-canvas') &&
+      Array.from(host.parentElement.children).every(function (el) {
+        return el === host || el.matches('.st-caption');
+      });
+    var lastLayout;
+    function layout() {
+      var bounds = host.getBoundingClientRect();
+      // A single full-width model may use the free vertical space in a portrait
+      // lecture. Keep embedded half-height panels constrained by their parent.
+      var phoneStage = singleCanvas && global.innerHeight > global.innerWidth &&
+        bounds.width > 0.8 * global.innerWidth;
+      var portrait = phoneStage || bounds.height > bounds.width * 1.08;
+      var mode = phoneStage ? 'phone' : portrait ? 'stacked' : 'wide';
+      if (lastLayout === mode) return;
+      lastLayout = mode;
+      svg.style.height = phoneStage ? 'min(57vh, 142vw)' : '100%';
+      var width = portrait ? 310 : 540;
+      var panelWidth = portrait ? 282 : 316;
+      svg.setAttribute('viewBox', portrait ? '0 0 310 440' : '0 0 540 278');
+      gauge.setAttribute('transform', portrait ? 'translate(155 108)' : 'translate(102 151)');
+      fit(percentage, 98);
+      fit(heading, width - 32);
+      panels.forEach(function (item,index) {
+        item.group.setAttribute('transform', 'translate(' + (portrait ? 14 : 208) + ' ' +
+          ((portrait ? 191 : 40) + index * (portrait ? 81 : 77)) + ')');
+        item.box.setAttribute('width', panelWidth);
+        item.text.forEach(function (label) { fit(label, panelWidth - 24); });
+      });
+    }
     function setProgress(p) {
-      var cl = clamp(Number(p) || 0, 0, 1);
-      var frac = (m.occupancyPct / 100) * clamp((cl + 0.15) / 0.65, 0.15, 1);
-      occArc.setAttribute('stroke-dashoffset', (circ * (1 - frac)).toFixed(1));
-      cardEls.forEach(function (it) {
-        it.el.setAttribute('opacity', clamp((cl + 0.15 - it.idx * 0.16) / 0.26, 0.25, 1).toFixed(2));
+      layout();
+      // The gauge encodes the source percentage at every frame. Reveal the cards in sequence.
+      arc.setAttribute('stroke-dashoffset', circumference * (1 - (m.occupancyPct || 0) / 100));
+      var progress = clamp(Number(p) || 0, 0, 1);
+      panels.forEach(function (item,i) {
+        item.group.setAttribute('opacity', clamp((progress + 0.2 - i * 0.16) / 0.28, 0.4, 1));
       });
     }
     setProgress(0.92);
-    return { setProgress: setProgress, update: setProgress, metrics: m };
+    return {setProgress:setProgress, update:setProgress, metrics:m};
   }
 
   global.HospitalityViz = {

@@ -348,7 +348,9 @@
     var ch = Math.max(240, Math.round(host.clientHeight || (cw * aspectH / aspectW)));
     canvas.width = Math.round(cw * dpr);
     canvas.height = Math.round(ch * dpr);
-    var ctx = canvas.getContext('2d');
+    // Frame export repeatedly reads the bitmap. Pin the readback-friendly raster
+    // path so Chrome cannot switch GPU/CPU antialiasing midway through a seek.
+    var ctx = canvas.getContext('2d', { willReadFrequently: true });
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     return { canvas: canvas, ctx: ctx, w: cw, h: ch, dpr: dpr };
   }
@@ -371,7 +373,7 @@
         ];
     var layers = raw.slice(0, 5);
     var n = layers.length;
-    var title = o.title || 'Kiến trúc Phân tầng Isometric 2.5D';
+    var title = typeof o.title === 'string' ? o.title : 'Kiến trúc Phân tầng Isometric 2.5D';
     var vbW = 580, vbH = 360;
 
     host.innerHTML = '';
@@ -573,7 +575,7 @@
           { id: 'n3', label: 'Đầu cuối Người dùng', sub: 'Giao dịch tức thời', height: 1.0 },
         ];
     var nodes = rawNodes.slice(0, 5);
-    var title = o.title || 'Mô hình Hệ thống Isometric 2.5D';
+    var title = typeof o.title === 'string' ? o.title : 'Mô hình Hệ thống Isometric 2.5D';
     var vbW = 580, vbH = 360;
 
     host.innerHTML = '';
@@ -769,40 +771,89 @@
   // =========================================================================
   // 3. SimViz.isotypeGrid — Otto Neurath Back-Ease Visual Counter Grid
   // =========================================================================
+  var isotypeClipId = 0;
+  function quantityError(message) {
+    (global.__H5_CONTRACT_ERRORS__ || (global.__H5_CONTRACT_ERRORS__ = [])).push(message);
+    return new Error(message);
+  }
+  function simNumber(raw) {
+    if (typeof raw === 'number') return raw;
+    return typeof raw === 'string' && /^[+-]?(?:\d+(?:[.,]\d+)?|[.,]\d+)(?:e[+-]?\d+)?$/i.test(raw.trim())
+      ? Number(raw.trim().replace(',', '.')) : NaN;
+  }
   function isotypeGrid(target, opts) {
     var host = resolveEl(target);
     if (!host) return { setProgress: function () {}, update: function () {} };
     var o = opts || {};
     var T = themeTokens(o);
-    var title = o.title || 'Biểu đồ Đếm Trực quan Isotype';
-    var rawGroups = Array.isArray(o.groups) && o.groups.length ? o.groups
-      : Array.isArray(o.items) && o.items.length ? o.items
-      : [
-          { label: 'Nhóm Trọng tâm A', count: 14, unit: 'đơn vị', note: 'Chiếm tỷ trọng lớn nhất' },
-          { label: 'Nhóm Hỗ trợ B', count: 8, unit: 'đơn vị', note: 'Vai trò bổ trợ cân bằng' },
-          { label: 'Nhóm Ngoại lệ C', count: 4, unit: 'đơn vị', note: 'Tỷ lệ nhỏ nhưng cần giám sát' },
-        ];
-    var groups = rawGroups.slice(0, 4);
-    var iconKind = o.icon || 'cube'; // 'cube' | 'person' | 'coin'
-    var vbW = 580, vbH = 350;
-
-    host.innerHTML = '';
-    var svg = el('svg', {
-      viewBox: '0 0 ' + vbW + ' ' + vbH,
-      width: '100%', height: '100%',
-      preserveAspectRatio: 'xMidYMid meet',
-      style: 'display:block;width:100%;height:100%;border-radius:12px;background:' + T.bg + ';font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;',
+    var title = o.title || (host.closest('.h5-stage') ? '' : 'Biểu đồ đếm');
+    var rawGroups = o.groups !== undefined ? o.groups : o.items;
+    if (!Array.isArray(rawGroups)) throw quantityError('SimViz.isotypeGrid: thiếu danh sách nhóm trong dữ liệu.');
+    var groups = rawGroups.map(function (group) {
+      if (!group || typeof group !== 'object') throw quantityError('SimViz.isotypeGrid: nhóm không hợp lệ.');
+      var raw = group.count !== undefined ? group.count : group.value !== undefined ? group.value : group.pct;
+      var count = raw == null ? null : simNumber(raw);
+      if (count !== null && (!Number.isFinite(count) || count < 0)) throw quantityError('SimViz.isotypeGrid: số lượng phải hữu hạn và không âm.');
+      var unit = String(group.unit || (group.pct !== undefined ? '%' : ''));
+      // Older scenes may specify a number of symbols plus a separately labelled quantity.
+      // Keep the stated quantity and derive a common symbol scale for all rows.
+      if (group.value != null && group.count != null) {
+        count = simNumber(group.value);
+        if (!Number.isFinite(count) || count < 0) throw quantityError('SimViz.isotypeGrid: giá trị hiển thị không hợp lệ.');
+      }
+      var numericLabel = String(group.display || '').trim().match(/^([+-]?(?:\d+(?:[.,]\d+)?|[.,]\d+))\s*(.*)$/);
+      if (numericLabel) {
+        var stated = simNumber(numericLabel[1]);
+        if (!unit && numericLabel[2] === '%' && group.value == null && group.pct == null && group.count != null) {
+          unit = '%'; count = stated;
+        } else if (stated === count && !unit) {
+          unit = numericLabel[2];
+        } else if (stated !== count || (numericLabel[2] && numericLabel[2] !== unit)) {
+          throw quantityError('SimViz.isotypeGrid: nhãn số và giá trị của nhóm mâu thuẫn.');
+        }
+      }
+      if ((unit === '%' && count > 100) || count < 0) throw quantityError('SimViz.isotypeGrid: giá trị nằm ngoài miền của đơn vị.');
+      return {source:group, count:count, unit:unit, noteDisplay:numericLabel ? '' : group.display};
     });
-
-    svg.appendChild(el('text', { x: 20, y: 26, fill: T.ink, 'font-size': '13', 'font-weight': '800' }, clipText(title, 48)));
-    if (o.legend) {
-      svg.appendChild(el('text', { x: vbW - 20, y: 25, 'text-anchor': 'end', fill: T.muted, 'font-size': '10.5', 'font-weight': '700' }, clipText(o.legend, 32)));
+    var largest = groups.reduce(function (max, gr) { return Math.max(max, gr.count || 0); }, 0);
+    var perIcon = Math.max(1, Math.ceil(largest / 20));
+    var iconKind = o.icon || 'cube';
+    if (!['person','coin','cube'].includes(iconKind)) throw quantityError('SimViz.isotypeGrid: biểu tượng chưa hỗ trợ.');
+    var units = new Set(groups.filter(function (row) { return row.count != null; }).map(function (row) { return row.unit; }));
+    if (units.size > 1) throw quantityError('SimViz.isotypeGrid: các nhóm cần cùng đơn vị để dùng chung tỷ lệ biểu tượng.');
+    var commonUnit = Array.from(units)[0] || '';
+    var portrait = global.matchMedia('(max-aspect-ratio:1/1)').matches;
+    var vbW = portrait ? 360 : 580;
+    var svg = el('svg', {width:'100%',height:'100%',preserveAspectRatio:'xMidYMid meet',
+      'data-vendor-viz':'isotype-grid','data-units-per-icon':perIcon,
+      style:'display:block;width:100%;height:100%;border-radius:12px;background:' + T.bg + ';font-family:system-ui,sans-serif;'});
+    host.replaceChildren(svg);
+    var iconAnims = [], sfx = [];
+    function lines(parent, text, x, y, width, size, color, bold) {
+      if (!text) return y;
+      var line = '', tx = el('text',{x:x,y:y,fill:color,'font-size':size,'font-weight':bold?750:500});
+      parent.appendChild(tx);
+      function appendLine(value) {
+        tx.appendChild(el('tspan',{x:x,y:y},value));
+        y += size * 1.32;
+      }
+      String(text).split(/\s+/).forEach(function (word) {
+        var next = line ? line + ' ' + word : word;
+        if (line && next.length * size * 0.61 > width) { appendLine(line); line = ''; }
+        if (line) line += ' ';
+        for (var ch of word) {
+          if (line.length * size * 0.61 >= width) { appendLine(line); line = ''; }
+          line += ch;
+        }
+      });
+      if (line) appendLine(line);
+      return y;
     }
-
-    var rowH = Math.floor((vbH - 54) / groups.length);
-    var iconAnims = [];
-    var countEls = [];
-    var sfx = [];
+    var y0 = lines(svg,title,18,24,vbW-36,15,T.ink,true);
+    var scaleLabel = '1 biểu tượng = ' + perIcon + ' ' + (commonUnit || 'đơn vị');
+    y0 = lines(svg,scaleLabel,18,y0+4,vbW-36,12,T.sub,false);
+    y0 = lines(svg,o.legend,18,y0+2,vbW-36,12,T.sub,false) + 7;
+    if (!groups.length) y0 = lines(svg,'Chưa có nhóm dữ liệu',18,y0+12,vbW-36,15,T.ink,true);
 
     function drawMiniIcon(cx, cy, s, col) {
       var g = el('g', { transform: 'translate(' + cx.toFixed(1) + ',' + cy.toFixed(1) + ')' });
@@ -830,69 +881,55 @@
       return { g: g, inner: inner };
     }
 
-    var totalIcons = 0;
-    groups.forEach(function (gr, gIdx) {
-      var y0 = 44 + gIdx * rowH;
+    groups.forEach(function (entry, gIdx) {
+      var gr = entry.source, count = entry.count;
       var col = resolveSimColor(gr.color, T, gIdx);
-      var count = clamp(Math.round(Number(gr.count || gr.value || gr.pct || 8)), 1, 20);
-      var displayVal = gr.display || (String(gr.value !== undefined ? gr.value : count) + (gr.unit ? ' ' + gr.unit : ''));
-
-      // Row card hairline
-      svg.appendChild(el('rect', {
-        x: 18, y: y0, width: vbW - 36, height: rowH - 10, rx: 10,
-        fill: T.card, stroke: T.border, 'stroke-width': '1.1',
-      }));
-      svg.appendChild(el('rect', { x: 18, y: y0, width: 5, height: rowH - 10, rx: 2.5, fill: col }));
-
-      // Left label column
-      svg.appendChild(el('text', {
-        x: 34, y: y0 + 24, fill: T.ink, 'font-size': '12.2', 'font-weight': '800',
-      }, clipText(gr.label || gr.title || ('Nhóm ' + (gIdx + 1)), 22)));
-      if (gr.note || gr.detail) {
-        svg.appendChild(el('text', {
-          x: 34, y: y0 + 41, fill: T.muted, 'font-size': '10', 'font-weight': '600',
-        }, clipText(gr.note || gr.detail, 26)));
+      var label = String(gr.label || gr.title || ('Nhóm ' + (gIdx + 1)));
+      var row = el('g', {'data-isotype-row':label,'data-unit':entry.unit});
+      svg.appendChild(row);
+      var card = el('rect',{x:12,y:y0,width:vbW-24,rx:9,fill:T.card,stroke:T.border});
+      row.appendChild(card);
+      var textWidth = portrait ? vbW-52 : 176;
+      var cy = lines(row,label,24,y0+20,textWidth,14,T.ink,true);
+      cy = lines(row,gr.note || gr.detail,24,cy,textWidth,11,T.muted,false);
+      var display = count === null ? 'Chưa có số liệu' : String(count) + (entry.unit ? ' ' + entry.unit : '');
+      var value = el('text',{x:24,y:cy+1,fill:T.ink,'font-size':14,'font-weight':750,'data-isotype-value':''},display);
+      row.appendChild(value);
+      cy += 18;
+      if (entry.noteDisplay && count !== null) cy = lines(row,entry.noteDisplay,24,cy,textWidth,12,T.sub,false);
+      var symbolCount = count === null ? 0 : count / perIcon;
+      var startX = portrait ? 26 : 218;
+      var startY = portrait ? cy + 3 : y0 + 22;
+      var iconSize = portrait ? 26 : 25;
+      var pitch = portrait ? 30 : 32;
+      for (var k = 0; k < Math.ceil(symbolCount); k++) {
+        var fraction = Math.min(1, symbolCount - k);
+        var ic = drawMiniIcon(startX + (k % 10) * pitch + iconSize/2, startY + Math.floor(k / 10) * pitch, iconSize, col);
+        ic.g.setAttribute('data-icon-fraction', fraction);
+        if (fraction < 1) {
+          // Clip the painted width, including for coins and the narrower person glyph.
+          var radius = iconSize * (iconKind === 'person' ? 0.30 : iconKind === 'coin' ? 0.38 : 0.42 * C30);
+          var id = 'isotype-cut-' + (++isotypeClipId);
+          var clip = el('clipPath',{id:id});
+          clip.appendChild(el('rect',{x:-radius,y:-iconSize,width:2*radius*fraction,height:2*iconSize}));
+          ic.g.insertBefore(clip,ic.inner);
+          ic.inner.setAttribute('clip-path','url(#'+id+')');
+        }
+        row.appendChild(ic.g);
+        iconAnims.push(ic.inner);
       }
-      var valTxt = el('text', {
-        x: 34, y: y0 + Math.min(rowH - 18, 60), fill: col, 'font-size': '13.5', 'font-weight': '900',
-      }, displayVal);
-      svg.appendChild(valTxt);
-      countEls.push({ el: valTxt, targetCount: count, displayVal: displayVal, gIdx: gIdx, hasCustomDisplay: Boolean(gr.display) });
-
-      // Right Isotype icon matrix (up to 10 cols x 2 rows)
-      var cols = Math.min(10, Math.max(5, Math.ceil(count / (rowH > 82 ? 2 : 1))));
-      var cellW = Math.min(30, Math.floor(330 / cols));
-      var cellH = Math.min(28, Math.floor((rowH - 22) / (count > cols ? 2 : 1)));
-      var iconSize = Math.min(cellW, cellH) * 0.88;
-      var gridStartX = 212;
-      var gridStartY = y0 + (rowH - 10) / 2 - (count > cols ? cellH * 0.45 : 0);
-
-      for (var k = 0; k < count; k++) {
-        var c = k % cols, r = Math.floor(k / cols);
-        var cx = gridStartX + c * cellW + cellW / 2;
-        var cy = gridStartY + r * cellH;
-        var ic = drawMiniIcon(cx, cy, iconSize, col);
-        svg.appendChild(ic.g);
-        iconAnims.push({ inner: ic.inner, order: totalIcons++, gIdx: gIdx });
-      }
-      sfx.push({ p: 0.08 + gIdx * (0.62 / groups.length), type: 'tick' });
+      var bottom = Math.max(cy, symbolCount ? startY + (Math.ceil(symbolCount / 10)-1)*pitch + iconSize/2 : cy);
+      card.setAttribute('height', bottom-y0+7);
+      y0 = bottom + 15;
+      sfx.push({p:0.08+gIdx*(0.62/groups.length),type:'tick'});
     });
-
+    svg.setAttribute('viewBox','0 0 '+vbW+' '+Math.ceil(y0+4));
     emitSfxCues(sfx);
-    host.appendChild(svg);
-
     function setProgress(p) {
-      var cl = clamp01(p);
-      var span = 0.78;
-      var cur = clamp01(cl / span) * Math.max(1, totalIcons);
-      iconAnims.forEach(function (ia) {
-        var loc = clamp01(cur - ia.order);
-        var sc = loc <= 0 ? 0 : back(loc, 2.2);
-        ia.inner.setAttribute('transform', 'scale(' + Math.max(0, sc).toFixed(3) + ')');
-      });
-      countEls.forEach(function (ce) {
-        var vis = eo(seg(cl, ce.gIdx * 0.16, ce.gIdx * 0.16 + 0.35));
-        ce.el.setAttribute('opacity', vis.toFixed(2));
+      var cur = clamp01(p / 0.78) * iconAnims.length;
+      iconAnims.forEach(function (inner,index) {
+        var t = clamp01(cur-index);
+        inner.setAttribute('transform','scale('+(t ? back(t,2.2) : 0).toFixed(3)+')');
       });
     }
 
@@ -1216,44 +1253,37 @@
     if (!host) return { setProgress: function () {}, update: function () {} };
     var o = opts || {};
     var T = themeTokens(o);
-    var title = o.title || 'Mô phỏng Tác nhân & Phân bố Kết quả';
-    var mode = String(o.mode || '').toLowerCase();
-    var rawGroups = Array.isArray(o.groups) && o.groups.length ? o.groups
-      : mode === 'epidemic'
-        ? [
-            { label: 'Chưa nhiễm (S)', startPct: 78, endPct: 24 },
-            { label: 'Đang nhiễm (I)', startPct: 16, endPct: 26 },
-            { label: 'Khỏi bệnh (R)', startPct: 6, endPct: 50 },
-          ]
-        : [
-            { label: 'Truyền thống', startPct: 68, endPct: 28 },
-            { label: 'Chuyển đổi', startPct: 22, endPct: 54 },
-            { label: 'Ngoại lệ', startPct: 10, endPct: 18 },
-          ];
-    var groups = rawGroups.slice(0, 4).map(function (g, i) {
-      return {
-        label: g.label || g.name || ('Nhóm ' + (i + 1)),
-        color: g.color || T.palette[i % T.palette.length],
-        startW: Math.max(1, Number(g.startPct !== undefined ? g.startPct : g.start || 30)),
-        endW: Math.max(1, Number(g.endPct !== undefined ? g.endPct : g.end || 30)),
-      };
+    var title = o.title || (host.closest('.h5-stage') ? '' : 'Phân bố đầu kỳ và cuối kỳ');
+    if (!Array.isArray(o.groups) || !o.groups.length || o.groups.length > 4) {
+      throw quantityError('SimViz.agentSim: cần từ 1 đến 4 nhóm có tỷ lệ đầu và cuối trong nguồn.');
+    }
+    var groups = o.groups.map(function (g, i) {
+      var start = simNumber(g.startPct !== undefined ? g.startPct : g.start);
+      var end = simNumber(g.endPct !== undefined ? g.endPct : g.end);
+      if (![start,end].every(function (v) { return Number.isFinite(v) && v >= 0 && v <= 100; })) {
+        throw quantityError('SimViz.agentSim: mỗi tỷ lệ phải nằm trong khoảng 0–100%.');
+      }
+      return {label:g.label || g.name || ('Nhóm ' + (i+1)),color:resolveSimColor(g.color,T,i),startW:start,endW:end};
     });
-
     var totalStart = groups.reduce(function (s, g) { return s + g.startW; }, 0);
     var totalEnd = groups.reduce(function (s, g) { return s + g.endW; }, 0);
-    var N = clamp(Math.round(Number(o.count) || 44), 24, 64);
-    var rng = mulberry(Number(o.seed) || 42);
-
-    // Build deterministic agents with start group -> end group transition time
-    var startCounts = groups.map(function (g) { return Math.max(1, Math.round((g.startW / totalStart) * N)); });
-    var endCounts = groups.map(function (g) { return Math.max(1, Math.round((g.endW / totalEnd) * N)); });
-    // Fix rounding drift so sums equal N
-    function fixSum(arr) {
-      var sum = arr.reduce(function (a, b) { return a + b; }, 0);
-      arr[0] = Math.max(1, arr[0] + (N - sum));
-      return arr;
+    if (Math.abs(totalStart-100)>1e-8 || Math.abs(totalEnd-100)>1e-8) {
+      throw quantityError('SimViz.agentSim: tổng tỷ lệ ở mỗi thời điểm phải bằng 100%.');
     }
-    fixSum(startCounts); fixSum(endCounts);
+    var N = o.count == null ? 44 : simNumber(o.count);
+    if (!Number.isInteger(N) || N < 1 || N > 512) throw quantityError('SimViz.agentSim: hỗ trợ từ 1 đến 512 chấm minh họa.');
+    var rng = mulberry(o.seed == null ? 42 : Number(o.seed));
+    function allocate(field,total) {
+      var shares = groups.map(function (group) { return N * group[field] / total; });
+      var counts = shares.map(Math.floor);
+      var remaining = N - counts.reduce(function (a,b) { return a+b; },0);
+      var order = shares.map(function (s,i) { return {i:i,remainder:s-counts[i]}; })
+        .sort(function (a,b) { return b.remainder-a.remainder || a.i-b.i; });
+      for (var i=0; i<remaining; i++) counts[order[i].i]++;
+      return counts;
+    }
+    var startCounts = allocate('startW', totalStart);
+    var endCounts = allocate('endW', totalEnd);
 
     var startIds = [], endIds = [];
     startCounts.forEach(function (c, gi) { for (var k = 0; k < c; k++) startIds.push(gi); });
@@ -1280,27 +1310,36 @@
       agents.push({ id: i, g0: startIds[i], g1: endIds[i], switchAt: switchAt, traj: traj, phase: rng() * TAU });
     }
 
+    host.setAttribute('data-agent-distribution','');
+    if (!document.querySelector('style[data-agent-layout]')) {
+      var style = document.createElement('style');
+      style.setAttribute('data-agent-layout','');
+      style.textContent = '@media(max-aspect-ratio:1/1){body .h5-stage .h5-body>.st-canvas[data-agent-distribution]{height:52vh!important;min-height:52vh!important;max-height:58vh!important;flex-shrink:0}}';
+      document.head.appendChild(style);
+    }
     var cv = setupResponsiveCanvas(host, 580, 350);
-    var ctx = cv.ctx, W = cv.w, H = cv.h;
+    var ctx = cv.ctx;
+    // The player renders a high-resolution iframe and scales it down on phones.
+    var logicalWidth = global.matchMedia('(max-aspect-ratio:1/1)').matches ? 340 : 640;
+    var zoom = Math.max(1, Math.min(cv.w / logicalWidth, cv.h / 250));
+    var W = cv.w / zoom, H = cv.h / zoom;
+    ctx.scale(zoom,zoom);
 
     // Assign final chart bar slots ("Pips into the Chart" — responsive row width & vertical pitch so 9:16 bins NEVER touch the upper trend box!)
     var colSlots = groups.map(function () { return 0; });
     var chartMarginX = 44, chartW = W - chartMarginX * 2;
     var colW = chartW / groups.length;
-    var gy0 = 44;
-    var gh = Math.min(102, Math.max(76, Math.round(H * 0.275)));
-    var tsBoxBottom = gy0 - 4 + gh + 18;
-    var baseChartY = H - 34;
-    var availBinH = Math.max(68, baseChartY - tsBoxBottom - 26);
+    var gy0 = title ? 70 : 48;
+    var gh = Math.max(46, (H - gy0 - 55) * 0.46);
+    var tsBoxBottom = gy0 + gh + 14;
+    var baseChartY = H - 43;
+    var availBinH = Math.max(26, baseChartY - tsBoxBottom - 38);
     var maxGroupCount = Math.max.apply(null, endCounts);
-    var perRow = Math.min(10, Math.max(4, Math.floor((colW - 28) / 14.5)));
-    while (perRow < 12 && Math.ceil(maxGroupCount / perRow) * 14.5 + 14 > availBinH && (perRow + 1) * 14.5 + 18 <= colW) {
-      perRow++;
-    }
-    var maxRowsNeeded = Math.max(1, Math.ceil(maxGroupCount / perRow));
-    var colPitchX = Math.min(15, Math.max(11.5, (colW - 26) / Math.max(1, perRow)));
-    var rowPitchY = Math.min(15.2, Math.max(10.5, (availBinH - 14) / maxRowsNeeded));
-
+    var colRoom = Math.max(12,colW - 12);
+    var perRow = Math.max(1, Math.min(maxGroupCount, Math.ceil(Math.sqrt(maxGroupCount * colRoom / availBinH))));
+    var cell = Math.min(21, colRoom / perRow, availBinH / Math.ceil(maxGroupCount / perRow));
+    var colPitchX = cell, rowPitchY = cell;
+    var dotScale = Math.min(1.38, cell / 14);
     agents.forEach(function (ag) {
       var gi = ag.g1;
       var slotIdx = colSlots[gi]++;
@@ -1357,7 +1396,7 @@
         ctx.fillStyle = T.muted;
         ctx.font = '700 9.5px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif';
         ctx.textAlign = 'left';
-        ctx.fillText('DIỄN BIẾN TỶ LỆ QUẦN THỂ THEO THỜI GIAN (0% → 100%)', gx0 + 2, gy0 + 10);
+        ctx.fillText('Diễn biến của ' + N + ' chấm minh họa', gx0 + 2, gy0 + 10, gw-4);
         // Horizontal guide lines (25%, 50%, 75%)
         [0.25, 0.5, 0.75].forEach(function (lv) {
           var ly = gy0 + gh - lv * (gh - 22);
@@ -1397,12 +1436,12 @@
           ctx.fillStyle = T.ink;
           ctx.font = '800 10.5px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif';
           ctx.textAlign = 'center';
-          var maxColChars = Math.max(16, Math.min(28, Math.floor((colW - 12) / 6.8)));
-          ctx.fillText(clipText(gr.label, maxColChars), cx, baseChartY + 16);
-          var pct = Math.round((endCounts[gi] / N) * 100);
+          ctx.fillText(gr.label, cx, baseChartY + 14, colRoom);
+          ctx.fillText(endCounts[gi] + '/' + N + ' chấm', cx, baseChartY + 29, colRoom);
+          var pct = gr.endW;
           ctx.fillStyle = gr.color;
           ctx.font = '900 12px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif';
-          ctx.fillText(pct + '%', cx, baseChartY - bh - 6);
+          ctx.fillText(gr.startW + '% → ' + pct + '%', cx, baseChartY - bh - 6, colRoom);
         });
         ctx.restore();
       }
@@ -1419,6 +1458,11 @@
         var py = lerp(sy, ag.chartY, chartT);
         var hop = (1 - chartT) * Math.abs(Math.sin(cl * 26 + ag.phase)) * 3.2;
 
+        ctx.save();
+        ctx.translate(px,py);
+        var scale = lerp(1,dotScale,chartT);
+        ctx.scale(scale,scale);
+        px=0; py=0;
         // Ground contact shadow
         ctx.fillStyle = T.dark ? 'rgba(0,0,0,0.4)' : 'rgba(38,42,59,0.16)';
         ctx.beginPath(); ctx.ellipse(px, py + 5.5, 5.2, 2.2, 0, 0, TAU); ctx.fill();
@@ -1432,37 +1476,25 @@
         ctx.fillStyle = '#1E242B';
         ctx.beginPath(); ctx.arc(px - 1.7, py - hop - 0.3, 0.95, 0, TAU); ctx.fill();
         ctx.beginPath(); ctx.arc(px + 1.7, py - hop - 0.3, 0.95, 0, TAU); ctx.fill();
+        ctx.restore();
       });
 
       // Header + live legend pill counts (draw right-hand pills first, then fit left title dynamically so 16:9 & 9:16 never collide!)
-      var lx = W - 16;
-      var maxPillLabel = W < 540 ? 15 : 22;
-      for (var gi = groups.length - 1; gi >= 0; gi--) {
-        var gr = groups[gi];
-        var txt = clipText(gr.label, maxPillLabel) + ': ' + Math.round((liveCounts[gi] / N) * 100) + '%';
-        ctx.font = '700 9.8px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif';
-        var tw = ctx.measureText(txt).width + 18;
-        lx -= tw;
+      ctx.textAlign = 'center';
+      ctx.font = '800 13px system-ui,sans-serif';
+      ctx.fillStyle = T.ink;
+      ctx.fillText(title,W/2,18,W-24);
+      var slot = (W-20)/groups.length;
+      groups.forEach(function (gr,gi) {
+        var share = cl === 0 ? gr.startW + '%' : cl >= 0.64 ? gr.endW + '%' : liveCounts[gi] + '/' + N;
+        var left = 10 + gi * slot;
         ctx.fillStyle = T.card;
         ctx.strokeStyle = gr.color;
-        ctx.lineWidth = 1.2;
-        ctx.beginPath(); ctx.roundRect(lx, 10, tw, 20, 10); ctx.fill(); ctx.stroke();
-        ctx.fillStyle = gr.color;
-        ctx.beginPath(); ctx.arc(lx + 8, 20, 3.2, 0, TAU); ctx.fill();
-        ctx.fillStyle = T.ink; ctx.textAlign = 'left';
-        ctx.fillText(txt, lx + 14, 23.5);
-        lx -= 6;
-      }
-
-      ctx.fillStyle = T.ink;
-      ctx.font = '800 12.5px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif';
-      ctx.textAlign = 'left';
-      var availTitlePx = Math.max(84, lx - 24);
-      var fittedTitle = clipText(title, 40);
-      while (fittedTitle.length > 8 && ctx.measureText(fittedTitle).width > availTitlePx) {
-        fittedTitle = clipText(title, fittedTitle.length - 3);
-      }
-      ctx.fillText(fittedTitle, 16, 24);
+        ctx.beginPath(); ctx.roundRect(left+2,title?29:7,slot-4,23,10); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = T.ink;
+        ctx.font = '700 11px system-ui,sans-serif';
+        ctx.fillText(gr.label + ': ' + share,left+slot/2,title?44:22,slot-12);
+      });
     }
 
     setProgress(0.88);
@@ -1917,6 +1949,8 @@
         res.animate = function (arg) {
           if (arg && typeof arg === 'object' && typeof arg.to === 'function') {
             var proxy = { p: 0 };
+            // GSAP does not emit onUpdate for an unchanged, paused zero playhead.
+            sp(0);
             arg.to(
               proxy,
               {

@@ -4,6 +4,7 @@ import { chromium } from 'playwright-core';
 import { afterAll, describe, expect, it } from 'vitest';
 import { compileSceneDslToH5, type SceneDslSpec } from '@/core/scene-dsl-compiler';
 import { compileElkDiagramToH5, type ElkDiagramSpec } from '@/core/elk-scene-compiler';
+import { compileLiveCodeSimToH5 } from '@/core/live-sim-compiler';
 import { applyThemeToH5Html } from '@/core/video-dsl';
 import { closeBrowserH5Verifier, verifyH5InBrowser } from '@/server/browser-h5-verifier';
 
@@ -1733,7 +1734,8 @@ describe.skipIf(!RUN_VISUAL)('Headless Chromium Visual & Geometry Regression Sui
           'Lan truyền Trạng thái & Đồng bộ Biểu đồ SIR',
           `window.__viz = SimViz.agentSim('#sim-stage', {
             mode: 'epidemic',
-            title: 'Quần thể 36 tác tử → Đồ thị S/I/R',
+            title: 'Minh họa hai phân bố bằng 36 chấm',
+            groups: [{label:'A',startPct:75,endPct:25},{label:'B',startPct:25,endPct:75}],
             count: 36,
             seed: 42
           });`,
@@ -1959,6 +1961,11 @@ describe.skipIf(!RUN_VISUAL)('Headless Chromium Visual & Geometry Regression Sui
     });
     expect(readRes.readingTimeCheck?.tight).toBe(true);
     expect(readRes.issues.some((i) => i.code === 'READING_TIME_TIGHT')).toBe(true);
+
+    const responsiveHtml = denseHtml.replace('</body>',
+      '<style>@media(min-aspect-ratio:1/1){.dense{display:none}}</style></body>').replace('<p style=', '<div class="dense"><p style=').replace('</p>', '</p></div>');
+    const responsive = await verifyH5InBrowser({html:responsiveHtml,beatDurationMs:5000,forceRun:true,checkBothAspectRatios:true});
+    expect(responsive.issues.filter(i=>i.code==='READING_TIME_TIGHT').map(i=>i.viewport)).toEqual(['9:16']);
 
     // Verify 5th teaching layout shell `notes-top-sim-bottom` renders cleanly on BOTH 16:9 and 9:16
     const notesTopHtml = `<!doctype html><html><body data-stage-mode="fixed">
@@ -2862,7 +2869,7 @@ describe.skipIf(!RUN_VISUAL)('Headless Chromium Visual & Geometry Regression Sui
     });
     expect(agentSimRes.ok, `SimViz.agentSim 16:9+9:16 issues: ${JSON.stringify(agentSimRes.issues)}`).toBe(true);
 
-    // 2c. PhysicsViz.beamStress (true quadratic elastic deflection f_max) + PhysicsViz.bodePlot (dual-plot sweep cursor)
+    // 2c. PhysicsViz.beamStress (scaled elastic deflection shape) + PhysicsViz.bodePlot (dual-plot sweep cursor)
     const multiSimHtml = `<!DOCTYPE html><html lang="vi"><head><meta charset="UTF-8"><style>
       .h5-stage{width:100vw;height:100vh;padding:16px 22px;box-sizing:border-box;display:grid;grid-template-columns:1fr 1fr;grid-template-rows:1fr;gap:16px}
       .cell{min-width:0;min-height:0;overflow:hidden;position:relative}
@@ -2876,8 +2883,8 @@ describe.skipIf(!RUN_VISUAL)('Headless Chromium Visual & Geometry Regression Sui
         const bode = PhysicsViz.bodePlot("#bode", { title: "Đáp ứng tần số Bode", wn: 10, zeta: 0.35 });
         window.__seek = function(p) { beam.setProgress(p); bode.setProgress(p); };
         window.__seek(0.88);
-        if (!document.getElementById("beam").textContent.includes("f_max")) {
-          throw new Error("PhysicsViz.beamStress missing elastic deflection f_max indicator!");
+        if (!document.getElementById("beam").textContent.includes("Võng minh họa")) {
+          throw new Error("PhysicsViz.beamStress missing scaled deflection label!");
         }
       </script></body></html>`;
     const multiSimRes = await verifyH5InBrowser({
@@ -3134,7 +3141,7 @@ describe.skipIf(!RUN_VISUAL)('Headless Chromium Visual & Geometry Regression Sui
     const lotSecRes = await verifyH5InBrowser({
       html: lotSecHtml,
       themeId: 'midnight-tech',
-      artStyleId: 'blueprint-cad',
+      artStyleId: 'edu-blueprint',
       checkBothAspectRatios: true,
       forceRun: true,
     });
@@ -3269,7 +3276,7 @@ describe.skipIf(!RUN_VISUAL)('Headless Chromium Visual & Geometry Regression Sui
       </script></body></html>`;
     const wgRes = await verifyH5InBrowser({
       html: wheelGridHtml,
-      themeId: 'swiss-grid',
+      themeId: 'cream-editorial',
       checkBothAspectRatios: true,
       forceRun: true,
     });
@@ -3317,7 +3324,7 @@ describe.skipIf(!RUN_VISUAL)('Headless Chromium Visual & Geometry Regression Sui
       </script></body></html>`;
     const perspRes = await verifyH5InBrowser({
       html: perspHtml,
-      themeId: 'warm-paper',
+      themeId: 'cream-editorial',
       checkBothAspectRatios: true,
       forceRun: true,
     });
@@ -3396,7 +3403,7 @@ describe.skipIf(!RUN_VISUAL)('Headless Chromium Visual & Geometry Regression Sui
       </script></body></html>`;
     const cpRes = await verifyH5InBrowser({
       html: chiaroPerspHtml,
-      themeId: 'warm-paper',
+      themeId: 'cream-editorial',
       checkBothAspectRatios: true,
       forceRun: true,
     });
@@ -3450,7 +3457,7 @@ describe.skipIf(!RUN_VISUAL)('Headless Chromium Visual & Geometry Regression Sui
       </script></body></html>`;
     const hzRes = await verifyH5InBrowser({
       html: hanziHtml,
-      themeId: 'warm-paper',
+      themeId: 'cream-editorial',
       checkBothAspectRatios: true,
       captureScreenshot169: true,
       forceRun: true,
@@ -3546,7 +3553,7 @@ describe.skipIf(!RUN_VISUAL)('Headless Chromium Visual & Geometry Regression Sui
       </script></body></html>`;
     const hgRes = await verifyH5InBrowser({
       html: hospGeoHtml,
-      themeId: 'clean-white',
+      themeId: 'cream-editorial',
       checkBothAspectRatios: true,
       forceRun: true,
     });
@@ -3672,10 +3679,270 @@ describe.skipIf(!RUN_VISUAL)('Headless Chromium Visual & Geometry Regression Sui
       </script></body></html>`;
     const smRes = await verifyH5InBrowser({
       html: simMathHtml,
-      themeId: 'clean-white',
+      themeId: 'cream-editorial',
       checkBothAspectRatios: true,
       forceRun: true,
     });
     expect(smRes.ok, `SimViz.isoStack rose color + MathViz.toPx issues: ${JSON.stringify(smRes.issues)}`).toBe(true);
   }, 60_000);
+
+  it('verifies Stage 6 engines (ChemViz light-theme CPK & string DNA pairs, AlgoViz.singleNeuron 9:16 float offsets, MathViz.renderTex, FinanceViz.tAccountLedger, EChartsViz.pie, live-code-sim, elk-diagram, and 5-node architecture-flow pill collision guard) across 16:9 & 9:16', async () => {
+    // 1. ChemViz.{molecule, dnaHelix, reaction} on light theme (WCAG contrast on H atoms + string pairs ["A-T","G-C"])
+    const chemHtml = `<!DOCTYPE html><html lang="vi"><head><meta charset="UTF-8"><style>
+      .h5-stage{width:100vw;height:100vh;padding:12px 16px;box-sizing:border-box;display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px}
+      .cell{min-width:0;min-height:0;overflow:hidden;position:relative;display:flex;align-items:center;justify-content:center}
+      @media(max-aspect-ratio:1/1){.h5-stage{grid-template-columns:1fr;grid-template-rows:1fr 1fr 1fr}}
+    </style></head><body data-stage-mode="fixed">
+      <div class="h5-stage" data-shell="frameless-canvas">
+        <div id="mol" class="cell"></div>
+        <div id="dna" class="cell"></div>
+        <div id="rxn" class="cell"></div>
+      </div>
+      <script>
+        const m = ChemViz.molecule("#mol", { preset: "ethanol", title: "Ethanol (C₂H₅OH)" });
+        const d = ChemViz.dnaHelix("#dna", { title: "Xoắn kép ADN", pairs: ["A-T", "G-C", "T-A", "C-G", "A-T", "G-C"] });
+        const r = ChemViz.reaction("#rxn", { equation: "HCl + NaOH → NaCl + H₂O", label: "Trung hòa pH = 7", liquidColor: "#10B981", bubbles: true });
+        window.__seek = function(p) { m.animate(p); d.animate(p); r.animate(p); };
+        window.__seek(0.88);
+      </script></body></html>`;
+    const chemRes = await verifyH5InBrowser({
+      html: chemHtml,
+      themeId: 'cream-editorial',
+      checkBothAspectRatios: true,
+      forceRun: true,
+    });
+    expect(chemRes.ok, `ChemViz Stage 6 issues: ${JSON.stringify(chemRes.issues)}`).toBe(true);
+
+    // 2. AlgoViz.singleNeuron (Sigmoid with decimal input values 1.5 & 0.5 on 9:16) + MathViz.renderTex
+    const neuronTexHtml = `<!DOCTYPE html><html lang="vi"><head><meta charset="UTF-8"><style>
+      .h5-stage{width:100vw;height:100vh;padding:16px 20px;box-sizing:border-box;display:grid;grid-template-columns:1.25fr 0.75fr;gap:16px;align-items:center}
+      .cell{min-width:0;min-height:0;overflow:hidden;position:relative;height:100%;display:flex;flex-direction:column;justify-content:center;gap:12px}
+      .eq{padding:12px 14px;border-radius:10px;background:#FFFFFF;border:1px solid rgba(15,23,42,0.14);font-size:18px;color:#0F172A}
+      @media(max-aspect-ratio:1/1){.h5-stage{grid-template-columns:1fr;grid-template-rows:1.2fr 0.8fr}}
+    </style></head><body data-stage-mode="fixed">
+      <div class="h5-stage" data-shell="frameless-canvas">
+        <div id="nrn" class="cell"></div>
+        <div class="cell">
+          <div id="eq1" class="eq"></div>
+          <div id="eq2" class="eq"></div>
+        </div>
+      </div>
+      <script>
+        const nr = AlgoViz.singleNeuron("#nrn", {
+          inputs: [{ label: "X₁", val: 1.5, w: 1.2 }, { label: "X₂", val: 0.5, w: -0.8 }],
+          bias: -0.4,
+          activation: "sigmoid"
+        });
+        MathViz.renderTex("#eq1", String.raw\`Z = w_1 x_1 + w_2 x_2 + b = 1\`, { displayMode: true });
+        MathViz.renderTex("#eq2", String.raw\`\\sigma(Z) = \\frac{1}{1 + e^{-Z}} \\approx 0.731\`, { displayMode: true });
+        window.__seek = function(p) { nr.setProgress(p); };
+        window.__seek(0.88);
+      </script></body></html>`;
+    const ntRes = await verifyH5InBrowser({
+      html: neuronTexHtml,
+      themeId: 'clean-white',
+      checkBothAspectRatios: true,
+      forceRun: true,
+    });
+    expect(ntRes.ok, `AlgoViz.singleNeuron + MathViz.renderTex issues: ${JSON.stringify(ntRes.issues)}`).toBe(true);
+
+    // 3. FinanceViz.tAccountLedger (clean "=" balance sign, zero "===") + EChartsViz.pie({ data: [{name,value}] })
+    const finPieHtml = `<!DOCTYPE html><html lang="vi"><head><meta charset="UTF-8"><style>
+      .h5-stage{width:100vw;height:100vh;padding:14px 18px;box-sizing:border-box;display:grid;grid-template-columns:1.15fr 0.85fr;gap:14px}
+      .cell{min-width:0;min-height:0;overflow:hidden;position:relative;height:100%;display:flex;align-items:center;justify-content:center}
+      @media(max-aspect-ratio:1/1){.h5-stage{grid-template-columns:1fr;grid-template-rows:1.1fr 0.9fr}}
+    </style></head><body data-stage-mode="fixed">
+      <div class="h5-stage" data-shell="frameless-canvas">
+        <div id="tacc" class="cell"></div>
+        <div id="pie" class="cell"></div>
+      </div>
+      <script>
+        const ld = FinanceViz.tAccountLedger("#tacc", {
+          title: "Sổ Cái Chữ T",
+          unit: "tr",
+          accounts: [
+            { code: "TK 112", name: "Tiền gửi", debits: [{ amount: 800, label: "Thu" }], credits: [] },
+            { code: "TK 511", name: "Doanh thu", debits: [], credits: [{ amount: 800, label: "Bán" }] }
+          ]
+        });
+        if ((document.getElementById("tacc").textContent || "").includes("===")) {
+          throw new Error("tAccountLedger still leaked JS === operator into text!");
+        }
+        const pc = EChartsViz.pie("#pie", {
+          title: "Cơ Cấu Điện Năng",
+          unit: "%",
+          donut: true,
+          centerLabel: "100%",
+          data: [
+            { name: "Nhiệt điện", value: 41 },
+            { name: "Thủy điện", value: 32 },
+            { name: "Tái tạo", value: 27 }
+          ]
+        });
+        window.__seek = function(p) { ld.animate(p); pc.animate(p); };
+        window.__seek(0.9);
+      </script></body></html>`;
+    const fpRes = await verifyH5InBrowser({
+      html: finPieHtml,
+      themeId: 'cream-editorial',
+      checkBothAspectRatios: true,
+      forceRun: true,
+    });
+    expect(fpRes.ok, `FinanceViz.tAccountLedger + EChartsViz.pie issues: ${JSON.stringify(fpRes.issues)}`).toBe(true);
+
+    // 4. Compiled live-code-sim (MotionKit.codeWalkthrough + MotionKit.tableSim) + 5-node architecture-flow pill collision guard + elk-diagram
+    const liveSimHtml = compileLiveCodeSimToH5(
+      {
+        template: 'live-code-sim',
+        kicker: 'T-SQL TRIGGER',
+        title: 'Kiểm Tra SOLUONG & ROLLBACK TRANSACTION',
+        filename: 'trg_CheckSoLuong.sql',
+        lang: 'T-SQL',
+        lines: [
+          'CREATE TRIGGER trg_CheckSoLuong ON DONHANG',
+          'AFTER INSERT AS BEGIN',
+          '  IF EXISTS (SELECT * FROM inserted WHERE SOLUONG <= 0)',
+          '  BEGIN',
+          "    RAISERROR(N'SOLUONG <= 0', 16, 1);",
+          '    ROLLBACK TRANSACTION;',
+          '  END',
+          'END',
+        ],
+        steps: [
+          { lines: [1, 2], label: 'Kích hoạt sau lệnh INSERT', tone: 'blue' },
+          { lines: [3], label: 'Đọc bảng inserted kiểm tra SOLUONG', tone: 'amber', vars: { SOLUONG: '-5' } },
+          { lines: [5, 6], label: 'Báo lỗi & ROLLBACK hủy giao dịch', tone: 'red', vars: { STATE: 'ROLLED BACK' } },
+        ],
+        table: {
+          title: 'Bảng: DONHANG',
+          columns: ['MaDH', 'SoLuong'],
+          rows: [['DH01', '10']],
+          ops: [
+            { type: 'insert', values: ['DH02', '-5'], badge: 'INSERT', tone: 'amber', step: 2 },
+            { type: 'rollback', message: 'SOLUONG <= 0 → ROLLBACK khôi phục bảng', step: 3 },
+          ],
+        },
+        notes: [{ title: 'Điểm mấu chốt', body: 'Bảng ảo inserted giữ dòng mới để kiểm tra trước khi chốt.', tone: 'green' }],
+      },
+      { themeId: 'midnight-tech', aspectRatio: '16:9' },
+    );
+    const lsRes = await verifyH5InBrowser({
+      html: liveSimHtml,
+      themeId: 'midnight-tech',
+      beatDurationMs: 18_000,
+      checkBothAspectRatios: true,
+      forceRun: true,
+    });
+    expect(lsRes.ok, `live-code-sim issues: ${JSON.stringify(lsRes.issues)}`).toBe(true);
+
+    const archFlowHtml = compileSceneDslToH5(
+      {
+        template: 'architecture-flow',
+        kicker: 'KIẾN TRÚC PHÂN TÁN',
+        title: 'Hệ Thống Web Chịu Tải Cao 3 Tầng',
+        iconPack: 'tech',
+        nodes: [
+          { id: 'c', label: 'Client', sub: 'Trình duyệt', icon: 'client', accent: 'blue' },
+          { id: 'gw', label: 'API Gateway', sub: 'Xác thực', icon: 'shield', accent: 'cyan' },
+          { id: 'lb', label: 'Load Balancer', sub: 'Phân tải', icon: 'router', accent: 'purple' },
+          { id: 'rd', label: 'Redis Cache', sub: 'Bộ nhớ đệm', icon: 'cache', accent: 'amber' },
+          { id: 'db', label: 'Primary DB', sub: 'CSDL chính', icon: 'database', accent: 'green' },
+        ],
+        edges: [
+          { from: 'c', to: 'gw', label: 'HTTPS REST', accent: 'blue' },
+          { from: 'gw', to: 'lb', label: 'JWT Hợp lệ', accent: 'cyan' },
+          { from: 'lb', to: 'rd', label: 'Đọc Cache nhanh', accent: 'amber' },
+          { from: 'lb', to: 'db', label: 'Ghi bền vững', accent: 'green' },
+        ],
+        cards: [
+          { title: 'Điều phối & Bảo mật', body: 'API Gateway chặn truy cập trái phép trước khi phân tải.', accent: 'cyan' },
+          { title: 'Tăng tốc truy xuất', body: 'Redis giảm tải đọc trực tiếp xuống Primary DB.', accent: 'amber' },
+        ],
+      },
+      { themeId: 'midnight-tech', aspectRatio: '16:9' },
+    );
+    const afRes = await verifyH5InBrowser({
+      html: archFlowHtml,
+      themeId: 'midnight-tech',
+      checkBothAspectRatios: true,
+      forceRun: true,
+    });
+    expect(afRes.ok, `architecture-flow 5-node pill collision guard issues: ${JSON.stringify(afRes.issues)}`).toBe(true);
+
+    const elkDeadlockSpec: ElkDiagramSpec = {
+      template: 'elk-diagram',
+      kicker: 'QUẢN LÝ TƯƠNG TRANH',
+      title: 'Vòng Chờ Khóa Chết Deadlock T1 – T2',
+      direction: 'RIGHT',
+      nodes: [
+        { id: 't1', label: 'Tiến trình T1', sub: 'Giữ A · Chờ B', tone: 'blue' },
+        { id: 'ra', label: 'Tài khoản A', sub: 'X-Lock bởi T1', tone: 'amber' },
+        { id: 't2', label: 'Tiến trình T2', sub: 'Giữ B · Chờ A', tone: 'purple' },
+        { id: 'rb', label: 'Tài khoản B', sub: 'X-Lock bởi T2', tone: 'red' },
+      ],
+      edges: [
+        { from: 't1', to: 'rb', label: 'Chờ X-Lock', tone: 'red' },
+        { from: 'rb', to: 't2', label: 'Đang giữ', tone: 'purple' },
+        { from: 't2', to: 'ra', label: 'Chờ X-Lock', tone: 'red' },
+        { from: 'ra', to: 't1', label: 'Đang giữ', tone: 'blue' },
+      ],
+      notes: [{ title: 'Giải phóng khóa', body: 'DBMS chọn 1 nhánh nạn nhân để phá vòng chờ.', tone: 'amber' }],
+    };
+    const elkHtml = await compileElkDiagramToH5(elkDeadlockSpec, { themeId: 'midnight-tech', aspectRatio: '16:9' });
+    const elkRes = await verifyH5InBrowser({
+      html: elkHtml,
+      themeId: 'midnight-tech',
+      checkBothAspectRatios: true,
+      forceRun: true,
+    });
+    expect(elkRes.ok, `elk-diagram Deadlock cycle issues: ${JSON.stringify(elkRes.issues)}`).toBe(true);
+  }, 60_000);
+
+  it('Truth-First Gate (#26): catches MATH_MISMATCH and NARRATION_VISUAL_MISMATCH in real Chromium DOM and passes verified slides', async () => {
+    const buildRevparSlide = (formulaLine: string, occText: string) => `<!doctype html><html><body data-stage-mode="fixed">
+      <div class="h5-stage">
+        <div class="h5-hdr"><span class="h5-badge">VÍ DỤ MINH HỌA</span><h1 class="h5-title">Kiểm toán Công thức RevPAR</h1></div>
+        <div class="h5-body" style="display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px">
+          <div class="h5-card" style="max-width:560px;width:100%;text-align:center">
+            <div class="h5-card-head">${formulaLine}</div>
+            <div class="h5-card-sub">${occText}</div>
+          </div>
+          <svg viewBox="0 0 420 120" style="width:100%;max-width:420px;height:120px">
+            <rect x="20" y="20" width="380" height="80" rx="12" fill="rgba(14,116,144,0.12)" stroke="#0e7490" stroke-width="2"/>
+            <text x="210" y="66" text-anchor="middle" font-size="18" font-weight="700" fill="#0f172a">RevPAR = ADR × OCC</text>
+          </svg>
+        </div>
+      </div>
+      <script>window.__seek = function(){};</script>
+    </body></html>`;
+
+    const wrongMathRes = await verifyH5InBrowser({
+      html: buildRevparSlide('1,5 triệu × 80% = 1,5 triệu/đêm', 'Công suất phòng đạt 80%'),
+      narration: 'Ví dụ minh họa: giá phòng 1,5 triệu nhân 80% bằng 1,2 triệu mỗi đêm.',
+      themeId: 'cream-editorial',
+      checkBothAspectRatios: false,
+      forceRun: true,
+    });
+    expect(wrongMathRes.ok).toBe(false);
+    expect(wrongMathRes.issues.some((i) => i.code === 'MATH_MISMATCH')).toBe(true);
+
+    const mismatchSyncRes = await verifyH5InBrowser({
+      html: buildRevparSlide('Chỉ số công suất phòng thực tế', 'Công suất phòng: 65%'),
+      narration: 'Trong mùa cao điểm, khách sạn đạt công suất phòng 80%.',
+      themeId: 'cream-editorial',
+      checkBothAspectRatios: false,
+      forceRun: true,
+    });
+    expect(mismatchSyncRes.ok).toBe(false);
+    expect(mismatchSyncRes.issues.some((i) => i.code === 'NARRATION_VISUAL_MISMATCH')).toBe(true);
+
+    const verifiedRes = await verifyH5InBrowser({
+      html: buildRevparSlide('1,5 triệu × 80% = 1,2 triệu/đêm', 'Công suất phòng: 80%'),
+      narration: 'Ví dụ minh họa: giá phòng 1,5 triệu nhân công suất 80% bằng 1,2 triệu mỗi đêm.',
+      themeId: 'cream-editorial',
+      checkBothAspectRatios: true,
+      forceRun: true,
+    });
+    expect(verifiedRes.ok, `Verified Truth-First slide issues: ${JSON.stringify(verifiedRes.issues)}`).toBe(true);
+  }, 30_000);
 });

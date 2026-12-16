@@ -13,6 +13,7 @@
  */
 
 import { callGeminiOptimized } from '@/server/gemini-optimizer';
+import { callAgyCli, resolveFastAgyModel } from '@/server/agy-cli-bridge';
 import type { StudioProviderSettings } from '@/server/studio-settings';
 import type { SourceGroundingMode } from '@/core/source-grounding';
 
@@ -68,8 +69,8 @@ export async function auditH5ScreenshotWithVlm(
   if (
     process.env.VITEST ||
     process.env.H5_VLM_AUDIT === '0' ||
-    input.settings.providerId !== 'gemini' ||
-    !input.settings.apiKey ||
+    !['gemini', 'antigravity-cli'].includes(input.settings.providerId) ||
+    (input.settings.providerId === 'gemini' && !input.settings.apiKey) ||
     !imageToAudit
   ) {
     return {
@@ -94,9 +95,9 @@ export async function auditH5ScreenshotWithVlm(
             : ''
         }`
       : 'Định dạng ảnh: 1 ảnh tĩnh 16:9 tại p=0.92.',
-    `Lời thuyết minh (kiểm tra khớp nội dung, phủ định và dấu toán/SQL): "${input.narration.slice(0, 420)}"`,
+    `Lời thuyết minh (kiểm tra khớp nội dung, phủ định và dấu toán/SQL): "${input.narration}"`,
     input.sourceExcerpt
-      ? `Trích đoạn tài liệu gốc: "${input.sourceExcerpt.slice(0, 480)}"`
+      ? `Trích đoạn tài liệu gốc: "${input.sourceExcerpt}"`
       : '',
     input.groundingMode === 'strict-source'
       ? 'Chế độ strict-source: bắt buộc chặn lỗi sai số liệu, ngược dấu so sánh hoặc rơi từ phủ định.'
@@ -107,7 +108,14 @@ export async function auditH5ScreenshotWithVlm(
     .join('\n');
 
   try {
-    const res = await callGeminiOptimized({
+    const res = input.settings.providerId === 'antigravity-cli' ? await callAgyCli({
+      binaryPath: input.settings.baseUrl,
+      model: resolveFastAgyModel(input.settings.model),
+      systemPrompt: VLM_SYSTEM_PROMPT,
+      userPrompt,
+      inlineImages: [{mimeType:'image/jpeg',base64:imageToAudit}],
+      timeoutMs: 60_000,
+    }) : await callGeminiOptimized({
       settings: input.settings,
       systemPrompt: VLM_SYSTEM_PROMPT,
       userPrompt,
@@ -125,17 +133,7 @@ export async function auditH5ScreenshotWithVlm(
     const start = cleaned.indexOf('{');
     const end = cleaned.lastIndexOf('}');
     if (start === -1 || end <= start) {
-      return {
-        ok: true,
-        skipped: true,
-        score: 8,
-        defects: [],
-        fixInstructionVi: '',
-        inputTokens: res.inputTokens,
-        outputTokens: res.outputTokens,
-        cachedInputTokens: res.cachedInputTokens,
-        thinkingTokens: res.thinkingTokens,
-      };
+      throw new Error('VLM response is not JSON');
     }
 
     const parsed = JSON.parse(cleaned.slice(start, end + 1)) as {
@@ -144,6 +142,9 @@ export async function auditH5ScreenshotWithVlm(
       defects?: unknown;
       fixInstructionVi?: unknown;
     };
+    if (typeof parsed.ok !== 'boolean' || typeof parsed.score !== 'number' || !Number.isFinite(parsed.score) || parsed.score < 1 || parsed.score > 10 || !Array.isArray(parsed.defects) || parsed.defects.some(d => typeof d !== 'string')) {
+      throw new Error('VLM response does not match the audit schema');
+    }
 
     const score =
       typeof parsed.score === 'number' && Number.isFinite(parsed.score)
@@ -174,13 +175,13 @@ export async function auditH5ScreenshotWithVlm(
       thinkingTokens: res.thinkingTokens,
     };
   } catch {
-    // Fail-open safely on transient VLM/network error so generation never stalls
+    // An unavailable/invalid audit is not a passing content review.
     return {
-      ok: true,
+      ok: false,
       skipped: true,
-      score: 8,
-      defects: [],
-      fixInstructionVi: '',
+      score: 0,
+      defects: ['Chưa kiểm chứng hình ảnh: lượt thẩm định AI lỗi hoặc phản hồi không hợp lệ.'],
+      fixInstructionVi: 'Thẩm định lại hình ảnh trước khi xác nhận đạt.',
       inputTokens: 0,
       outputTokens: 0,
       cachedInputTokens: 0,

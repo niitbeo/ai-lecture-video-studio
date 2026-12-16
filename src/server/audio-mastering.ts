@@ -223,6 +223,7 @@ export async function buildMasteredProjectAudioWav(
     const segPath = path.join(tmpDir, `voice_${String(i).padStart(3, '0')}.wav`);
     const targetSec = (Math.max(1000, beat.durationMs) / 1000).toFixed(3);
     const cachedMp3 = beat.audioId ? path.join(TTS_CACHE_DIR, `${beat.audioId}.mp3`) : null;
+    if (beat.narration?.trim() && (!cachedMp3 || !fsSync.existsSync(cachedMp3))) throw new Error(`${beat.title}: thiếu giọng đọc; không thay bằng đoạn im lặng khi xuất bài giảng.`);
 
     if (cachedMp3 && fsSync.existsSync(cachedMp3)) {
       await execFileAsync('ffmpeg', [
@@ -426,7 +427,7 @@ export async function verifyAndClampMp4TruePeak(
       '192k',
       '-movflags',
       '+faststart',
-      '-shortest',
+      // Preserve every already-rendered video packet during audio re-mastering.
       clampedMp4,
     ]);
     await fs.rename(clampedMp4, mp4Path);

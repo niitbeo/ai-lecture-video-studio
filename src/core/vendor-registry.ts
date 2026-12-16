@@ -1,3 +1,4 @@
+import {hasH5DelimitedMath} from './h5-formula-source';
 /**
  * Single Source of Truth for Offline H5 Visualization & Simulation Plugins.
  *
@@ -34,11 +35,18 @@ export interface VendorPluginSpec {
  */
 export const VENDOR_REGISTRY: readonly VendorPluginSpec[] = [
   {
+    id: 'sim-motion',
+    globalName: 'SimMotion',
+    jsFiles: ['sim-motion.js'],
+    detectRe: /\bSimMotion\b|sim-motion\.js|data-(?:shell|archetype)=["']frameless-canvas["']/,
+    injectedMarker: 'sim-motion.js',
+  },
+  {
     id: 'math',
     globalName: 'MathViz',
     cssFiles: ['katex/katex.min.css'],
     jsFiles: ['katex/katex.min.js', 'math-engine.js'],
-    detectRe: /\b(?:MathViz|katex|renderTex|createAxes2D|createCamera3D|drawPolyhedron|drawSurface3D)\b|math-engine\.js|katex\.min\.js/,
+    detectRe: /\b(?:MathViz|katex|renderTex|createAxes2D|createCamera3D|drawPolyhedron|drawSurface3D)\b|data-alv-latex|math-engine\.js|katex\.min\.js/,
     injectedMarker: 'math-engine.js',
     forceKey: 'forceMath',
   },
@@ -67,15 +75,15 @@ export const VENDOR_REGISTRY: readonly VendorPluginSpec[] = [
   {
     id: 'tech-icons',
     globalName: 'TechIcons',
-    jsFiles: ['tech-icons.js'],
-    detectRe: /\bTechIcons\b|FlowLayout\.archDiagram\b|tech-icons\.js/,
+    jsFiles: ['tech-icons.js', 'tech-icons-lucide.js'],
+    detectRe: /\bTechIcons\b|FlowLayout\s*\.\s*archDiagram\b|MetaphorViz\s*\.\s*entityFlow\b|tech-icons\.js/,
     injectedMarker: 'tech-icons.js',
   },
   {
     id: 'domain-icons',
     globalName: 'DomainIcons',
     jsFiles: ['domain-icons.js'],
-    detectRe: /\bDomainIcons\b|domain-icons\.js/,
+    detectRe: /\bDomainIcons\b|FlowLayout\s*\.\s*archDiagram\b|MetaphorViz\s*\.\s*entityFlow\b|domain-icons\.js/,
     injectedMarker: 'domain-icons.js',
   },
   {
@@ -95,10 +103,24 @@ export const VENDOR_REGISTRY: readonly VendorPluginSpec[] = [
   {
     id: 'three',
     globalName: 'ThreeViz',
-    jsFiles: ['three.min.js', 'three-viz.js'],
+    jsFiles: ['sim-motion.js', 'three.min.js', 'three-viz.js'],
     detectRe: /\b(?:ThreeViz|THREE\.|WebGLRenderer|InteriorViz\.lighting3d)\b|three-viz\.js|three\.min\.js/,
     injectedMarker: 'three-viz.js',
     forceKey: 'forceThree',
+  },
+  {
+    id: 'cad3d',
+    globalName: 'Cad3DViz',
+    jsFiles: ['three.min.js', 'cad3d-viz.js'],
+    detectRe: /\bCad3DViz\b|cad3d-viz\.js/,
+    injectedMarker: 'cad3d-viz.js',
+  },
+  {
+    id: 'cyber3d',
+    globalName: 'Cyber3DViz',
+    jsFiles: ['three.min.js', 'cyber3d-viz.js'],
+    detectRe: /\bCyber3DViz\b|cyber3d-viz\.js/,
+    injectedMarker: 'cyber3d-viz.js',
   },
   {
     id: 'three-loaders',
@@ -138,9 +160,16 @@ export const VENDOR_REGISTRY: readonly VendorPluginSpec[] = [
     injectStudioOrigin: true,
   },
   {
+    id: 'lang',
+    globalName: 'LangViz',
+    jsFiles: ['lang-viz.js'],
+    detectRe: /\bLangViz\b|lang-viz\.js/,
+    injectedMarker: 'lang-viz.js',
+  },
+  {
     id: 'geo',
     globalName: 'GeoViz',
-    jsFiles: ['geo-viz.js'],
+    jsFiles: ['sim-motion.js', 'geo-viz.js'],
     detectRe: /\bGeoViz\b|geo-viz\.js/,
     injectedMarker: 'geo-viz.js',
   },
@@ -150,6 +179,20 @@ export const VENDOR_REGISTRY: readonly VendorPluginSpec[] = [
     jsFiles: ['algo-viz.js'],
     detectRe: /\bAlgoViz\b|algo-viz\.js/,
     injectedMarker: 'algo-viz.js',
+  },
+  {
+    id: 'tactile',
+    globalName: 'TactileViz',
+    jsFiles: ['tactile-viz.js'],
+    detectRe: /\bTactileViz\b|tactile-viz\.js/,
+    injectedMarker: 'tactile-viz.js',
+  },
+  {
+    id: 'python-lab',
+    globalName: 'PythonLab',
+    jsFiles: ['python-lab-worker.js', 'python-lab.js'],
+    detectRe: /\bdata-python-lab\b|\bPythonLab\b|python-lab\.js/,
+    injectedMarker: 'python-lab.js',
   },
   {
     id: 'physics',
@@ -189,8 +232,8 @@ export const VENDOR_REGISTRY: readonly VendorPluginSpec[] = [
   {
     id: 'interior',
     globalName: 'InteriorViz',
-    jsFiles: ['interior-viz.js'],
-    detectRe: /\bInteriorViz\b|interior-viz\.js/,
+    jsFiles: ['sim-motion.js', 'interior-viz.js'],
+    detectRe: /\bInteriorViz\b|interior-viz\.js|\bGeoViz\s*\.\s*urbanZoning\s*\(/,
     injectedMarker: 'interior-viz.js',
   },
   {
@@ -217,7 +260,7 @@ export const VENDOR_REGISTRY: readonly VendorPluginSpec[] = [
   {
     id: 'finance',
     globalName: 'FinanceViz',
-    jsFiles: ['finance-viz.js'],
+    jsFiles: ['sim-motion.js', 'finance-viz.js'],
     detectRe: /\bFinanceViz\b|finance-viz\.js/,
     injectedMarker: 'finance-viz.js',
   },
@@ -264,12 +307,14 @@ export function resolveRequiredVendorSpecs(
       (spec.forceKey === 'forceMath' && Boolean(opts?.forceMath)) ||
       (spec.forceKey === 'forceSketch' && Boolean(opts?.forceSketch)) ||
       (spec.forceKey === 'forceThree' && Boolean(opts?.forceThree));
-    if (forced || spec.detectRe.test(html)) {
+    if (forced || spec.detectRe.test(html) || (spec.id === 'math' && hasH5DelimitedMath(html))) {
       matched.push(spec);
     }
   }
   return matched;
 }
+
+export const VENDOR_BUNDLE_VERSION = '20261214v4';
 
 /**
  * Builds ordered `<link>` and `<script>` tags for every vendor plugin needed by `html`
@@ -281,6 +326,8 @@ export function buildVendorHeadTags(
   opts?: { forceMath?: boolean; forceSketch?: boolean; forceThree?: boolean },
 ): string {
   const base = vendorBaseUrl.replace(/\/+$/, '');
+  const isHttpOrRelative = /^https?:\/\//i.test(base) || base.startsWith('/');
+  const versionSuffix = isHttpOrRelative ? `?v=${VENDOR_BUNDLE_VERSION}` : '';
   const specs = resolveRequiredVendorSpecs(html, opts);
   const tags: string[] = [];
   const emittedFiles = new Set<string>();
@@ -297,14 +344,14 @@ export function buildVendorHeadTags(
       for (const cssFile of spec.cssFiles) {
         if (!emittedFiles.has(cssFile)) {
           emittedFiles.add(cssFile);
-          tags.push(`<link rel="stylesheet" href="${base}/${cssFile}" />`);
+          tags.push(`<link rel="stylesheet" href="${base}/${cssFile}${versionSuffix}" />`);
         }
       }
     }
     for (const jsFile of spec.jsFiles) {
       if (!emittedFiles.has(jsFile)) {
         emittedFiles.add(jsFile);
-        tags.push(`<script src="${base}/${jsFile}"></script>`);
+        tags.push(`<script src="${base}/${jsFile}${versionSuffix}"></script>`);
       }
     }
   }
@@ -317,6 +364,17 @@ export interface LmsVendorCollection {
   includesHanzi: boolean;
   jsFiles: string[];
   hanziCharsUsed: Set<string>;
+}
+
+// Include scene data in HTML attributes and JSON as well as inline script literals.
+export function hanziStrokeCharacters(html: string): string[] {
+  if (!/\bHanziViz\b/.test(html)) return [];
+  const decoded = html.replace(/\\u\{([0-9a-f]+)\}|\\u([0-9a-f]{4})|&#x([0-9a-f]+);|&#(\d+);/gi,
+    (original, braced, short, entity, decimal) => {
+      const value = decimal ? Number(decimal) : parseInt(braced || short || entity, 16);
+      return value <= 0x10ffff ? String.fromCodePoint(value) : original;
+    });
+  return [...new Set(decoded.match(/\p{Script=Han}/gu) ?? [])];
 }
 
 /**
@@ -338,18 +396,7 @@ export function collectLmsVendorBundle(themedHtmls: readonly string[]): LmsVendo
       if (spec.id === 'sketch') includesSketch = true;
       if (spec.id === 'hanzi') {
         includesHanzi = true;
-        if (/\bHanziViz\.mount\b/.test(html)) {
-          const scriptBlocks = html.match(/<script\b[^>]*>[\s\S]*?<\/script>/gi) || [html];
-          for (const blk of scriptBlocks) {
-            for (const ch of Array.from(blk)) {
-              if (/[\u4e00-\u9fff]/.test(ch)) {
-                hanziCharsUsed.add(ch);
-                if (hanziCharsUsed.size >= 36) break;
-              }
-            }
-            if (hanziCharsUsed.size >= 36) break;
-          }
-        }
+        for (const ch of hanziStrokeCharacters(html)) hanziCharsUsed.add(ch);
       }
       for (const jsFile of spec.jsFiles) {
         jsFilesSet.add(jsFile);

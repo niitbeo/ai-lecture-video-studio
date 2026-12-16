@@ -1,11 +1,24 @@
 'use client';
+import {applyH5FormulaEdits} from '@/core/h5-formula-source';
+import { observeTeachingOutput } from '@/core/teaching-design';
+import { resolveBeatSource } from '@/core/source-grounding';
+import { lectureReviewContent } from '@/core/lecture-review';
 
+
+import { requestH5Frame, H5_FRAME_CHANNEL, type H5Edits } from '@/core/h5-frame-bridge';
+
+import { fingerprintH5Composition } from '@/core/visual-composition';
+import SimulationEditorPanel from '@/components/SimulationEditorPanel';
+import { LectureTimeline } from '@/components/LectureTimeline';
+import { buildProjectTruthAudit } from '@/core/truth-audit';
+import { resolveAutomaticAppearance } from '@/core/automatic-appearance';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowDown,
   ArrowLeft,
   ArrowUp,
+  Box,
   Check,
   CheckCircle2,
   Clapperboard,
@@ -60,6 +73,9 @@ import {
   SUBTITLE_LANGUAGE_OPTIONS,
   TITLE_MOTION_OPTIONS,
   VIDEO_THEMES,
+  SIMULATION_SURFACE_OPTIONS,
+  simulationSurfaceToThemeId,
+  themeIdToSimulationSurface,
   VOICE_OPTIONS,
   applyThemeToH5Html,
   compileProjectSrt,
@@ -68,17 +84,23 @@ import {
   estimateVietnameseDurationMs,
   getTotalDurationMs,
   getVideoTheme,
+  hasNativePileDiagram,
+  isSceneVisualPending,
   getVisualArtStyle,
+  normalizeLectureTheme,
   normalizeOpeningPreset,
   resolveActiveCaption,
+  narrationForVoice,
   resolveEffectiveVideoTheme,
   resolveLectureDepthPlan,
   resolveTitleMotionPreset,
-  replaceLatexInH5Html,
   advanceSmoothAudioClock,
   BEAT_BREATHING_PAUSE_MS,
   computeSceneTransitionState,
+  computeSimulationPhaseStarts,
   formatLayerTransformCss,
+  isSingleStageSimulation,
+  resolveSimulationGlobalFrac,
   stripOuterLatexDelimiters,
   summarizeProjectTokenUsage,
   type AnnotationType,
@@ -111,6 +133,7 @@ import { StageDirectEditOverlay, type ActiveLatexEditState } from '@/components/
 import type { PublicStudioSettings } from '@/server/studio-settings';
 import { ApiSettingsModal } from '@/components/ApiSettingsModal';
 import { OpenMaicHomeHub } from '@/components/OpenMaicHomeHub';
+import { SimulationHomeHub } from '@/components/SimulationHomeHub';
 import { DurationDepthDropdown } from '@/components/DurationDepthDropdown';
 import {
   GenerationPipelineStage,
@@ -197,8 +220,10 @@ function getBeatStartMs(beats: VideoBeat[], targetIdx: number): number {
 export function VideoStudioApp() {
   const [theme, setTheme] = useState<'light' | 'dark'>('light');
   const [viewMode, setViewMode] = useState<'home' | 'editor'>('home');
+  const [homeSection, setHomeSection] = useState<'lecture' | 'simulation'>('lecture');
   const [activeTab, setActiveTab] = useState<StudioTab>(2);
   const [projects, setProjects] = useState<LectureVideoProject[]>([]);
+  const [projectsLoaded, setProjectsLoaded] = useState(false);
   const [activeId, setActiveId] = useState<string>('');
   const [settings, setSettings] = useState<PublicStudioSettings | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -206,13 +231,14 @@ export function VideoStudioApp() {
   // Timeline & playback UI state (synced smoothly from refs without tearing down RAF)
   const [playing, setPlaying] = useState(false);
   const [muted, setMuted] = useState(false);
-  const [globalTimeMs, setGlobalTimeMs] = useState(1400);
+  const [globalTimeMs, setGlobalTimeMs] = useState(0);
   const [selectedBeatIdx, setSelectedBeatIdx] = useState(0);
 
   // Workflow action states
   const [ingesting, setIngesting] = useState(false);
   const [generating, setGenerating] = useState(false);
   const [synthesizing, setSynthesizing] = useState(false);
+  const [synthesizingBeatId, setSynthesizingBeatId] = useState<string | null>(null);
   const [exportingMp4, setExportingMp4] = useState(false);
   const [exportingLmsHtml, setExportingLmsHtml] = useState(false);
   const [exportingPdf, setExportingPdf] = useState(false);
@@ -223,6 +249,7 @@ export function VideoStudioApp() {
   const activeLatexElRef = useRef<HTMLElement | null>(null);
   const pendingLatexEditsRef = useRef<Array<{ origTex: string; nextTex: string; targetId?: string }>>([]);
   const [h5EditRev, setH5EditRev] = useState(0);
+  const [imageLoadRev, setImageLoadRev] = useState(0);
   const [exportProgress, setExportProgress] = useState<{ pct: number; label: string } | null>(null);
   const [exportedMp4Url, setExportedMp4Url] = useState<string | null>(null);
   const [exportedMp4SizeMb, setExportedMp4SizeMb] = useState<string | null>(null);
@@ -251,14 +278,19 @@ export function VideoStudioApp() {
   const [h5Suggestions, setH5Suggestions] = useState<Array<{ label: string; prompt: string }>>([]);
   const [exportFps, setExportFps] = useState<24 | 30>(24);
   const [showAdvancedTools, setShowAdvancedTools] = useState(false);
+  const [openRewriteBeatId, setOpenRewriteBeatId] = useState<string | null>(null);
+  const [openSourceBeatId, setOpenSourceBeatId] = useState<string | null>(null);
+  const [show3dUploadDrawer, setShow3dUploadDrawer] = useState(false);
   const [inspectorTab, setInspectorTab] = useState<'script' | 'visual'>('script');
   const [uploadingBeatPhoto, setUploadingBeatPhoto] = useState(false);
   const [uploadingBeat3d, setUploadingBeat3d] = useState(false);
   const [beat3dPreset, setBeat3dPreset] = useState<'white-sun' | 'section-cut' | 'exploded' | 'line-art'>('white-sun');
   const [dragOverBeatPhoto, setDragOverBeatPhoto] = useState(false);
-  const [banner, setBanner] = useState<{ kind: 'info' | 'success' | 'warn'; text: string } | null>(
-    null,
-  );
+  const [banner, setBanner] = useState<{
+    kind: 'info' | 'success' | 'warn';
+    text: string;
+    action?: { label: string; onClick: () => void };
+  } | null>(null);
   const [canvasTool, setCanvasTool] = useState<'select' | 'focus' | AnnotationType>('select');
   const [selectedAnnotationId, setSelectedAnnotationId] = useState<string | null>(null);
   const selectedAnnotationIdRef = useRef<string | null>(null);
@@ -295,7 +327,7 @@ export function VideoStudioApp() {
   const [stageBox, setStageBox] = useState<{ w: number; h: number }>({ w: 500, h: 360 });
   const imageCacheRef = useRef<Map<string, HTMLImageElement>>(new Map());
   const projectRef = useRef<LectureVideoProject | null>(null);
-  const globalTimeMsRef = useRef<number>(1400);
+  const globalTimeMsRef = useRef<number>(0);
   const isDefaultPreviewPosRef = useRef<boolean>(true);
   const audioWaitStartPerfRef = useRef<number>(0);
   const audioFetchingBeatIdRef = useRef<string | null>(null);
@@ -306,6 +338,8 @@ export function VideoStudioApp() {
   const audioElRef = useRef<HTMLAudioElement | null>(null);
   const activeAudioBeatIdRef = useRef<string | null>(null);
   const lastUiSyncRef = useRef<number>(0);
+  const saveQueueRef = useRef<Promise<unknown>>(Promise.resolve());
+  const savedRevisionsRef = useRef(new Map<string, number>());
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const hydratedProjectIdsRef = useRef<Set<string>>(new Set());
   const timelineRef = useRef<HTMLDivElement | null>(null);
@@ -313,6 +347,11 @@ export function VideoStudioApp() {
   const activeProject = useMemo(
     () => projects.find((p) => p.id === activeId) ?? projects[0] ?? null,
     [projects, activeId],
+  );
+
+  const truthAudit = useMemo(
+    () => buildProjectTruthAudit({ beats: activeProject?.beats ?? [], assets: activeProject?.assets ?? [] }),
+    [activeProject?.beats, activeProject?.assets],
   );
 
   // Pre-compute themed H5 srcDocs ONLY when clientOrigin, project beats, or themeId change (NEVER during 60fps playback!)
@@ -323,6 +362,27 @@ export function VideoStudioApp() {
     const mathVendorBaseUrl = `${clientOrigin}/vendor`;
     const contentHint = activeProject.beats.map((b) => b.title).join(' ');
     const resolvedDnaId = resolveChannelDna(activeProject.domain, activeProject.title, contentHint).id;
+    if (isSingleStageSimulation(activeProject) && activeProject.sharedStageHtml) {
+      const simPhaseStarts = computeSimulationPhaseStarts(activeProject.beats);
+      const totalDurMs = activeProject.beats.reduce((s, b) => s + Math.max(800, b.durationMs || 4000), 0);
+      const simThemeId = simulationSurfaceToThemeId(themeIdToSimulationSurface(activeProject.themeId));
+      map.set(
+        '__sim_stage__',
+        applyThemeToH5Html(activeProject.sharedStageHtml, simThemeId, {
+          narration: activeProject.beats.map((b) => b.narration).join(' '),
+          beatDurationMs: totalDurMs,
+          gsapUrl,
+          mathVendorBaseUrl,
+          aspectRatio: activeProject.aspectRatio,
+          subtitleBottomPct: activeProject.subtitleBottomPct ?? 3,
+          brandPaletteId: activeProject.brandPaletteId,
+          channelDnaId: resolvedDnaId,
+          artStyleId: activeProject.artStyleId,
+          simPhaseStarts,
+        }),
+      );
+      return map;
+    }
     const lastBeatId = activeProject.beats[activeProject.beats.length - 1]?.id;
     const isStandaloneProject = !activeProject.seriesId;
     for (const b of activeProject.beats) {
@@ -337,6 +397,7 @@ export function VideoStudioApp() {
         map.set(
           b.id,
           applyThemeToH5Html(rawHtml, activeProject.themeId, {
+            narration: b.narration, beatDurationMs: b.durationMs,
             gsapUrl,
             mathVendorBaseUrl,
             aspectRatio: activeProject.aspectRatio,
@@ -415,14 +476,14 @@ export function VideoStudioApp() {
           ? ((await setRes.json().catch(() => ({}))) as { settings?: PublicStudioSettings })
           : {};
         if (cancelled) return;
-        const safeProjects =
-          Array.isArray(projData.projects) && projData.projects.length > 0
-            ? projData.projects
-            : [createStarterReelProject()];
+        const safeProjects = Array.isArray(projData.projects) ? projData.projects : [];
         setProjects(safeProjects);
         if (safeProjects[0]) {
           setActiveId(safeProjects[0].id);
+        } else {
+          setActiveId('');
         }
+        setProjectsLoaded(true);
         if (setData.settings && setData.settings.providerId) {
           setSettings(setData.settings);
         } else {
@@ -452,9 +513,9 @@ export function VideoStudioApp() {
         }
       } catch {
         if (cancelled) return;
-        const fallbackProj = createStarterReelProject();
-        setProjects([fallbackProj]);
-        setActiveId(fallbackProj.id);
+        setProjects([]);
+        setActiveId('');
+        setProjectsLoaded(true);
         setSettings((prev) =>
           prev ?? {
             providerId: 'gemini',
@@ -487,17 +548,57 @@ export function VideoStudioApp() {
     };
   }, []);
 
-  // Keep Home Hub video list synchronized when user switches back to this tab
+  // Keep Home Hub list and active Editor theme synchronized when user switches back from another tab (e.g., /embed/[projectId])
   useEffect(() => {
-    if (viewMode !== 'home') return;
     const onVisible = () => {
-      if (document.visibilityState === 'visible') {
+      if (document.visibilityState !== 'visible') return;
+      if (viewMode === 'home') {
         void refreshProjectsSummary();
+        return;
+      }
+      if (viewMode === 'editor' && activeId) {
+        void (async () => {
+          try {
+            const res = await fetch(`/api/projects?id=${encodeURIComponent(activeId)}`, {
+              cache: 'no-store',
+            });
+            if (!res.ok) return;
+            const data = (await res.json()) as { project?: LectureVideoProject };
+            const remote = data.project;
+            if (!remote) return;
+            savedRevisionsRef.current.set(remote.id, remote.revision ?? 0);
+            setProjects((prev) =>
+              prev.map((p) =>
+                p.id === remote.id &&
+                (p.themeId !== remote.themeId || (p.revision ?? 0) !== (remote.revision ?? 0))
+                  ? {
+                      ...p,
+                      themeId: remote.themeId,
+                      appearanceMode: remote.appearanceMode,
+                      revision: remote.revision,
+                      updatedAt: remote.updatedAt,
+                    }
+                  : p,
+              ),
+            );
+            if (projectRef.current?.id === remote.id) {
+              projectRef.current = {
+                ...projectRef.current,
+                themeId: remote.themeId,
+                appearanceMode: remote.appearanceMode,
+                revision: remote.revision,
+                updatedAt: remote.updatedAt,
+              };
+            }
+          } catch {
+            // non-blocking sync
+          }
+        })();
       }
     };
     document.addEventListener('visibilitychange', onVisible);
     return () => document.removeEventListener('visibilitychange', onVisible);
-  }, [viewMode, refreshProjectsSummary]);
+  }, [viewMode, activeId, refreshProjectsSummary]);
 
   // Lazy-hydrate full beats & assets from PostgreSQL only when opening a project in Studio Editor
   useEffect(() => {
@@ -524,14 +625,20 @@ export function VideoStudioApp() {
     };
   }, [viewMode, activeId]);
 
-  // Preload uploaded images into Image cache
+  // Preload uploaded/picked images into Image cache and trigger immediate Canvas redraw on decode!
   useEffect(() => {
     if (!activeProject) return;
     for (const asset of activeProject.assets) {
-      if (asset.kind === 'image' && asset.dataUrl && !imageCacheRef.current.has(asset.id)) {
-        const img = new Image();
-        img.src = asset.dataUrl;
-        imageCacheRef.current.set(asset.id, img);
+      if (asset.kind === 'image' && asset.dataUrl) {
+        const existing = imageCacheRef.current.get(asset.id);
+        if (!existing || existing.src !== asset.dataUrl) {
+          const img = new Image();
+          img.onload = () => {
+            setImageLoadRev((v) => v + 1);
+          };
+          img.src = asset.dataUrl;
+          imageCacheRef.current.set(asset.id, img);
+        }
       }
     }
   }, [activeProject]);
@@ -585,6 +692,27 @@ export function VideoStudioApp() {
       }
     };
 
+    const singleStageSim = isSingleStageSimulation(proj);
+    if (singleStageSim) {
+      const rawGlobalFrac = resolveSimulationGlobalFrac(proj.beats, resolved.beatIndex, resolved.localFrac);
+      const globalFrac = !playingRef.current && isDefaultPreviewPosRef.current ? 0.85 : rawGlobalFrac;
+      for (const [bId, wrapEl] of h5LayerWrapMapRef.current.entries()) {
+        wrapEl.style.visibility = 'visible';
+        wrapEl.style.opacity = '1';
+        wrapEl.style.transform = 'translate3d(0, 0, 0) scale(1)';
+        wrapEl.style.zIndex = '3';
+        wrapEl.style.pointerEvents = 'auto';
+        seekH5(bId, globalFrac);
+      }
+      if (canvasWrapRef.current) {
+        canvasWrapRef.current.style.visibility = 'hidden';
+        canvasWrapRef.current.style.opacity = '0';
+        canvasWrapRef.current.style.zIndex = '0';
+        canvasWrapRef.current.style.pointerEvents = 'none';
+      }
+      return;
+    }
+
     // Pre-seek upcoming beat to 0 while still hidden so entering it has ZERO 1st-frame flash!
     if (trans.preloadNextBeatId && lastPreloadedBeatIdRef.current !== trans.preloadNextBeatId) {
       lastPreloadedBeatIdRef.current = trans.preloadNextBeatId;
@@ -607,7 +735,12 @@ export function VideoStudioApp() {
         wrapEl.style.transform = formatLayerTransformCss(trans.active);
         wrapEl.style.zIndex = String(trans.active.zIndex);
         wrapEl.style.pointerEvents = 'auto';
-        seekH5(bId, trans.active.seekFrac);
+        // Keep red playhead needle cleanly at 00:00.0 when opening a lecture, while showing Beat #1's crisp resting frame
+        const initialPreviewFrac =
+          !playingRef.current && isDefaultPreviewPosRef.current && trans.active.beatIndex === 0 && timeMs === 0
+            ? 0.85
+            : trans.active.seekFrac;
+        seekH5(bId, initialPreviewFrac);
       } else if (isOutgoingH5 && trans.outgoing && bId === trans.outgoing.beatId) {
         wrapEl.style.visibility = 'visible';
         wrapEl.style.opacity = String(trans.outgoing.opacity);
@@ -678,6 +811,7 @@ export function VideoStudioApp() {
       progress: canvasLayer.frac,
       aspectRatio: proj.aspectRatio,
       themeId: proj.themeId,
+      artStyleId: proj.artStyleId,
       brandPaletteId: proj.brandPaletteId,
       subtitlePreset: proj.subtitlePreset,
       subtitleMode: proj.subtitleMode ?? 'vi',
@@ -696,9 +830,10 @@ export function VideoStudioApp() {
     const el = stageBoxRef.current;
     if (!el) return;
     const update = () => {
-      const rect = el.getBoundingClientRect();
-      if (rect.width > 40 && rect.height > 40) {
-        setStageBox({ w: rect.width, h: rect.height });
+      const w = Math.round(el.clientWidth);
+      const h = Math.round(el.clientHeight);
+      if (w > 40 && h > 40) {
+        setStageBox((prev) => (Math.abs(prev.w - w) >= 2 || Math.abs(prev.h - h) >= 2 ? { w, h } : prev));
       }
     };
     update();
@@ -707,12 +842,12 @@ export function VideoStudioApp() {
     return () => ro.disconnect();
   }, [viewMode, activeTab]);
 
-  // Re-draw canvas whenever edits or selection happen while paused or tab switches to Tab 2
+  // Re-draw canvas whenever edits, image decode, or selection happen while paused or tab switches to Tab 2
   useEffect(() => {
     if (viewMode === 'editor' && activeTab === 2 && !playingRef.current) {
       renderCanvasAtGlobalTime(globalTimeMsRef.current);
     }
-  }, [viewMode, activeTab, activeProject, globalTimeMs, selectedAnnotationId, renderCanvasAtGlobalTime]);
+  }, [viewMode, activeTab, activeProject, globalTimeMs, selectedAnnotationId, imageLoadRev, renderCanvasAtGlobalTime]);
 
   const startAudioForBeat = useCallback((beat: VideoBeat, localMs: number, speechRate: number) => {
     if (activeAudioBeatIdRef.current === beat.id) return;
@@ -756,8 +891,7 @@ export function VideoStudioApp() {
       // Synthesize this single beat on-the-fly with the EXACT selected Male/Female Neural voice (0 token!)
       const proj = projectRef.current;
       const voiceId = proj?.voiceId ?? 'vi-VN-HoaiMyNeural';
-      const isEn = voiceId.startsWith('en-');
-      const spokenText = isEn && beat.narrationEn?.trim() ? beat.narrationEn : beat.narration;
+      const spokenText = narrationForVoice(beat, voiceId);
 
       audioFetchingBeatIdRef.current = beat.id;
       audioWaitStartPerfRef.current = performance.now();
@@ -993,15 +1127,24 @@ export function VideoStudioApp() {
       }
       const target = explicitProj ?? projectRef.current;
       if (!target || !hydratedProjectIdsRef.current.has(target.id)) return false;
+      const save = async (): Promise<boolean> => {
       setSaveState('saving');
       try {
+        const revision = Math.max(savedRevisionsRef.current.get(target.id) ?? 0, target.revision ?? 0);
         const res = await fetch('/api/projects', {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ id: target.id, patch: target }),
+          body: JSON.stringify({ id: target.id, patch: { ...target, revision } }),
         });
         if (!res.ok) {
-          throw new Error(`HTTP ${res.status}`);
+          const error = await res.json().catch(() => ({}));
+          throw new Error(error.error || `HTTP ${res.status}`);
+        }
+        const saved = (await res.json()).project as LectureVideoProject;
+        if (saved) {
+          savedRevisionsRef.current.set(saved.id, saved.revision ?? 0);
+          setProjects((items) => items.map((p) => p.id === saved.id ? { ...p, revision: saved.revision, updatedAt: saved.updatedAt, ...(lectureReviewContent(p) === lectureReviewContent(target) ? {reviewedByTeacher:saved.reviewedByTeacher,teacherReview:saved.teacherReview,groundingReport:saved.groundingReport} : {}) } : p));
+          if (projectRef.current?.id === saved.id) projectRef.current = { ...projectRef.current, revision: saved.revision, updatedAt: saved.updatedAt, ...(lectureReviewContent(projectRef.current) === lectureReviewContent(target) ? {reviewedByTeacher:saved.reviewedByTeacher,teacherReview:saved.teacherReview,groundingReport:saved.groundingReport} : {}) };
         }
         setSaveState('saved');
         if (showToast) {
@@ -1021,6 +1164,10 @@ export function VideoStudioApp() {
         }
         return false;
       }
+      };
+      const queued = saveQueueRef.current.then(save, save);
+      saveQueueRef.current = queued;
+      return queued;
     },
     [],
   );
@@ -1043,7 +1190,8 @@ export function VideoStudioApp() {
       setProjects((prev) =>
         prev.map((p) => {
           if (p.id !== activeId) return p;
-          const next = updater(p);
+          let next = updater(p);
+          if (lectureReviewContent(next) !== lectureReviewContent(p)) next = {...next, reviewedByTeacher:false, teacherReview:undefined, groundingReport:undefined};
           projectRef.current = next;
           if (persist && hydratedProjectIdsRef.current.has(next.id)) {
             setSaveState('dirty');
@@ -1068,278 +1216,93 @@ export function VideoStudioApp() {
     pendingLatexEditsRef.current = [];
   }, [selectedBeatIdx, activeId, playing]);
 
-  const handleStartH5InlineEdit = useCallback(() => {
-    const proj = projectRef.current;
-    if (!proj) return;
-    const beat = proj.beats[Math.min(selectedBeatIdx, proj.beats.length - 1)];
-    if (!beat) return;
-    const iframe = h5IframeMapRef.current.get(beat.id);
-    const doc = iframe?.contentDocument;
-    if (!doc) {
-      setBanner({ kind: 'warn', text: 'Slide H5 đang tải, vui lòng chờ 1 giây rồi bấm lại.' });
-      return;
-    }
-
-    pendingLatexEditsRef.current = [];
-    setActiveLatexEdit(null);
-    activeLatexElRef.current = null;
-
-    // 1. Detect KaTeX / MathViz.renderTex formula containers FIRST so we never mangle their spans!
-    const formulaNodes: HTMLElement[] = [];
-    const seenFormulaSet = new Set<HTMLElement>();
-    const rawFormulaEls = Array.from(
-      doc.querySelectorAll<HTMLElement>('[data-alv-latex], .katex-display, .katex'),
-    );
-    for (const fEl of rawFormulaEls) {
-      const container =
-        fEl.closest<HTMLElement>('[data-alv-latex]') ||
-        fEl.closest<HTMLElement>('.katex-display') ||
-        fEl.closest<HTMLElement>('.katex') ||
-        fEl;
-      if (seenFormulaSet.has(container)) continue;
-      // Prefer parent wrapper if it has an id and only holds this formula (e.g., #formula-box)
-      const host =
-        container.parentElement &&
-        container.parentElement.id &&
-        container.parentElement.children.length === 1
-          ? container.parentElement
-          : container;
-      if (seenFormulaSet.has(host)) continue;
-      const annTex = host.querySelector('annotation[encoding="application/x-tex"]')?.textContent?.trim();
-      const attrTex = host.getAttribute('data-alv-latex')?.trim() || container.getAttribute('data-alv-latex')?.trim();
-      const origTex = attrTex || annTex || '';
-      if (!origTex) continue;
-      seenFormulaSet.add(container);
-      seenFormulaSet.add(host);
-      host.dataset.alvOrigLatex = origTex;
-      host.dataset.alvCurrentLatex = origTex;
-      host.style.outline = '2px dashed #A855F7';
-      host.style.outlineOffset = '4px';
-      host.style.borderRadius = '8px';
-      host.style.cursor = 'pointer';
-      host.title = 'Click để sửa hoặc dán mã LaTeX';
-      host.onclick = (ev: MouseEvent) => {
-        ev.preventDefault();
-        ev.stopPropagation();
-        activeLatexElRef.current = host;
-        setActiveLatexEdit({
-          origTex: host.dataset.alvOrigLatex || origTex,
-          currentTex: host.dataset.alvCurrentLatex || origTex,
-          targetId: host.id || undefined,
-        });
-      };
-      formulaNodes.push(host);
-    }
-
-    // 2. Mark editable regular HTML text elements (excluding anything inside KaTeX/formula hosts!)
-    const candidates = Array.from(
-      doc.querySelectorAll<HTMLElement>(
-        'h1, h2, h3, h4, p, li, td, th, span, div, .h5-title, .h5-badge, .h5-card-head, .h5-card-sub, .h5-pill',
-      ),
-    );
-    let editableCount = 0;
-    for (const el of candidates) {
-      if (el.closest('svg, script, style, code, pre, .katex, .katex-display, [data-alv-orig-latex]')) continue;
-      if (el.querySelector('.katex, .katex-display, [data-alv-orig-latex]')) continue;
-      const hasChildBlocks = Array.from(el.children).some((ch) =>
-        /^(DIV|P|H1|H2|H3|H4|UL|OL|LI|TABLE|SVG|SECTION|ARTICLE|PRE|CODE)$/i.test(ch.tagName),
-      );
-      if (hasChildBlocks) continue;
-      const txt = (el.textContent || '').trim();
-      if (txt.length < 2 || txt.length > 260) continue;
-      if (el.children.length === 1 && (el.children[0].textContent || '').trim() === txt) continue;
-      el.dataset.alvOrigText = txt;
-      el.setAttribute('contenteditable', 'true');
-      el.style.outline = '1.5px dashed #38BDF8';
-      el.style.outlineOffset = '2px';
-      el.style.borderRadius = '4px';
-      el.style.cursor = 'text';
-      editableCount += 1;
-    }
-
-    setH5FormulaCount(formulaNodes.length);
-    if (editableCount === 0 && formulaNodes.length === 0) {
-      setBanner({
-        kind: 'info',
-        text: 'Slide này vẽ chủ yếu bằng đồ thị SVG/3D nên không có ô chữ hoặc công thức KaTeX rời để sửa trực tiếp.',
-      });
-      return;
-    }
-    setH5InlineEditing(true);
-  }, [selectedBeatIdx]);
-
-  const renderLatexIntoHost = useCallback((host: HTMLElement | null, rawTex: string) => {
-    if (!host) return;
-    const cleanTex = stripOuterLatexDelimiters(rawTex);
-    const win = host.ownerDocument.defaultView as unknown as {
-      katex?: { render: (t: string, el: HTMLElement, opts?: Record<string, unknown>) => void };
-    } | null;
-    const displayMode = Boolean(host.classList.contains('katex-display') || host.querySelector('.katex-display'));
-    try {
-      if (win?.katex && typeof win.katex.render === 'function') {
-        win.katex.render(cleanTex, host, { displayMode, throwOnError: false, strict: false });
-        return;
-      }
-    } catch {
-      // fallback below
-    }
-    host.textContent = cleanTex;
-  }, []);
-
-  const handleChangeLatexDraft = useCallback(
-    (nextTex: string) => {
-      setActiveLatexEdit((prev) => (prev ? { ...prev, currentTex: nextTex } : null));
-      if (activeLatexElRef.current) {
-        renderLatexIntoHost(activeLatexElRef.current, nextTex);
-      }
-    },
-    [renderLatexIntoHost],
-  );
-
-  const handleCloseLatexEdit = useCallback(() => {
-    if (activeLatexElRef.current && activeLatexEdit) {
-      const committed = activeLatexElRef.current.dataset.alvCurrentLatex || activeLatexEdit.origTex;
-      renderLatexIntoHost(activeLatexElRef.current, committed);
-    }
-    setActiveLatexEdit(null);
-    activeLatexElRef.current = null;
-  }, [activeLatexEdit, renderLatexIntoHost]);
-
-  const handleApplyLatexEdit = useCallback(() => {
-    if (!activeLatexEdit) return;
-    const cleanNext = stripOuterLatexDelimiters(activeLatexEdit.currentTex);
-    if (!cleanNext) {
-      setActiveLatexEdit(null);
-      return;
-    }
-    if (activeLatexElRef.current) {
-      activeLatexElRef.current.dataset.alvCurrentLatex = cleanNext;
-      renderLatexIntoHost(activeLatexElRef.current, cleanNext);
-    }
-    pendingLatexEditsRef.current = [
-      ...pendingLatexEditsRef.current.filter((x) => x.origTex !== activeLatexEdit.origTex),
-      {
-        origTex: activeLatexEdit.origTex,
-        nextTex: cleanNext,
-        targetId: activeLatexEdit.targetId,
-      },
-    ];
-    setActiveLatexEdit(null);
-    activeLatexElRef.current = null;
-  }, [activeLatexEdit, renderLatexIntoHost]);
-
-  const handleCancelH5InlineEdit = useCallback(() => {
+  const activeH5Frame = useCallback(() => {
     const proj = projectRef.current;
     const beat = proj?.beats[Math.min(selectedBeatIdx, (proj?.beats.length ?? 1) - 1)];
-    const doc = beat ? h5IframeMapRef.current.get(beat.id)?.contentDocument : null;
-    if (doc) {
-      doc.querySelectorAll<HTMLElement>('[data-alv-orig-text]').forEach((el) => {
-        if (typeof el.dataset.alvOrigText === 'string') {
-          el.textContent = el.dataset.alvOrigText;
-        }
-        el.removeAttribute('contenteditable');
-        el.style.outline = '';
-        el.style.outlineOffset = '';
-        el.style.cursor = '';
-        delete el.dataset.alvOrigText;
-      });
-      doc.querySelectorAll<HTMLElement>('[data-alv-orig-latex]').forEach((el) => {
-        if (typeof el.dataset.alvOrigLatex === 'string') {
-          renderLatexIntoHost(el, el.dataset.alvOrigLatex);
-        }
-        el.style.outline = '';
-        el.style.outlineOffset = '';
-        el.style.cursor = '';
-        el.onclick = null;
-        delete el.dataset.alvOrigLatex;
-        delete el.dataset.alvCurrentLatex;
-      });
-    }
-    pendingLatexEditsRef.current = [];
-    activeLatexElRef.current = null;
-    setActiveLatexEdit(null);
-    setH5FormulaCount(0);
-    setH5InlineEditing(false);
-  }, [selectedBeatIdx, renderLatexIntoHost]);
+    return beat ? h5IframeMapRef.current.get(beat.id) : undefined;
+  }, [selectedBeatIdx]);
 
-  const handleSaveH5InlineEdit = useCallback(() => {
+  useEffect(() => {
+    const onMessage = (event: MessageEvent) => {
+      if (!h5InlineEditing || event.source !== activeH5Frame()?.contentWindow || event.data?.channel !== H5_FRAME_CHANNEL || event.data.type !== 'formula') return;
+      const f = event.data.result;
+      if (typeof f?.origTex === 'string' && typeof f.currentTex === 'string' && typeof f.targetId === 'string') setActiveLatexEdit(f);
+    };
+    window.addEventListener('message', onMessage);
+    return () => window.removeEventListener('message', onMessage);
+  }, [activeH5Frame, h5InlineEditing]);
+
+  const handleStartH5InlineEdit = useCallback(async () => {
+    const frame = activeH5Frame();
+    if (!frame) return;
+    try {
+      const counts = await requestH5Frame<{editableCount:number;formulaCount:number}>(frame, 'edit-start');
+      setH5FormulaCount(counts.formulaCount);
+      setActiveLatexEdit(null);
+      setH5InlineEditing(counts.editableCount + counts.formulaCount > 0);
+      if (!counts.editableCount && !counts.formulaCount) setBanner({kind:'info',text:'Cảnh này không có ô chữ hoặc công thức rời để sửa trực tiếp.'});
+    } catch (err) { setBanner({kind:'warn',text:String(err)}); }
+  }, [activeH5Frame]);
+
+  const handleChangeLatexDraft = useCallback((nextTex: string) => {
+    setActiveLatexEdit((prev) => prev ? {...prev,currentTex:nextTex} : null);
+    const frame = activeH5Frame();
+    if (frame && activeLatexEdit) void requestH5Frame(frame, 'latex-preview', {targetId:activeLatexEdit.targetId,tex:stripOuterLatexDelimiters(nextTex)}).catch(() => {});
+  }, [activeH5Frame, activeLatexEdit]);
+  const handleCloseLatexEdit = useCallback(() => {
+    const frame = activeH5Frame();
+    if (frame && activeLatexEdit) void requestH5Frame(frame,'latex-revert',{targetId:activeLatexEdit.targetId}).catch(() => {});
+    setActiveLatexEdit(null);
+  }, [activeH5Frame, activeLatexEdit]);
+  const handleApplyLatexEdit = useCallback(async () => {
+    const frame = activeH5Frame();
+    try {
+      if (frame && activeLatexEdit) await requestH5Frame(frame,'latex-commit',{targetId:activeLatexEdit.targetId,tex:stripOuterLatexDelimiters(activeLatexEdit.currentTex)});
+      setActiveLatexEdit(null);
+    } catch (err) { setBanner({kind:'warn',text:String(err)}); }
+  }, [activeH5Frame, activeLatexEdit]);
+  const handleCancelH5InlineEdit = useCallback(() => {
+    const frame = activeH5Frame();
+    if (frame) void requestH5Frame(frame,'edit-cancel').catch(() => {});
+    setActiveLatexEdit(null); setH5FormulaCount(0); setH5InlineEditing(false);
+  }, [activeH5Frame]);
+
+  const handleSaveH5InlineEdit = useCallback(async () => {
     const proj = projectRef.current;
-    if (!proj) return;
+    const frame = activeH5Frame();
+    if (!proj || !frame) return;
     const beatIdx = Math.min(selectedBeatIdx, proj.beats.length - 1);
     const beat = proj.beats[beatIdx];
-    if (!beat || !beat.h5Html) {
-      setH5InlineEditing(false);
+    if (!beat?.h5Html) return;
+    let edits: H5Edits;
+    try {
+      if (activeLatexEdit) await requestH5Frame(frame,'latex-commit',{targetId:activeLatexEdit.targetId,tex:stripOuterLatexDelimiters(activeLatexEdit.currentTex)});
+      edits = await requestH5Frame<H5Edits>(frame,'edit-save');
+    } catch (err) { setBanner({kind:'warn',text:String(err)}); return; }
+    const replacements = (Array.isArray(edits?.replacements) ? edits.replacements : []).filter((x) => typeof x.orig === 'string' && typeof x.next === 'string' && x.next.length <= 10000).slice(0, 200);
+    const latexEdits = (Array.isArray(edits?.latexEdits) ? edits.latexEdits : []).filter((x) => typeof x.origTex === 'string' && typeof x.nextTex === 'string' && x.nextTex.length <= 10000).slice(0, 100);
+    const escapeHtmlText = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    setActiveLatexEdit(null); setH5FormulaCount(0); setH5InlineEditing(false);
+    if (!replacements.length && !latexEdits.length) return;
+
+    const formulaResult = applyH5FormulaEdits(beat.h5Html,latexEdits);
+    if (formulaResult.applied < latexEdits.length) {
+      setH5EditRev(r=>r+1);
+      setBanner({kind:'warn',text:'Có công thức chưa xác định được vị trí trong mã cảnh. Các chỉnh sửa trong lượt này chưa được lưu.'});
       return;
     }
-    const doc = h5IframeMapRef.current.get(beat.id)?.contentDocument;
-    if (!doc) {
-      setH5InlineEditing(false);
-      return;
-    }
-
-    // If user still has LaTeX popover open when clicking Lưu chữ, commit that draft too!
-    if (activeLatexEdit) {
-      const cleanDraft = stripOuterLatexDelimiters(activeLatexEdit.currentTex);
-      if (cleanDraft && cleanDraft !== activeLatexEdit.origTex) {
-        pendingLatexEditsRef.current = [
-          ...pendingLatexEditsRef.current.filter((x) => x.origTex !== activeLatexEdit.origTex),
-          { origTex: activeLatexEdit.origTex, nextTex: cleanDraft, targetId: activeLatexEdit.targetId },
-        ];
-      }
-    }
-
-    const escapeHtmlText = (s: string) =>
-      s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-    const replacements: Array<{ orig: string; next: string }> = [];
-    doc.querySelectorAll<HTMLElement>('[data-alv-orig-text]').forEach((el) => {
-      const orig = el.dataset.alvOrigText ?? '';
-      const next = (el.textContent || '').trim();
-      if (orig && next && orig !== next) {
-        replacements.push({ orig, next });
-      }
-      el.removeAttribute('contenteditable');
-      el.style.outline = '';
-      el.style.outlineOffset = '';
-      el.style.cursor = '';
-      delete el.dataset.alvOrigText;
-    });
-    doc.querySelectorAll<HTMLElement>('[data-alv-orig-latex]').forEach((el) => {
-      el.style.outline = '';
-      el.style.outlineOffset = '';
-      el.style.cursor = '';
-      el.onclick = null;
-      delete el.dataset.alvOrigLatex;
-      delete el.dataset.alvCurrentLatex;
-    });
-
-    const latexEdits = [...pendingLatexEditsRef.current];
-    pendingLatexEditsRef.current = [];
-    activeLatexElRef.current = null;
-    setActiveLatexEdit(null);
-    setH5FormulaCount(0);
-    setH5InlineEditing(false);
-
-    if (replacements.length === 0 && latexEdits.length === 0) return;
-
-    let nextHtml = beat.h5Html;
+    let nextHtml = formulaResult.html;
     let appliedText = 0;
-    let appliedLatex = 0;
+    const appliedLatex = formulaResult.applied;
     for (const { orig, next } of replacements) {
       const escapedOrig = escapeHtmlText(orig);
       const escapedNext = escapeHtmlText(next);
       if (nextHtml.includes(escapedOrig)) {
-        nextHtml = nextHtml.replace(escapedOrig, escapedNext);
+        nextHtml = nextHtml.replace(escapedOrig, () => escapedNext);
         appliedText += 1;
       } else if (nextHtml.includes(orig)) {
-        nextHtml = nextHtml.replace(orig, escapedNext);
+        nextHtml = nextHtml.replace(orig, () => escapedNext);
         appliedText += 1;
-      }
-    }
-    for (const le of latexEdits) {
-      const res = replaceLatexInH5Html(nextHtml, le.origTex, le.nextTex, le.targetId);
-      if (res.replaced) {
-        nextHtml = res.html;
-        appliedLatex += 1;
       }
     }
     if (appliedText > 0 || appliedLatex > 0) {
@@ -1356,7 +1319,7 @@ export function VideoStudioApp() {
         text: `Đã cập nhật trực tiếp ${parts.join(' & ')} trên slide H5 Cảnh #${beatIdx + 1} (0 token)!`,
       });
     }
-  }, [selectedBeatIdx, activeLatexEdit, updateActiveProjectLocal]);
+  }, [activeH5Frame, selectedBeatIdx, activeLatexEdit, updateActiveProjectLocal]);
 
   // Reset save badge cleanly when switching active project
   useEffect(() => {
@@ -1367,6 +1330,9 @@ export function VideoStudioApp() {
     togglePlayback(false);
     if (saveTimerRef.current || saveState === 'dirty' || saveState === 'error') {
       await flushSaveProject();
+    }
+    if (projectRef.current?.projectMode === 'simulation') {
+      setHomeSection('simulation');
     }
     setViewMode('home');
     void refreshProjectsSummary();
@@ -1471,9 +1437,9 @@ export function VideoStudioApp() {
       setProjects((prev) => prev.map((p) => (p.id === data.project!.id ? data.project! : p)));
       const syncedBeat = resolveBeatAtTime(data.project.beats, globalTimeMsRef.current);
       setSelectedBeatIdx(syncedBeat.beatIndex);
-      globalTimeMsRef.current = 1200;
+      globalTimeMsRef.current = 0;
       isDefaultPreviewPosRef.current = true;
-      setGlobalTimeMs(1200);
+      setGlobalTimeMs(0);
       setSelectedBeatIdx(0);
       setActiveTab(2); // Jump directly into NLE Editor for Hậu kiểm!
       setBanner({
@@ -1564,7 +1530,6 @@ export function VideoStudioApp() {
     speechRate: number,
     onProgress?: (updated: LectureVideoProject, doneCount: number, totalCount: number) => void,
   ): Promise<{ project: LectureVideoProject; synthesizedCount: number; cachedCount: number }> => {
-    const isEnglishVoice = chosenVoice.startsWith('en-');
     const updatedBeats = [...proj.beats];
     let synthesizedCount = 0;
     let cachedCount = 0;
@@ -1573,7 +1538,7 @@ export function VideoStudioApp() {
     for (let i = 0; i < updatedBeats.length; i += CHUNK_SIZE) {
       const batch = updatedBeats.slice(i, i + CHUNK_SIZE).map((b, offset) => ({
         index: i + offset,
-        text: isEnglishVoice && b.narrationEn?.trim() ? b.narrationEn : b.narration,
+        text: narrationForVoice(b, chosenVoice),
       }));
       const res = await fetch('/api/tts', {
         method: 'POST',
@@ -1626,23 +1591,51 @@ export function VideoStudioApp() {
       beats: updatedBeats,
     };
 
-    try {
-      const saveRes = await fetch('/api/projects', {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id: proj.id, patch: finalProj }),
-      });
-      if (saveRes.ok) {
-        const savedJson = (await saveRes.json()) as { project?: LectureVideoProject };
-        if (savedJson.project) {
-          return { project: savedJson.project, synthesizedCount, cachedCount };
-        }
-      }
-    } catch {
-      // keep client-synced project if persist fails transiently
-    }
+    const saveRes = await fetch('/api/projects', {
+      method: 'PATCH', headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({id:proj.id,patch:finalProj}),
+    });
+    const savedJson = await saveRes.json().catch(() => ({}));
+    if (!saveRes.ok || !savedJson.project) throw new Error(savedJson.error || 'Giọng đọc đã tạo nhưng chưa lưu được dự án; hãy tải lại để tránh ghi đè nội dung.');
+    return {project:savedJson.project as LectureVideoProject,synthesizedCount,cachedCount};
+  };
 
-    return { project: finalProj, synthesizedCount, cachedCount };
+  const handleSynthesizeSingleBeat = async (beatIdx: number) => {
+    if (!activeProject) return;
+    const beat = activeProject.beats[beatIdx];
+    if (!beat) return;
+    togglePlayback(false);
+    setSynthesizingBeatId(beat.id);
+    setBanner(null);
+    try {
+      const chosenVoice = activeProject.voiceId;
+      const res = await fetch('/api/tts', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          mode: 'batch-beats',
+          beats: [{ index: beatIdx, text: narrationForVoice(beat, chosenVoice) }],
+          voiceId: chosenVoice,
+          speechRate: activeProject.speechRate || 1.0,
+        }),
+      });
+      const data = (await res.json()) as {
+        results?: Array<{ index: number; audioId: string; audioUrl: string; durationMs: number }>;
+        error?: string;
+      };
+      const item = data.results?.[0];
+      if (!res.ok || !item) throw new Error(data.error || 'Chưa lồng tiếng được mốc này.');
+      updateBeatAt(beatIdx, {
+        audioId: item.audioId,
+        audioUrl: item.audioUrl,
+        durationMs: item.durationMs,
+      });
+      setBanner({ kind: 'success', text: `Đã lồng tiếng xong Mốc #${beatIdx + 1} (${(item.durationMs / 1000).toFixed(1)}s).` });
+    } catch (err) {
+      setBanner({ kind: 'warn', text: err instanceof Error ? err.message : 'Lỗi lồng tiếng mốc.' });
+    } finally {
+      setSynthesizingBeatId(null);
+    }
   };
 
   // Step 3A: Synthesize all Vietnamese/English MP3s via Edge-TTS (0đ) in serverless-safe chunks of 3 beats
@@ -1653,9 +1646,11 @@ export function VideoStudioApp() {
     setSynthesizing(true);
     setBanner(null);
     try {
+      if (!await flushSaveProject(undefined, true)) throw new Error('Chưa lưu được nội dung trước khi lồng tiếng.');
+      const currentProject = projectRef.current ?? activeProject;
       const { project: savedProject, synthesizedCount, cachedCount } =
         await synthesizeProjectBeatsChunked(
-          activeProject,
+          currentProject,
           chosenVoice,
           activeProject.speechRate,
           (partialProj, doneCount, totalCount) => {
@@ -1717,56 +1712,72 @@ export function VideoStudioApp() {
     setBanner(null);
 
     try {
-      await fetch('/api/projects', {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id: activeProject.id, patch: activeProject }),
-      });
+      if (!await flushSaveProject(undefined, true)) throw new Error('Chưa lưu được dự án; dừng để tránh dùng nội dung cũ.');
+
+      if (isSingleStageSimulation(activeProject)) {
+        const res = await fetch('/api/generate-simulation', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            mode: 'regenerate-stage',
+            projectId: activeProject.id,
+            customInstruction: (overrideInstruction ?? h5Prompt).trim() || undefined,
+          }),
+        });
+        const data = (await res.json()) as { project?: LectureVideoProject; error?: string };
+        if (!res.ok || !data.project) {
+          throw new Error(data.error || 'Chưa vẽ lại được sân khấu mô phỏng.');
+        }
+        projectRef.current = data.project;
+        setProjects((prev) => prev.map((p) => (p.id === data.project!.id ? data.project! : p)));
+        setBanner({ kind: 'success', text: 'Đã cập nhật sân khấu Mô phỏng Động liên tục!' });
+        return;
+      }
 
       if (mode === 'batch-diagrams') {
         const missingTargets = activeProject.beats.filter(
-          (b) => b.visualMode === 'diagram-2d' || (b.visualMode === 'h5-scene' && !b.h5Html),
+          (b) =>
+            b.visualMode === 'diagram-2d' ||
+            b.visualMode === 'title-card' ||
+            (b.visualMode === 'h5-scene' && !b.h5Html),
         );
-        // If every scene already has H5, allow redrawing all non-title/non-photo scenes with the new instruction!
+        // If every scene already has H5, allow redrawing all non-photo scenes with the new instruction!
         const targets =
           missingTargets.length > 0
             ? missingTargets
-            : activeProject.beats.filter(
-                (b) => b.visualMode !== 'title-card' && b.visualMode !== 'image-focus',
-              );
+            : activeProject.beats.filter((b) => b.visualMode !== 'image-focus');
         if (targets.length === 0) {
-          setBanner({ kind: 'info', text: 'Chưa có cảnh sơ đồ/H5 nào để vẽ (chỉ có thẻ mở đầu hoặc ảnh gốc).' });
+          setBanner({ kind: 'info', text: 'Chưa có cảnh H5 nào để vẽ (tất cả cảnh đang là ảnh gốc).' });
           return;
         }
         const updatedBeats = [...activeProject.beats];
+        let waveRevision = projectRef.current?.revision ?? activeProject.revision ?? 0;
         const nextHistory = [...(activeProject.tokenHistory ?? [])];
         let totalTokens = 0;
         let totalVnd = 0;
         let totalGen = 0;
-        const WAVE = settings.providerId === 'antigravity-cli' ? 4 : 3;
-        const totalWaves = Math.max(1, Math.ceil(targets.length / WAVE));
+        const POOL_SIZE = settings.providerId === 'antigravity-cli' ? 6 : 4;
         const buildWaveBeatStates = (excludeBeatId: string) =>
           updatedBeats
             .filter((x) => Boolean(x.h5Html && x.id !== excludeBeatId))
             .map((x) => ({
               beatId: x.id,
+              composition: fingerprintH5Composition(x.h5Html),
               h5TemplateId: x.h5TemplateId,
               simulationFamily: x.simulationFamily,
               stageShell: x.stageShell,
-              usedEngines: Array.from(
-                new Set(
-                  x.h5Html?.match(
-                    /\b(?:MathViz|SketchViz|ChartViz|EChartsViz|MetaphorViz|SimViz|ThreeViz|FlowLayout|DiagramKit|MotionKit|HanziViz|GeoViz|AlgoViz|PhysicsViz|ChemViz|BioMedViz|EditorialViz|DesignViz|InteriorViz|WaveViz|ProjectViz|CivilViz|FinanceViz|HospitalityViz|WhiteboardViz)\.[A-Za-z0-9_]+\b/g,
-                  ) ?? [],
-                ),
-              ),
+              usedEngines: observeTeachingOutput(x.h5Html ?? '').engines,
               hasGiantCircle: Boolean(
                 x.h5Html && /sp-hub-svg|sp-conn-svg|<circle[^>]*\br=["'](?:[7-9]\d|[1-9]\d{2})/i.test(x.h5Html),
               ),
             }));
         const runSingleH5 = async (b: VideoBeat) => {
           const ctrl = new AbortController();
-          const timer = window.setTimeout(() => ctrl.abort(), 110_000);
+          const timer = window.setTimeout(() => ctrl.abort(), 190_000);
+          const isOpeningTarget =
+            activeProject.beats[0]?.id === b.id &&
+            activeProject.beats.length >= 2 &&
+            !isSingleStageSimulation(activeProject);
           try {
             const res = await fetch('/api/generate-h5', {
               method: 'POST',
@@ -1775,7 +1786,7 @@ export function VideoStudioApp() {
               body: JSON.stringify({
                 projectId: activeProject.id,
                 beatId: b.id,
-                mode: 'single',
+                mode: isOpeningTarget ? 'opening-intro' : 'single',
                 renderMode: h5RenderMode,
                 persist: false,
                 customInstruction: h5Prompt.trim() || undefined,
@@ -1788,6 +1799,7 @@ export function VideoStudioApp() {
             const data = (await res.json().catch(() => ({}))) as {
               beatId?: string;
               h5Html?: string;
+              sourceExcerpt?: string;
               h5TemplateId?: string;
               simulationFamily?: VideoBeat['simulationFamily'];
               stageShell?: VideoBeat['stageShell'];
@@ -1802,7 +1814,7 @@ export function VideoStudioApp() {
             return data;
           } catch (err) {
             if (err instanceof DOMException && err.name === 'AbortError') {
-              throw new Error(`Hết thời gian chờ (110s) khi vẽ H5 cảnh "${b.title}"`);
+              throw new Error(`Hết thời gian chờ (190s) khi vẽ H5 cảnh "${b.title}"`);
             }
             throw err;
           } finally {
@@ -1813,116 +1825,121 @@ export function VideoStudioApp() {
         const allFailedBeats: Array<{ id: string; title: string; error: string }> = [];
         const isFatalAuthErr = (msg: string) =>
           /\b401\b|\b403\b|api key|invalid.*key|unauthorized|chưa kết nối api/i.test(msg);
+        const isTransientTransportErr = (msg: string) =>
+          /\b(?:429|502|503|504)\b|rate.?limit|overloaded|econnreset|etimedout|fetch failed|network|hết thời gian chờ/i.test(msg);
 
-        for (let i = 0; i < targets.length; i += WAVE) {
-          const waveNum = Math.floor(i / WAVE) + 1;
-          const slice = targets.slice(i, i + WAVE);
+        // Sliding Worker Pool: as soon as ANY beat finishes, the worker immediately picks the next beat (zero idle waiting!)
+        let cursor = 0;
+        let completedCount = 0;
+        let fatalAuthError: Error | null = null;
+        let saveChain = Promise.resolve();
+        const persistSnapshot = () => {
+          saveChain = saveChain.then(async () => {
+            const waveSave = await fetch('/api/projects', {
+              method: 'PATCH',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                id: activeProject.id,
+                patch: { beats: [...updatedBeats], tokenHistory: [...nextHistory], revision: waveRevision },
+              }),
+            });
+            if (waveSave.ok) {
+              const savedJson = (await waveSave.json()) as { project?: LectureVideoProject };
+              if (savedJson.project) {
+                waveRevision = savedJson.project.revision ?? waveRevision + 1;
+                projectRef.current = savedJson.project;
+                setProjects((prev) => prev.map((p) => (p.id === savedJson.project!.id ? savedJson.project! : p)));
+              }
+            }
+          });
+          return saveChain;
+        };
+
+        const activeTitles = new Set<string>();
+        const refreshBatchUi = () => {
           setLiveProgress({
-            pct: 12 + Math.round((i / Math.max(1, targets.length)) * 80),
+            pct: 12 + Math.round((completedCount / Math.max(1, targets.length)) * 84),
             stepIdx: 1,
-            statusLine: `Đang vẽ hoạt hình H5 (${i + 1}–${Math.min(i + WAVE, targets.length)} / ${targets.length} cảnh)...`,
-            subDetail: `Đợt ${waveNum}/${totalWaves} · Đã xong ${totalGen}/${targets.length} cảnh`,
+            statusLine: `Đang vẽ song song ${activeTitles.size} luồng (${completedCount}/${targets.length} cảnh)...`,
+            subDetail: `Đã xong ${totalGen}/${targets.length} cảnh${allFailedBeats.length ? ` · ${allFailedBeats.length} lỗi` : ''}`,
           });
           setBanner({
             kind: 'info',
-            text: `AI đang vẽ hoạt hình H5 song song (Đợt ${waveNum}/${totalWaves}): ${i + 1}–${Math.min(i + WAVE, targets.length)}/${targets.length} cảnh...`,
+            text: `AI đang vẽ H5 song song (${POOL_SIZE} luồng trượt): đã xong ${completedCount}/${targets.length} cảnh...`,
           });
-          const settled = await Promise.allSettled(slice.map((b) => runSingleH5(b)));
-          let retryQueue: Array<{ beat: VideoBeat; err: string }> = [];
-          settled.forEach((r, sIdx) => {
-            if (r.status === 'fulfilled' && r.value.beatId && r.value.h5Html) {
-              const idx = updatedBeats.findIndex((x) => x.id === r.value.beatId);
+        };
+
+        const runWorker = async () => {
+          while (!fatalAuthError) {
+            const nextIdx = cursor;
+            if (nextIdx >= targets.length) break;
+            cursor += 1;
+            const beatTarget = targets[nextIdx];
+            activeTitles.add(beatTarget.id);
+            refreshBatchUi();
+            let result: Awaited<ReturnType<typeof runSingleH5>> | null = null;
+            let lastErr = '';
+            for (let tryNum = 0; tryNum < 2; tryNum += 1) {
+              try {
+                result = await runSingleH5(beatTarget);
+                lastErr = '';
+                break;
+              } catch (err) {
+                lastErr = err instanceof Error ? err.message : String(err);
+                if (isFatalAuthErr(lastErr)) {
+                  fatalAuthError = new Error(lastErr);
+                  break;
+                }
+                if (tryNum === 0 && isTransientTransportErr(lastErr)) {
+                  await new Promise((resWait) => setTimeout(resWait, 1800));
+                  continue;
+                }
+                break;
+              }
+            }
+            activeTitles.delete(beatTarget.id);
+            completedCount += 1;
+            if (result && result.beatId && result.h5Html) {
+              const idx = updatedBeats.findIndex((x) => x.id === result!.beatId);
               if (idx !== -1) {
                 updatedBeats[idx] = {
                   ...updatedBeats[idx],
                   visualMode: 'h5-scene',
-                  h5Html: r.value.h5Html,
-                  h5TemplateId: r.value.h5TemplateId || 'ai-generated',
-                  simulationFamily: updatedBeats[idx].simulationFamily ?? r.value.simulationFamily,
-                  stageShell: updatedBeats[idx].stageShell ?? r.value.stageShell,
+                  sourceExcerpt: result.sourceExcerpt ?? updatedBeats[idx].sourceExcerpt,
+                  h5Html: result.h5Html,
+                  h5TemplateId: result.h5TemplateId || 'ai-generated',
+                  simulationFamily: updatedBeats[idx].simulationFamily ?? result.simulationFamily,
+                  stageShell: updatedBeats[idx].stageShell ?? result.stageShell,
                 };
                 totalGen += 1;
               }
-              if (r.value.usage) {
-                nextHistory.push(r.value.usage);
-                totalTokens += r.value.usage.totalTokens ?? 0;
-                totalVnd += r.value.usage.costVnd ?? 0;
+              if (result.usage) {
+                nextHistory.push(result.usage);
+                totalTokens += result.usage.totalTokens ?? 0;
+                totalVnd += result.usage.costVnd ?? 0;
               }
-            } else if (r.status === 'rejected') {
-              const msg = r.reason instanceof Error ? r.reason.message : String(r.reason);
-              retryQueue.push({ beat: slice[sIdx], err: msg });
-            }
-          });
-          if (retryQueue.length === slice.length && retryQueue.every((q) => isFatalAuthErr(q.err))) {
-            throw new Error(retryQueue[0].err);
-          }
-          // Auto-retry transient failures 1x with backoff (server already runs internal self-heal + DSL rescue)
-          for (let retryRound = 0; retryRound < 1 && retryQueue.length > 0; retryRound++) {
-            await new Promise((resWait) => setTimeout(resWait, 1800));
-            const retried = await Promise.allSettled(retryQueue.map((q) => runSingleH5(q.beat)));
-            const stillFailed: Array<{ beat: VideoBeat; err: string }> = [];
-            retried.forEach((rr, rIdx) => {
-              if (rr.status === 'fulfilled' && rr.value.beatId && rr.value.h5Html) {
-                const idx = updatedBeats.findIndex((x) => x.id === rr.value.beatId);
-                if (idx !== -1) {
-                  updatedBeats[idx] = {
-                    ...updatedBeats[idx],
-                    visualMode: 'h5-scene',
-                    h5Html: rr.value.h5Html,
-                    h5TemplateId: rr.value.h5TemplateId || 'ai-generated',
-                    simulationFamily: updatedBeats[idx].simulationFamily ?? rr.value.simulationFamily,
-                    stageShell: updatedBeats[idx].stageShell ?? rr.value.stageShell,
-                  };
-                  totalGen += 1;
-                }
-                if (rr.value.usage) {
-                  nextHistory.push(rr.value.usage);
-                  totalTokens += rr.value.usage.totalTokens ?? 0;
-                  totalVnd += rr.value.usage.costVnd ?? 0;
-                }
-              } else if (rr.status === 'rejected') {
-                const msg = rr.reason instanceof Error ? rr.reason.message : String(rr.reason);
-                stillFailed.push({ beat: retryQueue[rIdx].beat, err: msg });
+            } else if (!fatalAuthError) {
+              allFailedBeats.push({ id: beatTarget.id, title: beatTarget.title, error: lastErr });
+              const idx = updatedBeats.findIndex((x) => x.id === beatTarget.id);
+              if (idx !== -1 && !updatedBeats[idx].h5Html) {
+                updatedBeats[idx] = {
+                  ...updatedBeats[idx],
+                  h5TemplateId: `error:${lastErr.slice(0, 180)}`,
+                };
               }
-            });
-            retryQueue = stillFailed;
-          }
-          // Mark any beat still failing after retries with explicit error:... (NEVER pretend 3-box diagram-2d succeeded!)
-          for (const f of retryQueue) {
-            allFailedBeats.push({ id: f.beat.id, title: f.beat.title, error: f.err });
-            const idx = updatedBeats.findIndex((x) => x.id === f.beat.id);
-            if (idx !== -1 && !updatedBeats[idx].h5Html) {
-              updatedBeats[idx] = {
-                ...updatedBeats[idx],
-                h5TemplateId: `error:${f.err.slice(0, 180)}`,
-              };
+            }
+            refreshBatchUi();
+            if (completedCount % 2 === 0 || completedCount === targets.length) {
+              void persistSnapshot();
             }
           }
-          // Persist completed wave immediately to disk so partial progress & error markers are NEVER lost!
-          const waveSave = await fetch('/api/projects', {
-            method: 'PATCH',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              id: activeProject.id,
-              patch: { beats: updatedBeats, tokenHistory: nextHistory },
-            }),
-          });
-          if (waveSave.ok) {
-            const savedJson = (await waveSave.json()) as { project?: LectureVideoProject };
-            if (savedJson.project) {
-              projectRef.current = savedJson.project;
-              setProjects((prev) => prev.map((p) => (p.id === savedJson.project!.id ? savedJson.project! : p)));
-            }
-          } else {
-            const partialProj: LectureVideoProject = {
-              ...activeProject,
-              beats: [...updatedBeats],
-              tokenHistory: [...nextHistory],
-            };
-            projectRef.current = partialProj;
-            setProjects((prev) => prev.map((p) => (p.id === partialProj.id ? partialProj : p)));
-          }
-        }
+        };
+
+        await Promise.all(
+          Array.from({ length: Math.min(POOL_SIZE, targets.length) }, () => runWorker()),
+        );
+        if (fatalAuthError) throw fatalAuthError;
+        await persistSnapshot();
         setLiveProgress(null);
         setH5Prompt('');
         setBanner({
@@ -2269,6 +2286,13 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;backgrou
   };
 
   // Step 3B: Export real 1080p MP4 via Server-Side Playwright Chromium + FFmpeg image2pipe with live % polling!
+  const saveBeforeExport = async () => {
+    if (!await flushSaveProject(undefined, true)) throw new Error('Chưa lưu được phiên bản hiện tại; dừng xuất để tránh dùng bài cũ.');
+    const saved = projectRef.current;
+    if (!saved) throw new Error('Chưa có dự án để xuất.');
+    return saved;
+  };
+
   const handleExportMp4 = async () => {
     if (!activeProject || activeProject.beats.length === 0) return;
     if (generating || generatingH5 || synthesizing) {
@@ -2278,9 +2302,11 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;backgrou
       });
       return;
     }
-    const missingH5Indices = activeProject.beats
-      .map((b, idx) => ((b.visualMode === 'h5-scene' || b.visualMode === 'diagram-2d') && !b.h5Html ? idx + 1 : -1))
-      .filter((n) => n > 0);
+    const missingH5Indices = isSingleStageSimulation(activeProject)
+      ? []
+      : activeProject.beats
+          .map((b, idx) => (isSceneVisualPending(b) ? idx + 1 : -1))
+          .filter((n) => n > 0);
     if (missingH5Indices.length > 0) {
       const sampleList = missingH5Indices.slice(0, 6).map((n) => `Cảnh ${n}`).join(', ');
       setActiveTab(2);
@@ -2295,18 +2321,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;backgrou
     setExportProgress({ pct: 4, label: 'Đang lưu dự án & kiểm tra giọng đọc MP3...' });
 
     try {
-      let projectToRender = activeProject;
-      await fetch('/api/projects', {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id: activeProject.id, patch: activeProject }),
-      });
-
-      if (projectToRender.beats.some((b) => !b.audioUrl)) {
-        setExportProgress({ pct: 10, label: 'Đang tổng hợp giọng đọc Neural chuẩn...' });
-        const synced = await handleSynthesizeAllAudio();
-        if (synced) projectToRender = synced;
-      }
+      const projectToRender = await saveBeforeExport();
 
       const jobId = `job_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
       const estSec = Math.round(getTotalDurationMs(projectToRender.beats) / 1000);
@@ -2377,7 +2392,15 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;backgrou
     }
   };
 
-  const handleExportLmsHtml = async () => {
+  const handleOpenCinemaPresentation = async () => {
+    if (!activeProject) return;
+    togglePlayback(false);
+    await flushSaveProject(undefined, true);
+    const id = projectRef.current?.id || activeProject.id;
+    window.open(`/embed/${encodeURIComponent(id)}`, '_blank', 'noopener,noreferrer');
+  };
+
+  const handleExportLmsHtml = async (opts?: { preview?: boolean }) => {
     if (!activeProject) return;
     if (generating || generatingH5 || synthesizing) {
       setBanner({
@@ -2390,26 +2413,33 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;backgrou
     setExportingLmsHtml(true);
     setBanner(null);
     try {
-      // Ensure latest project state & audio are persisted before building offline LMS HTML5 package
-      let projectToExport = activeProject;
-      const missingAudio = projectToExport.beats.some((b) => !b.audioUrl);
-      if (missingAudio) {
-        const synced = await handleSynthesizeAllAudio();
-        if (synced) projectToExport = synced;
-      }
-      await fetch('/api/projects', {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id: projectToExport.id, patch: projectToExport }),
-      });
+      const projectToExport = await saveBeforeExport();
 
       const res = await fetch('/api/export-html', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ projectId: projectToExport.id }),
+        body: JSON.stringify({
+          projectId: projectToExport.id,
+          preview: opts?.preview === true ? true : undefined,
+        }),
       });
       if (!res.ok) {
-        const err = (await res.json().catch(() => ({}))) as { error?: string };
+        const err = (await res.json().catch(() => ({}))) as { error?: string; code?: string };
+        if (!opts?.preview && res.status === 422 && err.code === 'LECTURE_NOT_READY') {
+          setActiveTab(3);
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+          setBanner({
+            kind: 'warn',
+            text:
+              err.error ||
+              'Bài giảng cần lồng tiếng và giảng viên duyệt trước khi xuất chính thức cho LMS.',
+            action: {
+              label: 'Tải bản xem thử HTML (chưa duyệt)',
+              onClick: () => void handleExportLmsHtml({ preview: true }),
+            },
+          });
+          return;
+        }
         throw new Error(err.error || 'Không xuất được gói bài giảng HTML5 LMS');
       }
       const blob = await res.blob();
@@ -2418,13 +2448,16 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;backgrou
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `${projectToExport.title.slice(0, 48).replace(/[^\p{L}\p{N}_-]+/gu, '-') || 'bai-giang-lms'}-lms.html`;
+      const suffix = opts?.preview ? '-xem-thu-lms.html' : '-lms.html';
+      a.download = `${projectToExport.title.slice(0, 48).replace(/[^\p{L}\p{N}_-]+/gu, '-') || 'bai-giang-lms'}${suffix}`;
       a.click();
       setTimeout(() => URL.revokeObjectURL(url), 4000);
 
       setBanner({
         kind: 'success',
-        text: `Đã xuất xong Bài giảng Tương tác HTML5 cho LMS (${sizeLabel} — mở trực tiếp offline hoặc nhúng Moodle/Canvas, có đầy đủ Play/Tua, giọng đọc MP3, Mục lục & đổi tỷ lệ 16:9 ↔ 9:16)!`,
+        text: opts?.preview
+          ? `Đã tải bản xem thử HTML5 (${sizeLabel} — mở trực tiếp offline để kiểm tra giao diện & hoạt hình).`
+          : `Đã xuất xong Bài giảng Tương tác HTML5 cho LMS (${sizeLabel} — mở trực tiếp offline hoặc nhúng Moodle/Canvas, có đầy đủ Play/Tua, giọng đọc MP3, Mục lục & đổi tỷ lệ 16:9 ↔ 9:16)!`,
       });
     } catch (err) {
       setBanner({
@@ -2442,11 +2475,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;backgrou
     setExportingPdf(true);
     setBanner(null);
     try {
-      await fetch('/api/projects', {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id: activeProject.id, patch: activeProject }),
-      });
+      await saveBeforeExport();
       const res = await fetch('/api/export-pdf', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -2500,11 +2529,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;backgrou
                   ? 'Tiếng Anh (EN)'
                   : 'Song ngữ Việt–Anh';
     try {
-      await fetch('/api/projects', {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id: activeProject.id, patch: activeProject }),
-      });
+      if (!await flushSaveProject(undefined, true)) throw new Error('Chưa lưu được dự án; dừng để tránh dùng nội dung cũ.');
       const res = await fetch('/api/translate-bilingual', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -2538,8 +2563,9 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;backgrou
     const data = (await res.json()) as { projects?: LectureVideoProject[] };
     if (Array.isArray(data.projects)) {
       setProjects(data.projects);
-      if (activeId === id && data.projects[0]) {
-        setActiveId(data.projects[0].id);
+      if (activeId === id) {
+        setActiveId(data.projects[0]?.id ?? '');
+        if (data.projects.length === 0) setViewMode('home');
       }
     }
   };
@@ -2683,7 +2709,8 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;backgrou
           themeId: params.userPickedTheme ? params.themeId : finalProj.themeId,
           facultyId: params.facultyId,
           artStyleId: params.userPickedTheme ? params.artStyleId : (finalProj.artStyleId ?? params.artStyleId),
-          brandPaletteId: params.brandPaletteId,
+          brandPaletteId: params.userPickedTheme ? params.brandPaletteId : finalProj.brandPaletteId,
+          appearanceMode: params.userPickedTheme ? 'manual' : 'auto',
           subtitlePreset: params.userPickedTheme
             ? (params.subtitlePreset ?? finalProj.subtitlePreset ?? 'classic')
             : (finalProj.subtitlePreset ?? params.subtitlePreset ?? 'classic'),
@@ -2782,41 +2809,86 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;backgrou
         }
       }
 
-      // Fast parallel single-beat H5 waves with PER-WAVE disk persistence + 2x backoff retry + explicit error markers (NEVER silent 3-box fallback!)
+      // Fast sliding worker-pool H5 generation + parallel background Edge-TTS synthesis (cuts total build time ~2-3x!)
       let h5FirstError = '';
       const failedH5BeatsCreate: Array<{ title: string; error: string }> = [];
+      const updatedBeats = [...finalProj.beats];
+      const nextHistory = [...(finalProj.tokenHistory ?? [])];
+
+      // Launch Edge-TTS in parallel immediately (depends ONLY on narration text, zero conflict with H5!)
+      const ttsResultsByIdx = new Map<number, { audioId: string; audioUrl: string; durationMs: number }>();
+      let parallelTtsErr = '';
+      const parallelTtsPromise = (async () => {
+        const TTS_CHUNK = 4;
+        for (let t = 0; t < updatedBeats.length; t += TTS_CHUNK) {
+          const batch = updatedBeats.slice(t, t + TTS_CHUNK).map((b, offset) => ({
+            index: t + offset,
+            text: narrationForVoice(b, params.voiceId),
+          }));
+          try {
+            const res = await fetch('/api/tts', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                mode: 'batch-beats',
+                beats: batch,
+                voiceId: params.voiceId,
+                speechRate: 1.0,
+              }),
+            });
+            if (!res.ok) {
+              parallelTtsErr = `HTTP ${res.status} khi lồng tiếng`;
+              continue;
+            }
+            const data = (await res.json()) as {
+              results?: Array<{ index: number; audioId: string; audioUrl: string; durationMs: number }>;
+            };
+            for (const item of data.results ?? []) {
+              ttsResultsByIdx.set(item.index, {
+                audioId: item.audioId,
+                audioUrl: item.audioUrl,
+                durationMs: item.durationMs,
+              });
+            }
+          } catch (err) {
+            parallelTtsErr = err instanceof Error ? err.message : 'Lỗi kết nối lồng tiếng';
+          }
+        }
+      })();
+
       try {
         const h5Targets = finalProj.beats.filter(
-          (b) => b.visualMode === 'diagram-2d' || (b.visualMode === 'h5-scene' && !b.h5Html),
+          (b) =>
+            b.visualMode === 'diagram-2d' ||
+            b.visualMode === 'title-card' ||
+            (b.visualMode === 'h5-scene' && !b.h5Html),
         );
-        const updatedBeats = [...finalProj.beats];
-        const nextHistory = [...(finalProj.tokenHistory ?? [])];
-        const waveSize = settings.providerId === 'antigravity-cli' ? 4 : 3;
-        const totalWaves = Math.max(1, Math.ceil(h5Targets.length / waveSize));
+        const poolSize = settings.providerId === 'antigravity-cli' ? 6 : 4;
         const isFatalAuthErr = (msg: string) =>
           /\b401\b|\b403\b|api key|invalid.*key|unauthorized|chưa kết nối api/i.test(msg);
+        const isTransientTransportErr = (msg: string) =>
+          /\b(?:429|502|503|504)\b|rate.?limit|overloaded|econnreset|etimedout|fetch failed|network|hết thời gian chờ/i.test(msg);
         const buildCreateWaveBeatStates = (excludeBeatId: string) =>
           updatedBeats
             .filter((x) => Boolean(x.h5Html && x.id !== excludeBeatId))
             .map((x) => ({
               beatId: x.id,
+              composition: fingerprintH5Composition(x.h5Html),
               h5TemplateId: x.h5TemplateId,
               simulationFamily: x.simulationFamily,
               stageShell: x.stageShell,
-              usedEngines: Array.from(
-                new Set(
-                  x.h5Html?.match(
-                    /\b(?:MathViz|SketchViz|ChartViz|EChartsViz|MetaphorViz|SimViz|ThreeViz|FlowLayout|DiagramKit|MotionKit|HanziViz|GeoViz|AlgoViz|PhysicsViz|ChemViz|BioMedViz|EditorialViz|DesignViz|InteriorViz|WaveViz|ProjectViz|CivilViz|FinanceViz|HospitalityViz|WhiteboardViz)\.[A-Za-z0-9_]+\b/g,
-                  ) ?? [],
-                ),
-              ),
+              usedEngines: observeTeachingOutput(x.h5Html ?? '').engines,
               hasGiantCircle: Boolean(
                 x.h5Html && /sp-hub-svg|sp-conn-svg|<circle[^>]*\br=["'](?:[7-9]\d|[1-9]\d{2})/i.test(x.h5Html),
               ),
             }));
         const runSingleH5 = async (b: VideoBeat) => {
           const ctrl = new AbortController();
-          const timer = window.setTimeout(() => ctrl.abort(), 110_000);
+          const timer = window.setTimeout(() => ctrl.abort(), 190_000);
+          const isOpeningTarget =
+            finalProj.beats[0]?.id === b.id &&
+            finalProj.beats.length >= 2 &&
+            !isSingleStageSimulation(finalProj);
           try {
             const h5Res = await fetch('/api/generate-h5', {
               method: 'POST',
@@ -2825,7 +2897,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;backgrou
               body: JSON.stringify({
                 projectId: finalProj.id,
                 beatId: b.id,
-                mode: 'single',
+                mode: isOpeningTarget ? 'opening-intro' : 'single',
                 persist: false,
                 usedDslTemplates: updatedBeats
                   .map((x) => x.h5TemplateId)
@@ -2836,6 +2908,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;backgrou
             const bodyJson = (await h5Res.json().catch(() => ({}))) as {
               beatId?: string;
               h5Html?: string;
+              sourceExcerpt?: string;
               h5TemplateId?: string;
               simulationFamily?: VideoBeat['simulationFamily'];
               stageShell?: VideoBeat['stageShell'];
@@ -2848,7 +2921,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;backgrou
             return bodyJson;
           } catch (err) {
             if (err instanceof DOMException && err.name === 'AbortError') {
-              throw new Error(`Hết thời gian chờ (110s) khi vẽ H5 cảnh "${b.title}"`);
+              throw new Error(`Hết thời gian chờ (190s) khi vẽ H5 cảnh "${b.title}"`);
             }
             throw err;
           } finally {
@@ -2856,154 +2929,182 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;backgrou
           }
         };
 
-        for (let i = 0; i < h5Targets.length; i += waveSize) {
-          const waveNum = Math.floor(i / waveSize) + 1;
-          const slice = h5Targets.slice(i, i + waveSize);
-          const activeSet = new Set(slice.map((s) => s.id));
-          setLiveProgress({
-            pct: 26 + Math.round((generatedH5Count / Math.max(1, h5Targets.length)) * 58),
-            stepIdx: 1,
-            statusLine: `Đang vẽ hoạt hình H5 (Cảnh ${i + 1}–${Math.min(i + waveSize, h5Targets.length)} / ${h5Targets.length})...`,
-            subDetail: `${finalProj.title} · Đợt ${waveNum}/${totalWaves}`,
-            scenes: buildSceneStates(updatedBeats, activeSet),
-          });
-          const settled = await Promise.allSettled(slice.map((b) => runSingleH5(b)));
-          let retryQueue: Array<{ beat: VideoBeat; err: string }> = [];
-          settled.forEach((r, sIdx) => {
-            if (r.status === 'fulfilled' && r.value?.beatId && r.value?.h5Html) {
-              const idx = updatedBeats.findIndex((x) => x.id === r.value!.beatId);
-              if (idx !== -1) {
-                updatedBeats[idx] = {
-                  ...updatedBeats[idx],
-                  visualMode: 'h5-scene',
-                  h5Html: r.value.h5Html,
-                  h5TemplateId: r.value.h5TemplateId || 'ai-generated',
-                  simulationFamily: updatedBeats[idx].simulationFamily ?? r.value.simulationFamily,
-                  stageShell: updatedBeats[idx].stageShell ?? r.value.stageShell,
-                };
-                generatedH5Count += 1;
-              }
-              if (r.value.usage) nextHistory.push(r.value.usage);
-            } else if (r.status === 'rejected') {
-              const msg = r.reason instanceof Error ? r.reason.message : String(r.reason);
-              if (!h5FirstError) h5FirstError = msg;
-              retryQueue.push({ beat: slice[sIdx], err: msg });
-            }
-          });
-          // Stop immediately ONLY on fatal API key / auth failure on wave 1
-          if (i === 0 && generatedH5Count === 0 && retryQueue.length === slice.length && retryQueue.every((q) => isFatalAuthErr(q.err))) {
-            for (const f of retryQueue) {
-              failedH5BeatsCreate.push({ title: f.beat.title, error: f.err });
-              const idx = updatedBeats.findIndex((x) => x.id === f.beat.id);
-              if (idx !== -1) updatedBeats[idx] = { ...updatedBeats[idx], h5TemplateId: `error:${f.err.slice(0, 180)}` };
-            }
-            break;
-          }
-          // Auto-retry transient failures 1x with backoff (server already runs internal self-heal + DSL rescue)
-          for (let retryRound = 0; retryRound < 1 && retryQueue.length > 0; retryRound++) {
-            await new Promise((resWait) => setTimeout(resWait, 1800));
-            const retried = await Promise.allSettled(retryQueue.map((q) => runSingleH5(q.beat)));
-            const stillFailed: Array<{ beat: VideoBeat; err: string }> = [];
-            retried.forEach((rr, rIdx) => {
-              if (rr.status === 'fulfilled' && rr.value?.beatId && rr.value?.h5Html) {
-                const idx = updatedBeats.findIndex((x) => x.id === rr.value!.beatId);
-                if (idx !== -1) {
-                  updatedBeats[idx] = {
-                    ...updatedBeats[idx],
-                    visualMode: 'h5-scene',
-                    h5Html: rr.value.h5Html,
-                    h5TemplateId: rr.value.h5TemplateId || 'ai-generated',
-                    simulationFamily: updatedBeats[idx].simulationFamily ?? rr.value.simulationFamily,
-                    stageShell: updatedBeats[idx].stageShell ?? rr.value.stageShell,
-                  };
-                  generatedH5Count += 1;
-                }
-                if (rr.value.usage) nextHistory.push(rr.value.usage);
-              } else if (rr.status === 'rejected') {
-                const msg = rr.reason instanceof Error ? rr.reason.message : String(rr.reason);
-                stillFailed.push({ beat: retryQueue[rIdx].beat, err: msg });
-              }
-            });
-            retryQueue = stillFailed;
-          }
-          for (const f of retryQueue) {
-            failedH5BeatsCreate.push({ title: f.beat.title, error: f.err });
-            const idx = updatedBeats.findIndex((x) => x.id === f.beat.id);
-            if (idx !== -1 && !updatedBeats[idx].h5Html) {
-              updatedBeats[idx] = { ...updatedBeats[idx], h5TemplateId: `error:${f.err.slice(0, 180)}` };
+        let cursor = 0;
+        let completedCreateCount = 0;
+        let fatalAuthStop = false;
+        const activeSet = new Set<string>();
+        let createSaveChain = Promise.resolve();
+
+        const mergeAvailableTtsIntoBeats = () => {
+          for (const [bIdx, audio] of ttsResultsByIdx.entries()) {
+            if (updatedBeats[bIdx] && !updatedBeats[bIdx].audioId) {
+              updatedBeats[bIdx] = {
+                ...updatedBeats[bIdx],
+                audioId: audio.audioId,
+                audioUrl: audio.audioUrl,
+                durationMs: audio.durationMs,
+              };
             }
           }
-          // Persist EVERY completed wave (including error markers) to disk immediately for crash-safety,
-          // WITHOUT adding the unfinished project to the Home library until 100% complete!
-          if (generatedH5Count > 0 || failedH5BeatsCreate.length > 0) {
+        };
+
+        const persistCreateProgress = () => {
+          createSaveChain = createSaveChain.then(async () => {
+            mergeAvailableTtsIntoBeats();
             const saveH5 = await fetch('/api/projects', {
               method: 'PATCH',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({
                 id: finalProj.id,
-                patch: { beats: updatedBeats, tokenHistory: nextHistory },
+                patch: {
+                  beats: [...updatedBeats],
+                  tokenHistory: [...nextHistory],
+                  revision: finalProj.revision ?? 0,
+                },
               }),
             });
             if (saveH5.ok) {
               const savedJson = (await saveH5.json()) as { project?: LectureVideoProject };
               if (savedJson.project) finalProj = savedJson.project;
+            }
+          });
+          return createSaveChain;
+        };
+
+        const updateCreateProgressUi = () => {
+          const totalTrackedTokens = nextHistory.reduce((s, u) => s + (u?.totalTokens ?? 0), 0);
+          setLiveProgress({
+            pct: 26 + Math.round((completedCreateCount / Math.max(1, h5Targets.length)) * 62),
+            stepIdx: 1,
+            statusLine: `Đang vẽ H5 song song ${activeSet.size} luồng + lồng tiếng (${completedCreateCount}/${h5Targets.length} cảnh)...`,
+            subDetail: `${finalProj.title} · ${totalTrackedTokens.toLocaleString('vi-VN')} tokens`,
+            scenes: buildSceneStates(updatedBeats, activeSet),
+          });
+        };
+
+        const runCreateWorker = async () => {
+          while (!fatalAuthStop) {
+            const myIdx = cursor;
+            if (myIdx >= h5Targets.length) break;
+            cursor += 1;
+            const targetBeat = h5Targets[myIdx];
+            activeSet.add(targetBeat.id);
+            updateCreateProgressUi();
+
+            let h5Result: Awaited<ReturnType<typeof runSingleH5>> | null = null;
+            let lastErr = '';
+            for (let tryNum = 0; tryNum < 2; tryNum += 1) {
+              try {
+                h5Result = await runSingleH5(targetBeat);
+                lastErr = '';
+                break;
+              } catch (err) {
+                lastErr = err instanceof Error ? err.message : String(err);
+                if (!h5FirstError) h5FirstError = lastErr;
+                if (isFatalAuthErr(lastErr)) {
+                  fatalAuthStop = true;
+                  break;
+                }
+                if (tryNum === 0 && isTransientTransportErr(lastErr)) {
+                  await new Promise((resWait) => setTimeout(resWait, 1800));
+                  continue;
+                }
+                break;
+              }
+            }
+
+            activeSet.delete(targetBeat.id);
+            completedCreateCount += 1;
+            if (h5Result && h5Result.beatId && h5Result.h5Html) {
+              const idx = updatedBeats.findIndex((x) => x.id === h5Result!.beatId);
+              if (idx !== -1) {
+                updatedBeats[idx] = {
+                  ...updatedBeats[idx],
+                  visualMode: 'h5-scene',
+                  sourceExcerpt: h5Result.sourceExcerpt ?? updatedBeats[idx].sourceExcerpt,
+                  h5Html: h5Result.h5Html,
+                  h5TemplateId: h5Result.h5TemplateId || 'ai-generated',
+                  simulationFamily: updatedBeats[idx].simulationFamily ?? h5Result.simulationFamily,
+                  stageShell: updatedBeats[idx].stageShell ?? h5Result.stageShell,
+                };
+                generatedH5Count += 1;
+              }
+              if (h5Result.usage) nextHistory.push(h5Result.usage);
             } else {
-              finalProj = { ...finalProj, beats: [...updatedBeats], tokenHistory: [...nextHistory] };
+              failedH5BeatsCreate.push({ title: targetBeat.title, error: lastErr });
+              const idx = updatedBeats.findIndex((x) => x.id === targetBeat.id);
+              if (idx !== -1 && !updatedBeats[idx].h5Html) {
+                updatedBeats[idx] = { ...updatedBeats[idx], h5TemplateId: `error:${lastErr.slice(0, 180)}` };
+              }
+            }
+            updateCreateProgressUi();
+            if (completedCreateCount % 2 === 0 || completedCreateCount === h5Targets.length) {
+              void persistCreateProgress();
             }
           }
-        }
+        };
+
+        await Promise.all([
+          ...Array.from({ length: Math.min(poolSize, h5Targets.length) }, () => runCreateWorker()),
+          parallelTtsPromise,
+        ]);
+        await persistCreateProgress();
       } catch (err) {
         if (!h5FirstError) h5FirstError = err instanceof Error ? err.message : String(err);
       }
       if (failedH5BeatsCreate.length > 0) {
-        genData.warningVi = `Lỗi AI / mất kết nối ở ${failedH5BeatsCreate.length} cảnh (${failedH5BeatsCreate.map((f) => f.title).join(', ')}): ${failedH5BeatsCreate[0].error}. Không tự điền mẫu 3 hộp — bấm nút "Vẽ lại cảnh lỗi" để làm lại!`;
+        const distinctErrors = Array.from(new Set(failedH5BeatsCreate.map((f) => f.error))).slice(0, 3);
+        genData.warningVi = `Lỗi AI / mất kết nối ở ${failedH5BeatsCreate.length} cảnh (${failedH5BeatsCreate.map((f) => f.title).join(', ')}): ${distinctErrors.join(' | ')}. Không tự điền mẫu 3 hộp — bấm nút "Vẽ lại cảnh lỗi" để làm lại!`;
       } else if (h5FirstError && generatedH5Count === 0) {
         genData.warningVi = `Lỗi API khi vẽ H5: ${h5FirstError}`;
       }
 
-      // Auto-synthesize real Neural MP3s in serverless-safe chunks of 3 beats (0 token, zero 504 timeout!)
-      setLiveProgress({
-        pct: 88,
-        stepIdx: 2,
-        statusLine: `Đang lồng tiếng AI cho ${finalProj.beats.length} cảnh...`,
-        subDetail: finalProj.title,
-        scenes: finalProj.beats.map((b, idx) => ({
-          id: b.id,
-          index: idx + 1,
-          title: b.title || `Cảnh ${idx + 1}`,
-          status: 'done',
-        })),
-      });
-      let ttsErrorMsg = '';
-      for (let ttsAttempt = 1; ttsAttempt <= 2; ttsAttempt += 1) {
-        try {
-          const ttsOut = await synthesizeProjectBeatsChunked(
-            finalProj,
-            params.voiceId,
-            1.0,
-            (_intermediate, doneCount, totalCount) => {
-              const ratio = doneCount / Math.max(1, totalCount);
-              setLiveProgress({
-                pct: Math.min(99, 88 + Math.round(ratio * 11)),
-                stepIdx: 2,
-                statusLine: `Đang lồng tiếng AI (${doneCount}/${totalCount} cảnh)...`,
-                subDetail: finalProj.title,
-                scenes: finalProj.beats.map((b, idx) => ({
-                  id: b.id,
-                  index: idx + 1,
-                  title: b.title || `Cảnh ${idx + 1}`,
-                  status: 'done',
-                })),
-              });
-            },
-          );
-          finalProj = ttsOut.project;
-          ttsErrorMsg = '';
-          break;
-        } catch (err) {
-          ttsErrorMsg = err instanceof Error ? err.message : 'Lỗi kết nối máy chủ lồng tiếng';
-          if (ttsAttempt < 2) {
-            await new Promise((r) => setTimeout(r, 2000));
+      // If parallel TTS missed any beats (transient network blip), synthesize only the remaining beats
+      let ttsErrorMsg = parallelTtsErr;
+      const missingAudioBeats = finalProj.beats.filter((b) => !b.audioId && !b.audioUrl);
+      if (missingAudioBeats.length > 0) {
+        setLiveProgress({
+          pct: 90,
+          stepIdx: 2,
+          statusLine: `Đang lồng tiếng bù ${missingAudioBeats.length}/${finalProj.beats.length} cảnh...`,
+          subDetail: finalProj.title,
+          scenes: finalProj.beats.map((b, idx) => ({
+            id: b.id,
+            index: idx + 1,
+            title: b.title || `Cảnh ${idx + 1}`,
+            status: 'done',
+          })),
+        });
+        for (let ttsAttempt = 1; ttsAttempt <= 2; ttsAttempt += 1) {
+          try {
+            const ttsOut = await synthesizeProjectBeatsChunked(
+              finalProj,
+              params.voiceId,
+              1.0,
+              (_intermediate, doneCount, totalCount) => {
+                const ratio = doneCount / Math.max(1, totalCount);
+                setLiveProgress({
+                  pct: Math.min(99, 90 + Math.round(ratio * 9)),
+                  stepIdx: 2,
+                  statusLine: `Đang lồng tiếng AI (${doneCount}/${totalCount} cảnh)...`,
+                  subDetail: finalProj.title,
+                  scenes: finalProj.beats.map((b, idx) => ({
+                    id: b.id,
+                    index: idx + 1,
+                    title: b.title || `Cảnh ${idx + 1}`,
+                    status: 'done',
+                  })),
+                });
+              },
+            );
+            finalProj = ttsOut.project;
+            ttsErrorMsg = '';
+            break;
+          } catch (err) {
+            ttsErrorMsg = err instanceof Error ? err.message : 'Lỗi kết nối máy chủ lồng tiếng';
+            if (ttsAttempt < 2) {
+              await new Promise((r) => setTimeout(r, 2000));
+            }
           }
         }
       }
@@ -3025,9 +3126,9 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;backgrou
     setProjects((prev) => [finalProj, ...prev.filter((p) => p.id !== finalProj.id)]);
     setActiveId(finalProj.id);
     setSelectedBeatIdx(0);
-    globalTimeMsRef.current = 1200;
+    globalTimeMsRef.current = 0;
     isDefaultPreviewPosRef.current = true;
-    setGlobalTimeMs(1200);
+    setGlobalTimeMs(0);
     setViewMode('editor');
     setActiveTab(2);
     const finalAudioCount = finalProj.beats.filter((b) => Boolean(b.audioId || b.audioUrl)).length;
@@ -3039,6 +3140,117 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;backgrou
           ? `Đã dựng trọn gói "${finalProj.title}" (${finalProj.beats.length} cảnh${resolvedPhotosCount > 0 ? ` • ${resolvedPhotosCount} ảnh thật` : ''}${generatedH5Count > 0 ? ` • ${generatedH5Count} hoạt hình H5 GSAP` : ''}${finalAudioCount === finalProj.beats.length ? ' • đã lồng tiếng đủ 100%' : ` • âm thanh ${finalAudioCount}/${finalProj.beats.length}`}).`
           : `Đã tạo Dàn ý "${finalProj.title}" (${finalProj.beats.length} cảnh — 0đ sửa chữ). Sau khi duyệt xong, bấm "Ảnh + H5 toàn bộ" ở cột phải!`),
     });
+    } finally {
+      setCreatingProjectId(null);
+      setLiveProgress(null);
+    }
+  };
+
+  // Dedicated Single-Stage Simulation pipeline ("Mô phỏng Động" — 1 continuous stage + 4–5 narrated chapters!)
+  const handleCreateSingleStageSimulation = async (params: {
+    prompt: string;
+    domain?: string;
+    aspectRatio: AspectRatio;
+    dimensionMode?: 'auto' | '2d' | '3d';
+    themeId: VideoThemeId;
+    userPickedTheme: boolean;
+    voiceId: VoiceId;
+    assets: IngestedAsset[];
+  }) => {
+    setBanner(null);
+    togglePlayback(false);
+    setLiveProgress({
+      pct: 12,
+      stepIdx: 0,
+      statusLine: 'Đang thiết kế kịch bản các mốc & dựng 1 sân khấu mô phỏng liên tục...',
+    });
+
+    try {
+      const res = await fetch('/api/generate-simulation', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          mode: 'full',
+          prompt: params.prompt,
+          domain: params.domain || 'auto',
+          aspectRatio: params.aspectRatio,
+          dimensionMode: params.dimensionMode || 'auto',
+          themeId: params.themeId,
+          userPickedTheme: params.userPickedTheme,
+          voiceId: params.voiceId,
+          assets: params.assets,
+        }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        project?: LectureVideoProject;
+        error?: string;
+        needApiKey?: boolean;
+        usedCuratedShowcase?: boolean;
+      };
+      if (!res.ok || !data.project) {
+        if (data.needApiKey) setSettingsOpen(true);
+        setBanner({
+          kind: 'warn',
+          text: data.error || `Chưa tạo được mô phỏng động (HTTP ${res.status}).`,
+        });
+        return false;
+      }
+
+      let simProj = data.project;
+      setCreatingProjectId(simProj.id);
+      hydratedProjectIdsRef.current.add(simProj.id);
+      setProjects((prev) => [simProj, ...prev.filter((p) => p.id !== simProj.id)]);
+      setActiveId(simProj.id);
+
+      setLiveProgress({
+        pct: 62,
+        stepIdx: 1,
+        statusLine: `Đã dựng xong sân khấu mô phỏng (${simProj.beats.length} mốc) — đang lồng tiếng AI...`,
+      });
+
+      try {
+        const ttsOut = await synthesizeProjectBeatsChunked(
+          simProj,
+          params.voiceId,
+          simProj.speechRate ?? 1.0,
+          (partialProj, done, total) => {
+            simProj = partialProj;
+            projectRef.current = partialProj;
+            setProjects((prev) => prev.map((p) => (p.id === partialProj.id ? partialProj : p)));
+            setLiveProgress({
+              pct: Math.min(96, 64 + Math.round((done / Math.max(1, total)) * 32)),
+              stepIdx: 2,
+              statusLine: `Đang lồng tiếng giọng AI (${done}/${total} mốc) & căn khớp thời gian sân khấu...`,
+            });
+          },
+        );
+        simProj = ttsOut.project;
+      } catch {
+        // Non-fatal: simulation still opens cleanly even if TTS is offline
+      }
+
+      projectRef.current = simProj;
+      setProjects((prev) => [simProj, ...prev.filter((p) => p.id !== simProj.id)]);
+      setActiveId(simProj.id);
+      setSelectedBeatIdx(0);
+      globalTimeMsRef.current = 400;
+      isDefaultPreviewPosRef.current = true;
+      setGlobalTimeMs(400);
+      setViewMode('editor');
+      setActiveTab(2);
+
+      const audioCount = simProj.beats.filter((b) => Boolean(b.audioId || b.audioUrl)).length;
+      setBanner({
+        kind: 'success',
+        text: `Đã dựng Mô phỏng 1 Sân khấu "${simProj.title}" (${simProj.beats.length} mốc chuyển động liên tục • âm thanh ${audioCount}/${simProj.beats.length}).`,
+      });
+      return true;
+    } catch (err) {
+      setBanner({
+        kind: 'warn',
+        text: err instanceof Error ? err.message : 'Lỗi kết nối khi tạo mô phỏng động.',
+      });
+      return false;
     } finally {
       setCreatingProjectId(null);
       setLiveProgress(null);
@@ -3415,9 +3627,8 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;backgrou
     const newBeat: VideoBeat = {
       id: `beat_${Date.now()}`,
       title: `${nextIdx}. Cảnh bổ sung`,
-      visualMode: firstImg ? 'image-focus' : 'diagram-2d',
+      visualMode: firstImg ? 'image-focus' : 'h5-scene',
       assetId: firstImg,
-      diagramPreset: 'cause-effect-flow',
       diagramLabels: ['Ý chính 1', 'Ý chính 2', 'Kết luận'],
       diagramStage: 1,
       focusX: 0.5,
@@ -3430,6 +3641,25 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;backgrou
     };
     updateActiveProjectLocal((p) => ({ ...p, beats: [...p.beats, newBeat] }));
     setSelectedBeatIdx(activeProject.beats.length);
+  };
+
+  const duplicateBeat = (idx: number) => {
+    if (!activeProject) return;
+    const orig = activeProject.beats[idx];
+    if (!orig) return;
+    const clone: VideoBeat = {
+      ...orig,
+      id: `beat_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      title: `${orig.title} (bản sao)`,
+      audioId: undefined,
+      audioUrl: undefined,
+    };
+    updateActiveProjectLocal((p) => {
+      const next = [...p.beats];
+      next.splice(idx + 1, 0, clone);
+      return { ...p, beats: next };
+    });
+    setSelectedBeatIdx(idx + 1);
   };
 
   const deleteBeat = (idx: number) => {
@@ -3463,7 +3693,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;backgrou
     });
   }, [activeProject, settings?.providerId]);
 
-  if (!activeProject || !settings) {
+  if (!projectsLoaded || !settings) {
     return (
       <div
         className="min-h-screen flex items-center justify-center gap-2 text-sm"
@@ -3475,29 +3705,32 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;backgrou
     );
   }
 
-  const totalDurationMs = getTotalDurationMs(activeProject.beats);
+  const effectiveViewMode: 'home' | 'editor' = viewMode === 'editor' && activeProject ? 'editor' : 'home';
+  const editorProject: LectureVideoProject = activeProject ?? createStarterReelProject();
+  const totalDurationMs = getTotalDurationMs(editorProject.beats);
   const playheadPct = Math.max(0, Math.min(100, (globalTimeMs / Math.max(1, totalDurationMs)) * 100));
-  const safeBeatIdx = Math.min(selectedBeatIdx, activeProject.beats.length - 1);
-  const activeBeat = activeProject.beats[safeBeatIdx] ?? activeProject.beats[0];
-  const synthesizedCount = activeProject.beats.filter((b) => Boolean(b.audioUrl)).length;
-  const totalWords = activeProject.beats.reduce(
+  const safeBeatIdx = Math.min(selectedBeatIdx, Math.max(0, editorProject.beats.length - 1));
+  const activeBeat = editorProject.beats[safeBeatIdx] ?? editorProject.beats[0];
+  const synthesizedCount = editorProject.beats.filter((b) => Boolean(b.audioUrl)).length;
+  const totalWords = editorProject.beats.reduce(
     (sum, b) => sum + b.narration.trim().split(/\s+/).filter(Boolean).length,
     0,
   );
-  const imageAssets = activeProject.assets.filter((a) => a.kind === 'image');
-  const docAssets = activeProject.assets.filter((a) => a.kind !== 'image');
+  const imageAssets = editorProject.assets.filter((a) => a.kind === 'image');
+  const docAssets = editorProject.assets.filter((a) => a.kind !== 'image');
   const activeProviderPreset = PROVIDER_PRESETS.find((p) => p.id === settings.providerId);
 
   const activeTheme = resolveEffectiveVideoTheme(
-    activeProject.themeId,
-    activeProject.brandPaletteId,
+    editorProject.themeId,
+    editorProject.brandPaletteId,
+    editorProject.artStyleId,
   );
-  const subtitleMode: SubtitleLanguageMode = activeProject.subtitleMode ?? 'vi';
-  const tokenSummary = summarizeProjectTokenUsage(activeProject);
-  const subtitleBottomPct = activeProject.subtitleBottomPct ?? 3;
+  const subtitleMode: SubtitleLanguageMode = editorProject.subtitleMode ?? 'vi';
+  const tokenSummary = summarizeProjectTokenUsage(editorProject);
+  const subtitleBottomPct = editorProject.subtitleBottomPct ?? 3;
 
   const activeCaption = (() => {
-    const resolved = resolveBeatAtTime(activeProject.beats, globalTimeMs);
+    const resolved = resolveBeatAtTime(editorProject.beats, globalTimeMs);
     return resolveActiveCaption(resolved.beat, resolved.localMs, subtitleMode, 6);
   })();
   const activeCaptionText = activeCaption.primary;
@@ -3525,7 +3758,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;backgrou
                 <Clapperboard className="w-4 h-4" />
               </div>
               <span
-                className="text-sm font-bold tracking-tight whitespace-nowrap"
+                className={`${effectiveViewMode === 'home' ? 'hidden sm:inline' : ''} text-sm font-bold tracking-tight whitespace-nowrap`}
                 style={{ color: 'var(--ink-primary)' }}
               >
                 AI Video Studio
@@ -3533,8 +3766,48 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;backgrou
             </button>
           </div>
 
-          {/* Center: 3 Interactive Step Tabs (Desktop lg+, Editor only — Home stays ultra-clean) */}
-          {viewMode === 'editor' && (
+          {/* Center: Clean 2-Item Mode Switcher on Home ("Bài giảng Video" | "Mô phỏng Động") */}
+          {effectiveViewMode === 'home' && (
+            <nav
+              aria-label="Chế độ trang chủ"
+              className="flex items-center gap-1 p-1 rounded-xl border shrink-0"
+              style={{ background: 'var(--bg-subtle)', borderColor: 'var(--border-subtle)' }}
+            >
+              <button
+                type="button"
+                data-home-nav="lecture"
+                onClick={() => setHomeSection('lecture')}
+                className="inline-flex items-center gap-1.5 px-2.5 sm:px-3.5 py-1 rounded-lg text-xs font-bold transition-colors whitespace-nowrap"
+                style={{
+                  background: homeSection === 'lecture' ? 'var(--bg-surface)' : 'transparent',
+                  color: homeSection === 'lecture' ? 'var(--accent)' : 'var(--ink-secondary)',
+                  boxShadow: homeSection === 'lecture' ? 'var(--shadow-sm)' : 'none',
+                }}
+              >
+                <Film className="w-3.5 h-3.5 shrink-0" />
+                <span className="sm:hidden">Bài giảng</span>
+                <span className="hidden sm:inline">Bài giảng Video</span>
+              </button>
+              <button
+                type="button"
+                data-home-nav="simulation"
+                onClick={() => setHomeSection('simulation')}
+                className="inline-flex items-center gap-1.5 px-2.5 sm:px-3.5 py-1 rounded-lg text-xs font-bold transition-colors whitespace-nowrap"
+                style={{
+                  background: homeSection === 'simulation' ? 'var(--bg-surface)' : 'transparent',
+                  color: homeSection === 'simulation' ? 'var(--accent)' : 'var(--ink-secondary)',
+                  boxShadow: homeSection === 'simulation' ? 'var(--shadow-sm)' : 'none',
+                }}
+              >
+                <Box className="w-3.5 h-3.5 shrink-0" />
+                <span className="sm:hidden">Mô phỏng</span>
+                <span className="hidden sm:inline">Mô phỏng Động</span>
+              </button>
+            </nav>
+          )}
+
+          {/* Center: 3 Interactive Step Tabs (Desktop lg+, Editor only) */}
+          {effectiveViewMode === 'editor' && activeProject && (
             <nav className="hidden lg:flex items-center gap-1 p-1 rounded-xl border shrink-0" style={{ background: 'var(--bg-subtle)', borderColor: 'var(--border-subtle)' }}>
               {(
                 [
@@ -3610,6 +3883,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;backgrou
                 borderColor: 'var(--border-subtle)',
                 color: 'var(--ink-secondary)',
               }}
+              aria-label="Tài liệu API và Mã nhúng"
               title="Tài liệu Public API v1, Quản lý API Key & Mã nhúng Website (iframe / JS SDK)"
             >
               <Code2 className="w-3.5 h-3.5 shrink-0" />
@@ -3619,9 +3893,10 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;backgrou
             <button
               type="button"
               onClick={() => setTheme((t) => (t === 'light' ? 'dark' : 'light'))}
-              className="rounded-lg border p-1.5 shrink-0"
+              className="rounded-lg border p-1.5 shrink-0 hover:opacity-90"
               style={{ borderColor: 'var(--border-subtle)', color: 'var(--ink-secondary)' }}
               aria-label="Đổi giao diện Sáng / Tối"
+              title={theme === 'light' ? 'Chuyển sang giao diện Tối' : 'Chuyển sang giao diện Sáng'}
             >
               {theme === 'light' ? <Moon className="w-4 h-4" /> : <Sun className="w-4 h-4" />}
             </button>
@@ -3629,7 +3904,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;backgrou
         </div>
 
         {/* Compact Mobile/Tablet 3-Step Switcher Row (zero horizontal overflow!) */}
-        {viewMode === 'editor' && (
+        {effectiveViewMode === 'editor' && activeProject && (
           <nav
             className="lg:hidden grid grid-cols-3 gap-1 px-2.5 py-1.5 border-t"
             style={{ background: 'var(--bg-subtle)', borderColor: 'var(--border-subtle)' }}
@@ -3666,7 +3941,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;backgrou
       </header>
 
       {/* Clean Minimalist Sub-Header Breadcrumb (Editor only — keeps Topbar super airy!) */}
-      {viewMode === 'editor' && (
+      {effectiveViewMode === 'editor' && activeProject && (
         <div
           className="px-3 sm:px-4 py-1.5 border-b flex items-center gap-2 min-w-0"
           style={{ background: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
@@ -3743,7 +4018,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;backgrou
       {/* Notification Strip */}
       {banner && (
         <div
-          className="px-4 py-2 text-xs font-medium flex items-center justify-between gap-2 border-b"
+          className="sticky top-0 z-40 px-4 py-2 text-xs font-medium flex items-center justify-between gap-2 border-b shadow-sm"
           style={{
             background:
               banner.kind === 'success'
@@ -3761,24 +4036,31 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;backgrou
             ) : (
               <AlertTriangle className="w-4 h-4 shrink-0" style={{ color: 'var(--accent)' }} />
             )}
-            {banner.text}
+            <span>{banner.text}</span>
           </span>
-          <button type="button" onClick={() => setBanner(null)} className="text-[11px] underline">
-            Ẩn
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            {banner.action && (
+              <button
+                type="button"
+                onClick={banner.action.onClick}
+                className="px-2.5 py-1 rounded-lg text-[11px] font-bold text-white whitespace-nowrap cursor-pointer"
+                style={{ background: 'var(--accent)' }}
+              >
+                {banner.action.label}
+              </button>
+            )}
+            <button type="button" onClick={() => setBanner(null)} className="text-[11px] underline">
+              Ẩn
+            </button>
+          </div>
         </div>
       )}
 
       {/* Persistent AI-Failed / Un-drawn H5 Recovery Strip (NEVER silently substitute 3-box template!) */}
-      {viewMode === 'editor' && !generating && !generatingH5 && activeProject && (() => {
+      {effectiveViewMode === 'editor' && !generating && !generatingH5 && activeProject && !isSingleStageSimulation(activeProject) && (() => {
         const incompleteBeats = activeProject.beats
           .map((b, idx) => ({ b, idx }))
-          .filter(
-            ({ b }) =>
-              (b.h5TemplateId && b.h5TemplateId.startsWith('error:')) ||
-              b.visualMode === 'diagram-2d' ||
-              (b.visualMode === 'h5-scene' && !b.h5Html),
-          );
+          .filter(({ b }) => isSceneVisualPending(b));
         if (incompleteBeats.length === 0) return null;
         const hasErr = incompleteBeats.some(({ b }) => b.h5TemplateId?.startsWith('error:'));
         return (
@@ -3812,7 +4094,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;backgrou
       })()}
 
       {/* Live OpenMAIC Pipeline Banner inside Editor when generating Storyboard / H5 / MP4 */}
-      {viewMode === 'editor' && (generating || generatingH5 || exportingMp4) && (
+      {effectiveViewMode === 'editor' && activeProject && (generating || generatingH5 || exportingMp4) && (
         <div className="px-4 pt-3 max-w-[1680px] w-full mx-auto">
           <GenerationPipelineStage
             active
@@ -3843,11 +4125,34 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;backgrou
       )}
 
       {/* ===================================================================== */}
-      {/* HOME HUB: OPENMAIC-STYLE PROMPT COMPOSER + TEACHER VIDEO LIBRARY      */}
+      {/* HOME HUB: BÀI GIẢNG VIDEO vs MÔ PHỎNG ĐỘNG (1 SÂN KHẤU DUY NHẤT)      */}
       {/* ===================================================================== */}
-      {viewMode === 'home' && (
-        <OpenMaicHomeHub
+      {effectiveViewMode === 'home' && homeSection === 'simulation' && (
+        <SimulationHomeHub
           projects={projects}
+          providerId={settings.providerId}
+          ttsProvider={settings.ttsProvider}
+          ttsVoice={settings.ttsVoice}
+          liveProgress={liveProgress}
+          creatingProjectId={creatingProjectId}
+          onOpenProject={(projId, tab = 2) => {
+            if (!projects.some((p) => p.id === projId)) return;
+            togglePlayback(false);
+            setActiveId(projId);
+            setSelectedBeatIdx(0);
+            globalTimeMsRef.current = 0;
+            isDefaultPreviewPosRef.current = true;
+            setGlobalTimeMs(0);
+            setViewMode('editor');
+            setActiveTab(tab);
+          }}
+          onDeleteProject={(projId) => void handleDeleteProject(projId)}
+          onCreateSingleStageSimulation={handleCreateSingleStageSimulation}
+        />
+      )}
+      {effectiveViewMode === 'home' && homeSection === 'lecture' && (
+        <OpenMaicHomeHub
+          projects={projects.filter((p) => p.projectMode !== 'simulation')}
           providerId={settings.providerId}
           modelName={settings.model}
           ttsProvider={settings.ttsProvider}
@@ -3859,12 +4164,19 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;backgrou
             void refreshProjectsSummary();
           }}
           onOpenProject={(projId, tab = 2) => {
+            if (!projects.some((p) => p.id === projId)) {
+              setBanner({
+                kind: 'warn',
+                text: 'Video bài giảng này đã bị xóa khỏi kho — hãy chọn lại tập trong giáo trình để tạo mới.',
+              });
+              return;
+            }
             togglePlayback(false);
             setActiveId(projId);
             setSelectedBeatIdx(0);
-            globalTimeMsRef.current = 1200;
+            globalTimeMsRef.current = 0;
             isDefaultPreviewPosRef.current = true;
-            setGlobalTimeMs(1200);
+            setGlobalTimeMs(0);
             setViewMode('editor');
             setActiveTab(tab);
           }}
@@ -3876,7 +4188,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;backgrou
       {/* ===================================================================== */}
       {/* TAB 1: NẠP HỌC LIỆU (ẢNH / SLIDE / TÀI LIỆU) & GÕ PROMPT              */}
       {/* ===================================================================== */}
-      {viewMode === 'editor' && activeTab === 1 && (
+      {effectiveViewMode === 'editor' && activeProject && activeTab === 1 && (
         <main className="flex-1 max-w-6xl w-full mx-auto p-3 sm:p-5 grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5">
           {/* Left: Material Ingestion Workspace */}
           <section
@@ -3902,7 +4214,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;backgrou
               <input
                 type="file"
                 multiple
-                accept="image/*,.pdf,.pptx,.docx,.txt,.md"
+                accept="image/*,.pdf,.pptx,.docx,.csv,.tsv,.xlsx,.txt,.md"
                 className="hidden"
                 onChange={(e) => {
                   void handleFileUpload(e.target.files);
@@ -3917,10 +4229,10 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;backgrou
                 <>
                   <ImageIcon className="w-8 h-8 mb-2" style={{ color: 'var(--accent)' }} />
                   <div className="text-sm font-bold" style={{ color: 'var(--ink-primary)' }}>
-                    Kéo thả hoặc nhấn chọn Ảnh, Slide (.pptx), PDF, Word (.docx)
+                    Kéo thả hoặc nhấn chọn Ảnh, Slide (.pptx), PDF, Word (.docx), Bảng số liệu (.csv, .xlsx)
                   </div>
                   <div className="text-xs mt-1" style={{ color: 'var(--ink-muted)' }}>
-                    Hỗ trợ tải nhiều tệp cùng lúc • Tự động lấy hình ảnh nhúng bên trong file PowerPoint
+                    Hỗ trợ tải nhiều tệp cùng lúc • Đọc chính xác 100% số liệu bảng CSV/Excel & ảnh nhúng PPTX (0 token)
                   </div>
                 </>
               )}
@@ -4270,7 +4582,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;backgrou
       {/* ===================================================================== */}
       {/* TAB 2: PRO 2-COLUMN NLE VIDEO EDITOR (LARGE STAGE + UNIFIED 2-TAB INSPECTOR + TIMELINE) */}
       {/* ===================================================================== */}
-      {viewMode === 'editor' && activeTab === 2 && (
+      {effectiveViewMode === 'editor' && activeProject && activeTab === 2 && (
         <div className="flex-1 flex flex-col lg:overflow-hidden min-h-0">
           {/* Spacious 2-Column NLE Row (Stage FIRST on Mobile & 67% Left on Desktop!) */}
           <div className="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-3 p-2.5 sm:p-3 min-h-0">
@@ -4305,23 +4617,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;backgrou
                   </div>
 
                   <div className="flex items-center gap-1.5">
-                    {tokenSummary.totalTokens > 0 && (
-                      <button
-                        type="button"
-                        onClick={() => setActiveTab(3)}
-                        className="inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 text-[10px] font-mono font-bold"
-                        style={{
-                          background: 'var(--bg-elevated)',
-                          borderColor: 'var(--border-subtle)',
-                          color: 'var(--ink-secondary)',
-                        }}
-                        title={`Tổng chi phí AI trọn bộ video (${tokenSummary.callCount} lượt): ${tokenSummary.totalTokens.toLocaleString('vi-VN')} tokens ≈ ${tokenSummary.costVnd.toLocaleString('vi-VN')} VNĐ (bấm xem hóa đơn chi tiết)`}
-                      >
-                        <Coins className="w-3 h-3" style={{ color: 'var(--accent)' }} />
-                        {(tokenSummary.totalTokens / 1000).toFixed(1)}k · {tokenSummary.costVnd.toLocaleString('vi-VN')}đ
-                      </button>
-                    )}
-                    {/* Quick Subtitle Language Switcher (VI / EN / JA / VI+EN / VI+JA) */}
+                    {/* Quick Subtitle Language Switcher (VI / EN / ZH / JA / Bilingual) */}
                     <div className="inline-flex items-center gap-1">
                       <select
                         value={subtitleMode}
@@ -4345,8 +4641,8 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;backgrou
                         }}
                         disabled={translatingEn}
                         aria-label="Ngôn ngữ phụ đề"
-                        title="Đổi ngôn ngữ phụ đề (VI / EN / 中文 / 日本語 / Song ngữ — tự dịch 1 chạm 0đ nếu chưa có bản dịch)"
-                        className="rounded-lg border px-1.5 py-0.5 text-[10px] font-bold"
+                        title="Đổi ngôn ngữ phụ đề (VI / EN / 中文 / 日本語 / Song ngữ)"
+                        className="rounded-lg border px-2 py-0.5 text-[10.5px] font-semibold"
                         style={{
                           background: subtitleMode !== 'vi' ? 'var(--teal-soft)' : 'var(--bg-elevated)',
                           borderColor: subtitleMode !== 'vi' ? 'var(--teal)' : 'var(--border-subtle)',
@@ -4377,16 +4673,16 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;backgrou
                               )
                             }
                             disabled={translatingEn}
-                            className="inline-flex items-center gap-0.5 rounded-lg border px-1.5 py-0.5 text-[10px] font-bold"
+                            className="inline-flex items-center gap-0.5 rounded-lg border px-1.5 py-0.5 text-[10px] font-semibold transition"
                             style={{
                               background: allSaved ? 'var(--teal-soft)' : 'var(--bg-elevated)',
-                              borderColor: 'var(--teal)',
-                              color: 'var(--teal)',
+                              borderColor: allSaved ? 'var(--teal)' : 'var(--border-subtle)',
+                              color: allSaved ? 'var(--teal)' : 'var(--ink-secondary)',
                             }}
                             title={
                               allSaved
-                                ? 'Đã lưu đủ 4 phụ đề VI + EN + 中文 + 日本語 (xuất HTML5 LMS cho người xem tự đổi). Bấm để dịch lại.'
-                                : 'Dịch & lưu phụ đề Tiếng Anh (EN) + Tiếng Trung (中文) + Tiếng Nhật (日本語) offline 0đ trong 1 chạm!'
+                                ? 'Đã lưu đủ 4 phụ đề VI + EN + 中文 + 日本語. Bấm để dịch lại.'
+                                : 'Dịch nhanh phụ đề EN + 中文 + 日本語 (0đ)'
                             }
                           >
                             {translatingEn ? (
@@ -4396,74 +4692,168 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;backgrou
                             ) : (
                               <Languages className="w-3 h-3" />
                             )}
-                            {translatingEn
-                              ? 'Dịch...'
-                              : allSaved
-                                ? 'EN+ZH+JA'
-                                : '+ EN/ZH/JA'}
+                            <span className="hidden sm:inline">
+                              {translatingEn ? 'Dịch...' : allSaved ? '4 ngôn ngữ' : 'Dịch'}
+                            </span>
                           </button>
                         );
                       })()}
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => setShowAdvancedTools((v) => !v)}
-                      className="inline-flex items-center gap-1.5 rounded-lg border px-2 py-0.5 text-[10px] font-bold"
-                      style={{
-                        background: showAdvancedTools ? 'var(--accent-soft)' : 'var(--bg-elevated)',
-                        borderColor: showAdvancedTools ? 'var(--accent)' : 'var(--border-subtle)',
-                        color: showAdvancedTools ? 'var(--accent)' : 'var(--ink-secondary)',
-                      }}
-                      title="Đổi 7 Tông Nền & Màu nhấn tức thì (0 token), chỉnh vị trí phụ đề và công cụ chú thích"
-                    >
-                      <span className="inline-flex items-center -space-x-1 shrink-0">
-                        <span
-                          className="w-2.5 h-2.5 rounded-full border border-white/70"
-                          style={{ background: activeTheme.bgMid }}
-                        />
-                        <span
-                          className="w-2.5 h-2.5 rounded-full border border-white/70"
-                          style={{ background: activeTheme.accent }}
-                        />
-                      </span>
-                      <Sliders className="w-3 h-3" />
-                      {showAdvancedTools ? 'Thu gọn' : 'Màu & Nền · Công cụ'}
-                    </button>
+                    {isSingleStageSimulation(activeProject) ? (
+                      <div
+                        className="inline-flex items-center gap-0.5 rounded-lg border p-0.5"
+                        style={{ background: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
+                        title="4 Nền Mô phỏng chuẩn (Đồng bộ 1:1 giữa Trình sửa và Trình chiếu)"
+                      >
+                        {SIMULATION_SURFACE_OPTIONS.map((opt) => {
+                          const isSelected = themeIdToSimulationSurface(activeProject.themeId) === opt.id;
+                          return (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              aria-pressed={isSelected}
+                              onClick={() => {
+                                const nextThemeId = opt.themeId;
+                                const projId = activeProject.id;
+                                updateActiveProjectLocal((p) => ({
+                                  ...p,
+                                  themeId: nextThemeId,
+                                  appearanceMode: 'manual',
+                                }));
+                                void fetch('/api/projects', {
+                                  method: 'PATCH',
+                                  headers: { 'Content-Type': 'application/json' },
+                                  body: JSON.stringify({
+                                    id: projId,
+                                    patch: { themeId: nextThemeId, appearanceMode: 'manual' },
+                                  }),
+                                })
+                                  .then((r) => (r.ok ? r.json() : null))
+                                  .then((data: { project?: LectureVideoProject } | null) => {
+                                    const saved = data?.project;
+                                    if (!saved) return;
+                                    savedRevisionsRef.current.set(saved.id, saved.revision ?? 0);
+                                    setProjects((items) =>
+                                      items.map((p) =>
+                                        p.id === saved.id
+                                          ? { ...p, revision: saved.revision, updatedAt: saved.updatedAt }
+                                          : p,
+                                      ),
+                                    );
+                                    if (projectRef.current?.id === saved.id) {
+                                      projectRef.current = {
+                                        ...projectRef.current,
+                                        revision: saved.revision,
+                                        updatedAt: saved.updatedAt,
+                                      };
+                                    }
+                                  })
+                                  .catch(() => {});
+                              }}
+                              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-bold transition-colors"
+                              style={
+                                isSelected
+                                  ? { background: '#16171a', color: '#FFFFFF' }
+                                  : { color: 'var(--ink-secondary)' }
+                              }
+                              title={opt.label}
+                            >
+                              <span
+                                className="w-2.5 h-2.5 rounded-full shrink-0 border"
+                                style={{ background: opt.dot, borderColor: opt.border }}
+                              />
+                              <span className="hidden xl:inline">{opt.shortLabel}</span>
+                              <span className="xl:hidden">
+                                {opt.id === 'white'
+                                  ? 'Trắng'
+                                  : opt.id === 'cream'
+                                    ? 'Kem'
+                                    : opt.id === 'dark'
+                                      ? 'Tối'
+                                      : 'Xanh'}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    ) : (() => {
+                      const canon = normalizeLectureTheme({
+                        themeId: activeProject.themeId,
+                        artStyleId: activeProject.artStyleId,
+                      });
+                      const isDarkSurf = canon.toneTagVi === 'Nền Tối';
+                      return (
+                        <button
+                          type="button"
+                          onClick={() => setShowAdvancedTools((v) => !v)}
+                          className="inline-flex items-center gap-1.5 rounded-lg border px-2 py-0.5 text-[10.5px] font-semibold transition"
+                          style={{
+                            background: showAdvancedTools ? 'var(--accent-soft)' : 'var(--bg-elevated)',
+                            borderColor: showAdvancedTools ? 'var(--accent)' : 'var(--border-subtle)',
+                            color: showAdvancedTools ? 'var(--accent)' : 'var(--ink-primary)',
+                          }}
+                          title="Chọn 1 trong 4 Giao diện Sáng / Tối chuẩn & kiểu phụ đề (0 token)"
+                        >
+                          <span
+                            className="w-2.5 h-2.5 rounded-full border shrink-0"
+                            style={{
+                              background: canon.previewBg,
+                              borderColor: isDarkSurf ? '#64748B' : '#CBD5E1',
+                            }}
+                          />
+                          {isDarkSurf ? (
+                            <Moon className="w-3 h-3 opacity-75 shrink-0" />
+                          ) : (
+                            <Sun className="w-3 h-3 opacity-75 shrink-0" />
+                          )}
+                          <span className="truncate max-w-[130px]">
+                            {showAdvancedTools ? 'Đóng giao diện' : canon.nameVi}
+                          </span>
+                        </button>
+                      );
+                    })()}
                   </div>
                 </div>
 
-                {/* Collapsible Advanced Bar: Unified Style/Color/Subtitle + Height Slider + Annotations */}
-                {showAdvancedTools && (
-                  <div className="w-full flex flex-col gap-1.5 pt-1.5 border-t" style={{ borderColor: 'var(--border-subtle)' }}>
+                {/* Collapsible Clean Appearance Bar (4 Canonical Light/Dark Themes + Subtitle + Token info) */}
+                {showAdvancedTools && !isSingleStageSimulation(activeProject) && (
+                  <div className="w-full flex flex-col gap-2 pt-2 border-t" style={{ borderColor: 'var(--border-subtle)' }}>
                     <StylePalettePicker
                       compact
+                      appearanceMode={activeProject.appearanceMode ?? 'manual'}
+                      onSelectAutomatic={() => updateActiveProjectLocal((p) => {
+                        const choice = resolveAutomaticAppearance({domain:p.domain,title:p.title,prompt:p.prompt});
+                        return {...p, themeId:choice.themeId, artStyleId:choice.artStyleId, brandPaletteId:'style-default', appearanceMode:'auto'};
+                      })}
                       themeId={activeProject.themeId}
                       artStyleId={activeProject.artStyleId}
                       brandPaletteId={activeProject.brandPaletteId}
                       subtitlePreset={activeProject.subtitlePreset}
                       enableAiInfographic={settings.enableAiInfographic}
                       onSelectThemeId={(thId) =>
-                        updateActiveProjectLocal((p) => ({ ...p, themeId: thId }))
+                        updateActiveProjectLocal((p) => ({ ...p, themeId: thId, brandPaletteId: 'style-default', appearanceMode: 'manual' }))
                       }
                       onSelectArtStyle={(stId) => {
-                        const spec = getVisualArtStyle(stId);
+                        const canon = normalizeLectureTheme({ artStyleId: stId });
                         updateActiveProjectLocal((p) => ({
                           ...p,
-                          artStyleId: stId,
-                          themeId: spec.defaultThemeId,
+                          appearanceMode: 'manual',
+                          artStyleId: canon.artStyleId,
+                          themeId: canon.themeId,
+                          brandPaletteId: 'style-default',
                         }));
                       }}
-                      onSelectBrandPalette={(palId) =>
-                        updateActiveProjectLocal((p) => ({ ...p, brandPaletteId: palId }))
+                      onSelectBrandPalette={() =>
+                        updateActiveProjectLocal((p) => ({ ...p, brandPaletteId: 'style-default', appearanceMode: 'manual' }))
                       }
                       onSelectSubtitlePreset={(sp) =>
                         updateActiveProjectLocal((p) => ({ ...p, subtitlePreset: sp }))
                       }
                       extraRightSlot={
-                        <>
-                          <div className="flex items-center gap-1.5 text-[10px]">
+                        <div className="flex items-center gap-2 text-[10px]">
+                          <div className="flex items-center gap-1.5">
                             <span style={{ color: 'var(--ink-muted)' }}>
-                              Đáy ({subtitleBottomPct % 1 === 0 ? subtitleBottomPct.toFixed(0) : subtitleBottomPct.toFixed(1)}%):
+                              Vị trí phụ đề ({subtitleBottomPct % 1 === 0 ? subtitleBottomPct.toFixed(0) : subtitleBottomPct.toFixed(1)}%):
                             </span>
                             <input
                               type="range"
@@ -4481,84 +4871,83 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;backgrou
                               title="Kéo để chỉnh độ cao phụ đề"
                             />
                           </div>
-                        </>
+                          {tokenSummary.totalTokens > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => setActiveTab(3)}
+                              className="inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 font-mono font-semibold"
+                              style={{
+                                background: 'var(--bg-surface)',
+                                borderColor: 'var(--border-subtle)',
+                                color: 'var(--ink-muted)',
+                              }}
+                              title={`Tổng chi phí AI (${tokenSummary.callCount} lượt): ${tokenSummary.totalTokens.toLocaleString('vi-VN')} tokens`}
+                            >
+                              <Coins className="w-3 h-3" style={{ color: 'var(--accent)' }} />
+                              {(tokenSummary.totalTokens / 1000).toFixed(1)}k
+                            </button>
+                          )}
+                        </div>
                       }
                     />
-
-                    {activeBeat.visualMode !== 'h5-scene' && (
-                      <div className="w-full flex flex-wrap items-center justify-center gap-1 pt-0.5">
-                        {(
-                          [
-                            { id: 'select', label: 'Kéo / Sửa' },
-                            { id: 'focus', label: 'Tâm Zoom' },
-                            { id: 'arrow', label: '+ Mũi tên' },
-                            { id: 'spotlight', label: '+ Vòng sáng' },
-                            { id: 'dashedBox', label: '+ Khung đứt' },
-                            { id: 'callout', label: '+ Nhãn' },
-                            { id: 'laserCursor', label: '+ Laser' },
-                          ] as Array<{ id: 'select' | 'focus' | AnnotationType; label: string }>
-                        ).map((tool) => (
-                          <button
-                            key={tool.id}
-                            type="button"
-                            onClick={() => setCanvasTool(tool.id)}
-                            className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-md border"
-                            style={{
-                              background:
-                                canvasTool === tool.id ? 'var(--accent-soft)' : 'var(--bg-elevated)',
-                              borderColor:
-                                canvasTool === tool.id ? 'var(--accent)' : 'var(--border-subtle)',
-                              color: canvasTool === tool.id ? 'var(--accent)' : 'var(--ink-secondary)',
-                            }}
-                          >
-                            {tool.id === 'select' && <Hand className="w-3 h-3 shrink-0" />}
-                            {tool.id === 'focus' && <Crosshair className="w-3 h-3 shrink-0" />}
-                            <span>{tool.label}</span>
-                          </button>
-                        ))}
-                      </div>
-                    )}
                   </div>
                 )}
               </div>
 
-              {/* Cinema Hybrid Stage (Canvas 2D OR Sandboxed Live H5 Iframe + Subtitle Overlay — 100% WYSIWYG 9:16 / 16:9) */}
+              {/* Clean Studio Stage Monitor (Soft neutral surround, no harsh black letterbox bars!) */}
               {(() => {
                 const logicalW = activeProject.aspectRatio === '9:16' ? 540 : 960;
                 const logicalH = activeProject.aspectRatio === '9:16' ? 960 : 540;
-                const availW = Math.max(200, stageBox.w - 16);
-                const availH = Math.max(220, stageBox.h - 16);
+                const availW = Math.max(200, stageBox.w - 24);
+                const availH = Math.max(220, stageBox.h - 24);
                 const stageScale = Math.min(availW / logicalW, availH / logicalH);
-                const dispW = Math.round(logicalW * stageScale);
-                const dispH = Math.round(logicalH * stageScale);
+                const dispW = Math.floor(logicalW * stageScale);
+                const dispH = Math.floor(logicalH * stageScale);
                 return (
                   <div
                     ref={stageBoxRef}
-                    className="w-full flex-1 rounded-xl flex items-center justify-center p-2 min-h-[240px] sm:min-h-[360px] lg:min-h-[460px] overflow-hidden"
-                    style={{ background: 'var(--stage-bg)' }}
+                    className="relative w-full flex-1 rounded-xl border min-h-[260px] sm:min-h-[360px] lg:min-h-[440px] lg:max-h-[calc(100vh-300px)] overflow-hidden"
+                    style={{
+                      background: activeTheme.isDark ? '#0B0D11' : '#EFECE6',
+                      borderColor: 'var(--border-subtle)',
+                    }}
                   >
+                    <div className="absolute inset-3 flex items-center justify-center">
                     {(() => {
+                      const singleStageSim = isSingleStageSimulation(activeProject);
                       const isActiveH5 =
-                        activeBeat.visualMode === 'h5-scene' && Boolean(activeBeat.h5Html);
-                      const h5ProjectBeats = activeProject.beats.filter(
-                        (b) => b.visualMode === 'h5-scene' && Boolean(b.h5Html),
-                      );
+                        singleStageSim || (activeBeat.visualMode === 'h5-scene' && Boolean(activeBeat.h5Html));
+                      const h5ProjectBeats: VideoBeat[] =
+                        singleStageSim && activeProject.sharedStageHtml
+                          ? [
+                              {
+                                ...(activeProject.beats[0] || activeBeat),
+                                id: '__sim_stage__',
+                                visualMode: 'h5-scene',
+                                h5Html: activeProject.sharedStageHtml,
+                              },
+                            ]
+                          : activeProject.beats.filter(
+                              (b) => b.visualMode === 'h5-scene' && Boolean(b.h5Html),
+                            );
                       const liveTrans = computeSceneTransitionState(
                         activeProject.beats,
                         playingRef.current ? globalTimeMsRef.current : globalTimeMs,
                         activeProject.transitionStyle ?? 'crossfade',
                       );
-                      const outgoingBeatObj = liveTrans?.outgoing
+                      const outgoingBeatObj = !singleStageSim && liveTrans?.outgoing
                         ? activeProject.beats[liveTrans.outgoing.beatIndex]
                         : null;
                       const isOutgoingCanvas =
                         Boolean(outgoingBeatObj) &&
                         !(outgoingBeatObj!.visualMode === 'h5-scene' && Boolean(outgoingBeatObj!.h5Html));
-                      const canvasLayerState = !isActiveH5
-                        ? liveTrans?.active ?? null
-                        : isOutgoingCanvas
-                          ? liveTrans?.outgoing ?? null
-                          : null;
+                      const canvasLayerState = singleStageSim
+                        ? null
+                        : !isActiveH5
+                          ? liveTrans?.active ?? null
+                          : isOutgoingCanvas
+                            ? liveTrans?.outgoing ?? null
+                            : null;
                       return (
                         <div
                           className="relative rounded-lg overflow-hidden shadow-lg shrink-0"
@@ -4599,14 +4988,16 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;backgrou
                           </div>
                           {/* Pre-mounted H5 Iframe Deck wrapped for true dual-layer overlapping cinema transitions */}
                           {clientOrigin && h5ProjectBeats.map((b) => {
-                            const isAct = isActiveH5 && liveTrans?.active.beatId === b.id;
+                            const isAct = singleStageSim || (isActiveH5 && liveTrans?.active.beatId === b.id);
                             const isOut =
-                              Boolean(liveTrans?.outgoing) && liveTrans!.outgoing!.beatId === b.id;
-                            const layerState = isAct
-                              ? liveTrans!.active
-                              : isOut
-                                ? liveTrans!.outgoing!
-                                : null;
+                              !singleStageSim && Boolean(liveTrans?.outgoing) && liveTrans!.outgoing!.beatId === b.id;
+                            const layerState = singleStageSim
+                              ? { opacity: 1, zIndex: 3, blurPx: 0 }
+                              : isAct
+                                ? liveTrans!.active
+                                : isOut
+                                  ? liveTrans!.outgoing!
+                                  : null;
                             const visible = Boolean(layerState);
                             return (
                               <div
@@ -4619,9 +5010,11 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;backgrou
                                 style={{
                                   visibility: visible ? 'visible' : 'hidden',
                                   opacity: layerState ? layerState.opacity : 0,
-                                  transform: layerState
-                                    ? formatLayerTransformCss(layerState)
-                                    : 'translate3d(0, 0, 0) scale(1)',
+                                  transform: singleStageSim
+                                    ? 'translate3d(0, 0, 0) scale(1)'
+                                    : layerState
+                                      ? formatLayerTransformCss(layerState as Parameters<typeof formatLayerTransformCss>[0])
+                                      : 'translate3d(0, 0, 0) scale(1)',
                                   filter:
                                     layerState && layerState.blurPx && layerState.blurPx > 0.1
                                       ? `blur(${layerState.blurPx}px)`
@@ -4637,7 +5030,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;backgrou
                                     else h5IframeMapRef.current.delete(b.id);
                                   }}
                                   srcDoc={themedH5DocMap.get(b.id) || ''}
-                                  sandbox="allow-scripts allow-same-origin"
+                                  sandbox="allow-scripts"
                                   title={b.title}
                                   onLoad={(e) => {
                                     const resolved = resolveBeatAtTime(
@@ -4646,9 +5039,21 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;backgrou
                                     );
                                     const bIdx = activeProject.beats.findIndex((x) => x.id === b.id);
                                     // Non-active future slides start poised at 0 so entering them NEVER flashes 0.55!
-                                    const targetFrac =
-                                      resolved.beat.id === b.id
-                                        ? resolved.localFrac
+                                    const targetFrac = singleStageSim
+                                      ? !playingRef.current && isDefaultPreviewPosRef.current
+                                        ? 0.85
+                                        : resolveSimulationGlobalFrac(
+                                            activeProject.beats,
+                                            resolved.beatIndex,
+                                            resolved.localFrac,
+                                          )
+                                      : resolved.beat.id === b.id
+                                        ? !playingRef.current &&
+                                          isDefaultPreviewPosRef.current &&
+                                          resolved.beatIndex === 0 &&
+                                          globalTimeMsRef.current === 0
+                                          ? 0.85
+                                          : resolved.localFrac
                                         : bIdx > resolved.beatIndex
                                           ? 0
                                           : 1;
@@ -4660,7 +5065,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;backgrou
                                       if (cw && typeof cw.__seek === 'function') cw.__seek(targetFrac);
                                       else cw?.postMessage?.({ type: 'seek', progress: targetFrac }, '*');
                                     } catch {
-                                      // ignore
+                                      cw?.postMessage?.({ type: 'seek', progress: targetFrac }, '*');
                                     }
                                   }}
                                   className="border-0 block origin-top-left absolute top-0 left-0"
@@ -4729,7 +5134,8 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;backgrou
                               />
                             </>
                           )}
-                          {/* Canva-style Direct Click-to-Edit Overlay (Click Photo to swap / Click Text Card or H5 to edit inline!) */}
+                          {/* Canva-style Direct Click-to-Edit Overlay (only for Video Lectures — Single-Stage Simulation uses dedicated SimulationEditorPanel) */}
+                          {!isSingleStageSimulation(activeProject) && (
                           <StageDirectEditOverlay
                             beat={activeBeat}
                             beatIndex={safeBeatIdx}
@@ -4763,9 +5169,11 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;backgrou
                             onSaveH5InlineEdit={handleSaveH5InlineEdit}
                             onCancelH5InlineEdit={handleCancelH5InlineEdit}
                           />
+                          )}
                         </div>
                       );
                     })()}
+                    </div>
                   </div>
                 );
               })()}
@@ -4879,6 +5287,18 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;backgrou
                     )}
                     {synthesizedCount}/{activeProject.beats.length}
                   </button>
+                  {isSingleStageSimulation(activeProject) && (
+                    <button
+                      type="button"
+                      onClick={() => void handleOpenCinemaPresentation()}
+                      disabled={generating || generatingH5}
+                      className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[10px] font-bold text-white whitespace-nowrap disabled:opacity-50"
+                      style={{ background: '#16171a' }}
+                      title="Mở chế độ Trình chiếu Không viền (01 | 02 | 03, xoay 3D, đổi biến thể & thanh trượt thông số)"
+                    >
+                      <ExternalLink className="w-3 h-3" /> Trình chiếu
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => void handleExportLmsHtml()}
@@ -4932,11 +5352,108 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;backgrou
               )}
             </section>
 
-            {/* RIGHT UNIFIED 2-TAB INSPECTOR (col-span-4): Kịch bản | Đồ họa & H5 */}
+            {/* RIGHT INSPECTOR (col-span-4): Dedicated Simulation Editor OR Video Lecture 2-Tab Inspector */}
             <section
               className="lg:col-span-4 rounded-2xl border flex flex-col min-h-0 overflow-hidden lg:max-h-[calc(100vh-192px)]"
               style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
             >
+              {isSingleStageSimulation(activeProject) ? (
+                <SimulationEditorPanel
+                  project={activeProject}
+                  activeBeatIdx={safeBeatIdx}
+                  synthesizing={synthesizing}
+                  synthesizingBeatId={synthesizingBeatId}
+                  generatingH5={generatingH5}
+                  translatingEn={translatingEn}
+                  exportingMp4={exportingMp4}
+                  exportingLmsHtml={exportingLmsHtml}
+                  exportProgress={exportProgress}
+                  h5CustomInstruction={h5Prompt}
+                  onChangeH5CustomInstruction={setH5Prompt}
+                  onSelectBeat={(idx) => jumpToBeat(idx)}
+                  onUpdateBeat={(idx, patch) => updateBeatAt(idx, patch)}
+                  onAddBeat={() => {
+                    const nextIdx = activeProject.beats.length + 1;
+                    const newBeat: VideoBeat = {
+                      id: `sim_ch_${Date.now()}`,
+                      title: `${nextIdx}. Mốc mở rộng`,
+                      narration: 'Giải thích cơ chế chuyển động tiếp theo trên sân khấu mô phỏng.',
+                      durationMs: 6000,
+                      visualMode: 'h5-scene',
+                      diagramPreset: 'layered-cutaway',
+                      diagramLabels: [`Mốc ${nextIdx}`],
+                      diagramStage: 0,
+                      focusX: 0.5,
+                      focusY: 0.45,
+                      zoomFrom: 1,
+                      zoomTo: 1.05,
+                      annotations: [],
+                    };
+                    updateActiveProjectLocal((p) => ({ ...p, beats: [...p.beats, newBeat] }));
+                    setSelectedBeatIdx(activeProject.beats.length);
+                  }}
+                  onRemoveBeat={(idx) => deleteBeat(idx)}
+                  onSynthesizeBeat={(idx) => void handleSynthesizeSingleBeat(idx)}
+                  onSynthesizeAll={() => void handleSynthesizeAllAudio()}
+                  onRegenerateStage={() => void handleGenerateH5('single')}
+                  onUpdateTheme={(themeId) => {
+                    const normalized = simulationSurfaceToThemeId(themeIdToSimulationSurface(themeId));
+                    const projId = activeProject.id;
+                    updateActiveProjectLocal((p) => ({
+                      ...p,
+                      themeId: normalized,
+                      appearanceMode: 'manual',
+                    }));
+                    void fetch('/api/projects', {
+                      method: 'PATCH',
+                      headers: { 'Content-Type': 'application/json' },
+                      body: JSON.stringify({
+                        id: projId,
+                        patch: { themeId: normalized, appearanceMode: 'manual' },
+                      }),
+                    })
+                      .then((r) => (r.ok ? r.json() : null))
+                      .then((data: { project?: LectureVideoProject } | null) => {
+                        const saved = data?.project;
+                        if (!saved) return;
+                        savedRevisionsRef.current.set(saved.id, saved.revision ?? 0);
+                        setProjects((items) =>
+                          items.map((p) =>
+                            p.id === saved.id
+                              ? { ...p, revision: saved.revision, updatedAt: saved.updatedAt }
+                              : p,
+                          ),
+                        );
+                        if (projectRef.current?.id === saved.id) {
+                          projectRef.current = {
+                            ...projectRef.current,
+                            revision: saved.revision,
+                            updatedAt: saved.updatedAt,
+                          };
+                        }
+                      })
+                      .catch(() => {});
+                  }}
+                  onUpdateAspectRatio={(aspectRatio) => updateActiveProjectLocal((p) => ({ ...p, aspectRatio }))}
+                  onUpdateVoice={(voiceId) => {
+                    updateActiveProjectLocal((p) => ({ ...p, voiceId }));
+                    void handleSynthesizeAllAudio(voiceId);
+                  }}
+                  onTranslateBilingual={() => void handleTranslateBilingual('all')}
+                  onApplyRawStageHtml={(nextHtml) => {
+                    updateActiveProjectLocal((p) => ({
+                      ...p,
+                      sharedStageHtml: nextHtml,
+                      beats: p.beats.map((b, i) => (i === 0 ? { ...b, h5Html: nextHtml } : b)),
+                    }));
+                    setBanner({ kind: 'success', text: 'Đã cập nhật trực tiếp mã Sân khấu Mô phỏng (0 token AI)!' });
+                  }}
+                  onOpenPresentation={() => void handleOpenCinemaPresentation()}
+                  onExportHtml={() => void handleExportLmsHtml()}
+                  onExportMp4={() => void handleExportMp4()}
+                />
+              ) : (
+              <>
               {/* Segmented 2-Tab Switcher */}
               <div
                 className="p-2 border-b shrink-0"
@@ -4999,18 +5516,29 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;backgrou
                 {activeProject.beats.map((b, idx) => {
                   const selected = idx === safeBeatIdx;
                   const words = b.narration.trim().split(/\s+/).filter(Boolean).length;
+                  const bTruth = truthAudit.beats[idx];
+                  const hasExtractedDocs = activeProject.assets.some((asset) => asset.extractedText?.trim());
+                  const showSourcePanel = openSourceBeatId === b.id;
+                  const showRewriteBar = openRewriteBeatId === b.id;
+                  const truthTone =
+                    bTruth?.status === 'error'
+                      ? '#DC2626'
+                      : bTruth?.status === 'warning'
+                        ? '#D97706'
+                        : 'var(--teal)';
                   return (
                     <div
                       key={b.id}
                       onClick={() => jumpToBeat(idx)}
-                      className="rounded-xl border p-2.5 cursor-pointer transition-colors"
+                      className="group rounded-xl border p-2.5 cursor-pointer transition-all"
                       style={{
-                        background: selected ? 'var(--accent-soft)' : 'var(--bg-elevated)',
+                        background: selected ? 'var(--bg-surface)' : 'var(--bg-elevated)',
                         borderColor: selected ? 'var(--accent)' : 'var(--border-subtle)',
+                        boxShadow: selected ? '0 0 0 1px var(--accent)' : 'none',
                       }}
                     >
                       <div className="flex items-center justify-between gap-2 mb-1.5">
-                        <div className="flex items-center gap-1.5 min-w-0">
+                        <div className="flex items-center gap-1.5 min-w-0 flex-1">
                           <span
                             className="w-5 h-5 rounded-md text-[10px] font-bold flex items-center justify-center shrink-0"
                             style={{
@@ -5030,57 +5558,76 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;backgrou
                           />
                         </div>
                         <div className="flex items-center gap-1 shrink-0">
-                          {b.audioUrl && (
-                            <span
-                              className="text-[9px] font-bold px-1.5 py-0.5 rounded"
-                              style={{ background: 'var(--teal-soft)', color: 'var(--teal)' }}
-                            >
-                              MP3
-                            </span>
-                          )}
-                          <span className="text-[10px] font-mono" style={{ color: 'var(--ink-muted)' }}>
-                            {(b.durationMs / 1000).toFixed(1)}s
-                          </span>
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              moveBeat(idx, -1);
-                            }}
-                            disabled={idx === 0}
-                            aria-label="Lên trên"
-                            className="p-0.5"
-                            style={{ color: 'var(--ink-muted)' }}
-                          >
-                            <ArrowUp className="w-3 h-3" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              moveBeat(idx, 1);
-                            }}
-                            disabled={idx === activeProject.beats.length - 1}
-                            aria-label="Xuống dưới"
-                            className="p-0.5"
-                            style={{ color: 'var(--ink-muted)' }}
-                          >
-                            <ArrowDown className="w-3 h-3" />
-                          </button>
-                          {activeProject.beats.length > 1 && (
+                          {(bTruth || b.sourceRef || hasExtractedDocs) && (
                             <button
                               type="button"
                               onClick={(e) => {
                                 e.stopPropagation();
-                                deleteBeat(idx);
+                                setOpenSourceBeatId((cur) => (cur === b.id ? null : b.id));
                               }}
-                              aria-label="Xóa cảnh"
-                              className="p-0.5"
-                              style={{ color: 'var(--ink-muted)' }}
+                              className="inline-flex items-center gap-0.5 rounded-md px-1 py-0.5 text-[9.5px] font-semibold transition hover:opacity-85"
+                              style={{
+                                background: showSourcePanel ? 'var(--accent-soft)' : 'transparent',
+                                color: truthTone,
+                              }}
+                              title={
+                                bTruth
+                                  ? `${bTruth.sourceBadgeVi} — Bấm để xem/sửa nguồn & đối chiếu`
+                                  : 'Xem hoặc gán nguồn học liệu cho cảnh này'
+                              }
                             >
-                              <Trash2 className="w-3 h-3" />
+                              {bTruth?.status === 'error' || bTruth?.status === 'warning' ? (
+                                <AlertTriangle className="w-3 h-3 shrink-0" />
+                              ) : (
+                                <ShieldCheck className="w-3 h-3 shrink-0" />
+                              )}
                             </button>
                           )}
+                          <span className="text-[10px] font-mono tabular-nums" style={{ color: 'var(--ink-muted)' }}>
+                            {(b.durationMs / 1000).toFixed(1)}s
+                          </span>
+                          <div className={`flex items-center gap-0.5 ${selected ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'} transition-opacity`}>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                moveBeat(idx, -1);
+                              }}
+                              disabled={idx === 0}
+                              aria-label="Lên trên"
+                              className="p-0.5 disabled:opacity-30"
+                              style={{ color: 'var(--ink-muted)' }}
+                            >
+                              <ArrowUp className="w-3 h-3" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                moveBeat(idx, 1);
+                              }}
+                              disabled={idx === activeProject.beats.length - 1}
+                              aria-label="Xuống dưới"
+                              className="p-0.5 disabled:opacity-30"
+                              style={{ color: 'var(--ink-muted)' }}
+                            >
+                              <ArrowDown className="w-3 h-3" />
+                            </button>
+                            {activeProject.beats.length > 1 && (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  deleteBeat(idx);
+                                }}
+                                aria-label="Xóa cảnh"
+                                className="p-0.5 hover:text-red-500"
+                                style={{ color: 'var(--ink-muted)' }}
+                              >
+                                <Trash2 className="w-3 h-3" />
+                              </button>
+                            )}
+                          </div>
                         </div>
                       </div>
 
@@ -5100,49 +5647,86 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;backgrou
                             audioId: undefined,
                           });
                         }}
-                        className="w-full rounded-lg border px-2 py-1.5 text-xs leading-relaxed resize-none"
+                        className="w-full rounded-lg border px-2.5 py-1.5 text-xs leading-relaxed resize-none"
                         style={{
-                          background: 'var(--bg-surface)',
-                          borderColor: selected ? 'var(--accent)' : 'var(--border-subtle)',
+                          background: selected ? 'var(--bg-elevated)' : 'var(--bg-surface)',
+                          borderColor: selected ? 'var(--border-strong)' : 'var(--border-subtle)',
                           color: 'var(--ink-primary)',
                         }}
                       />
 
-                      {b.sourceRef && (
-                        <div className="mt-1 flex flex-wrap items-center gap-1.5">
-                          <span
-                            className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold"
-                            style={{
-                              background: 'rgba(5, 150, 105, 0.12)',
-                              color: '#059669',
-                            }}
-                            title={b.sourceAnchor ? `Neo tài liệu: ${b.sourceAnchor}` : 'Trích xuất từ tài liệu giảng viên'}
-                          >
-                            <FileText className="w-3 h-3 shrink-0" />
-                            <span>{b.sourceRef}</span>
-                          </span>
-                          {(() => {
-                            const chk = activeProject.groundingReport?.beats?.find((x) => x.beatId === b.id);
-                            if (!chk || chk.status === 'unverified') return null;
-                            return chk.status === 'review' ? (
-                              <span
-                                className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold"
-                                style={{ background: 'rgba(217, 119, 6, 0.14)', color: '#B45309' }}
-                                title={`Chi tiết chưa thấy trong lát cắt nguồn: ${chk.unmatchedEntities.join(', ')}`}
-                              >
-                                <AlertTriangle className="w-3 h-3 shrink-0" />
-                                <span>Cần soát ({chk.score}%)</span>
+                      {/* Collapsible Source & Fact-Check Drawer (only shown on click!) */}
+                      {showSourcePanel && (
+                        <div
+                          className="mt-2 rounded-lg border p-2 text-[10.5px] space-y-1.5"
+                          style={{ background: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          {hasExtractedDocs && (
+                            <div className="flex flex-col gap-1">
+                              <span className="text-[10px] font-semibold" style={{ color: 'var(--ink-muted)' }}>
+                                Nguồn học liệu của cảnh
                               </span>
-                            ) : (
-                              <span
-                                className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold"
-                                style={{ background: 'var(--bg-elevated)', color: 'var(--ink-muted)' }}
-                              >
-                                <Lock className="w-3 h-3 shrink-0" />
-                                <span>Khớp nguồn {chk.score}%</span>
-                              </span>
-                            );
-                          })()}
+                              <input
+                                key={b.id + ':' + (b.sourceRef || '')}
+                                className="w-full rounded-md border px-2 py-1 text-[11px]"
+                                style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-subtle)', color: 'var(--ink-primary)' }}
+                                defaultValue={b.sourceRef || ''}
+                                placeholder="Tên tài liệu (Trang 1)"
+                                onBlur={(event) => {
+                                  const sourceRef = event.currentTarget.value.trim();
+                                  if (sourceRef === (b.sourceRef || '')) return;
+                                  const next = { ...b, sourceRef, sourceExcerpt: undefined };
+                                  const source = resolveBeatSource(activeProject.assets, next);
+                                  updateBeatAt(idx, { sourceRef, sourceExcerpt: source.sourceExcerpt || undefined });
+                                }}
+                                onKeyDown={(event) => {
+                                  if (event.key === 'Enter') event.currentTarget.blur();
+                                }}
+                              />
+                              {b.sourceRef && b.sourceExcerpt && (
+                                <button
+                                  type="button"
+                                  className="text-left text-[10px] underline"
+                                  style={{ color: 'var(--accent)' }}
+                                  onClick={() => {
+                                    const source = resolveBeatSource(activeProject.assets, { ...b, sourceExcerpt: undefined });
+                                    if (source.issues.length) {
+                                      setBanner({ kind: 'warn', text: source.issues.join(' ') });
+                                      return;
+                                    }
+                                    if (source.sourceExcerpt !== b.sourceExcerpt) {
+                                      updateBeatAt(idx, { sourceExcerpt: source.sourceExcerpt });
+                                    }
+                                  }}
+                                >
+                                  Cập nhật lại trích đoạn từ nguồn
+                                </button>
+                              )}
+                            </div>
+                          )}
+                          {bTruth && (
+                            <div className="space-y-1">
+                              <div className="flex items-center justify-between gap-1.5">
+                                <span className="font-semibold flex items-center gap-1 truncate" style={{ color: truthTone }}>
+                                  {bTruth.status === 'verified' ? (
+                                    <ShieldCheck className="w-3 h-3 shrink-0" />
+                                  ) : (
+                                    <AlertTriangle className="w-3 h-3 shrink-0" />
+                                  )}
+                                  <span className="truncate">{bTruth.sourceBadgeVi}</span>
+                                </span>
+                                <span className="font-mono text-[10px] shrink-0" style={{ color: truthTone }}>
+                                  {bTruth.status === 'error' ? 'Lệch số liệu' : bTruth.status === 'warning' ? 'Cần soát' : 'Khớp'}
+                                </span>
+                              </div>
+                              {bTruth.issues.map((ti, ii) => (
+                                <div key={ii} className="leading-snug" style={{ color: ti.severity === 'error' ? '#DC2626' : '#B45309' }}>
+                                  • {ti.messageVi}
+                                </div>
+                              ))}
+                            </div>
+                          )}
                         </div>
                       )}
 
@@ -5156,7 +5740,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;backgrou
                             value={b.narrationEn ?? ''}
                             onClick={(e) => e.stopPropagation()}
                             onChange={(e) => updateBeatAt(idx, { narrationEn: e.target.value })}
-                            placeholder="Nhập hoặc bấm Dịch AI ở thanh trên sân khấu..."
+                            placeholder="Nhập hoặc bấm Dịch ở thanh trên sân khấu..."
                             className="w-full rounded-md border px-2 py-1 text-[11px]"
                             style={{
                               background: 'var(--bg-surface)',
@@ -5176,7 +5760,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;backgrou
                             value={b.narrationJa ?? ''}
                             onClick={(e) => e.stopPropagation()}
                             onChange={(e) => updateBeatAt(idx, { narrationJa: e.target.value })}
-                            placeholder="日本語字幕を入力、または上の「Dịch AI」を押してください..."
+                            placeholder="日本語字幕..."
                             className="w-full rounded-md border px-2 py-1 text-[11px]"
                             style={{
                               background: 'var(--bg-surface)',
@@ -5196,7 +5780,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;backgrou
                             value={b.narrationZh ?? ''}
                             onClick={(e) => e.stopPropagation()}
                             onChange={(e) => updateBeatAt(idx, { narrationZh: e.target.value })}
-                            placeholder="Nhập phụ đề tiếng Trung hoặc bấm nút + EN/ZH/JA ở trên để tự dịch 0đ..."
+                            placeholder="Nhập phụ đề tiếng Trung..."
                             className="w-full rounded-md border px-2 py-1 text-[11px]"
                             style={{
                               background: 'var(--bg-surface)',
@@ -5208,56 +5792,56 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;backgrou
                       )}
 
                       {selected && (
-                        <div className="mt-2 flex items-center gap-1.5">
-                          <input
-                            type="text"
-                            value={rewritePrompt}
-                            onClick={(e) => e.stopPropagation()}
-                            onChange={(e) => setRewritePrompt(e.target.value)}
-                            placeholder="Nhờ AI viết lại cảnh này..."
-                            className="flex-1 rounded-md border px-2 py-1 text-[11px]"
-                            style={{
-                              background: 'var(--bg-surface)',
-                              borderColor: 'var(--border-strong)',
-                              color: 'var(--ink-primary)',
-                            }}
-                          />
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              void handleRewriteSingleBeat();
-                            }}
-                            disabled={rewritingBeat}
-                            className="inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-bold text-white shrink-0"
-                            style={{ background: 'var(--accent)' }}
-                          >
-                            {rewritingBeat ? (
-                              <Loader2 className="w-3 h-3 animate-spin" />
-                            ) : (
+                        <div className="mt-1.5 flex flex-col gap-1.5" onClick={(e) => e.stopPropagation()}>
+                          <div className="flex items-center justify-between gap-2 text-[10.5px]">
+                            <span className="font-mono" style={{ color: 'var(--ink-muted)' }}>
+                              {words} từ {b.audioUrl ? '· Đã có giọng' : ''}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => setOpenRewriteBeatId((cur) => (cur === b.id ? null : b.id))}
+                              className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 font-semibold transition"
+                              style={{
+                                background: showRewriteBar ? 'var(--accent-soft)' : 'transparent',
+                                color: 'var(--accent)',
+                              }}
+                            >
                               <Wand2 className="w-3 h-3" />
-                            )}
-                            Sửa AI
-                          </button>
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setInspectorTab('visual');
-                            }}
-                            className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[10px] font-bold shrink-0"
-                            style={{
-                              borderColor: 'var(--border-strong)',
-                              color: 'var(--ink-primary)',
-                              background: 'var(--bg-surface)',
-                            }}
-                            title="Mở bảng Đồ họa & AI Vẽ H5 cho cảnh này"
-                          >
-                            <Sliders className="w-3 h-3" /> Hình
-                          </button>
-                          <span className="text-[10px] font-mono shrink-0" style={{ color: 'var(--ink-muted)' }}>
-                            {words} từ
-                          </span>
+                              {showRewriteBar ? 'Ẩn sửa AI' : 'Sửa lời bằng AI'}
+                            </button>
+                          </div>
+                          {showRewriteBar && (
+                            <div className="flex items-center gap-1.5">
+                              <input
+                                type="text"
+                                value={rewritePrompt}
+                                onChange={(e) => setRewritePrompt(e.target.value)}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter') {
+                                    e.preventDefault();
+                                    void handleRewriteSingleBeat();
+                                  }
+                                }}
+                                placeholder="VD: Viết ngắn gọn hơn, thêm ví dụ thực tế..."
+                                className="flex-1 rounded-md border px-2 py-1 text-[11px]"
+                                style={{
+                                  background: 'var(--bg-surface)',
+                                  borderColor: 'var(--border-strong)',
+                                  color: 'var(--ink-primary)',
+                                }}
+                              />
+                              <button
+                                type="button"
+                                onClick={() => void handleRewriteSingleBeat()}
+                                disabled={rewritingBeat}
+                                className="inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-bold text-white shrink-0"
+                                style={{ background: 'var(--accent)' }}
+                              >
+                                {rewritingBeat ? <Loader2 className="w-3 h-3 animate-spin" /> : <Wand2 className="w-3 h-3" />}
+                                Viết lại
+                              </button>
+                            </div>
+                          )}
                         </div>
                       )}
                     </div>
@@ -5276,294 +5860,82 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;backgrou
                     </span>
                   </div>
 
+              {/* Streamlined 2-Mode Visual Selector (AI H5 vs Real Photo — Legacy non-AI modes retired!) */}
               <div>
-                <label className="block text-[11px] font-semibold mb-1" style={{ color: 'var(--ink-muted)' }}>
-                  Loại khung hình
-                </label>
-                <select
-                  value={activeBeat.visualMode}
-                  onChange={(e) => {
-                    const nextMode = e.target.value as BeatVisualMode;
-                    if (nextMode === 'h5-scene' && !activeBeat.h5Html) {
-                      updateBeatAt(safeBeatIdx, {
-                        visualMode: 'h5-scene',
-                        h5Html: undefined,
-                        h5TemplateId: undefined,
-                      });
-                      setBanner({
-                        kind: 'info',
-                        text: `Đã chuyển Cảnh #${safeBeatIdx + 1} sang Hoạt hình H5. Hãy bấm "Vẽ H5 cảnh này" để AI tạo trực quan (không tự chèn mẫu 3 hộp).`,
-                      });
-                    } else {
-                      updateBeatAt(safeBeatIdx, { visualMode: nextMode });
-                    }
-                  }}
-                  className="w-full rounded-lg border px-2.5 py-1.5 text-xs"
-                  style={{
-                    background: 'var(--bg-elevated)',
-                    borderColor: 'var(--border-strong)',
-                    color: 'var(--ink-primary)',
-                  }}
+                <div
+                  className="grid grid-cols-2 gap-1 rounded-xl border p-1"
+                  style={{ background: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
                 >
-                  <option value="h5-scene">Hoạt hình Tương tác H5 (AI vẽ theo nội dung)</option>
-                  <option value="image-focus">Ảnh thực tế &amp; Bố cục Canva / Tạp chí / Điện ảnh</option>
-                  <option value="title-card">Thẻ Tiêu đề Mở đầu (Intro)</option>
-                  {activeBeat.visualMode === 'diagram-2d' && (
-                    <option value="diagram-2d" disabled>Chưa có H5 (Chờ AI vẽ lại)</option>
-                  )}
-                </select>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (activeBeat.visualMode !== 'h5-scene') {
+                        updateBeatAt(safeBeatIdx, { visualMode: 'h5-scene' });
+                      }
+                    }}
+                    className="inline-flex items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 text-[11px] font-bold transition"
+                    style={{
+                      background: activeBeat.visualMode !== 'image-focus' ? 'var(--accent)' : 'transparent',
+                      color: activeBeat.visualMode !== 'image-focus' ? '#FFFFFF' : 'var(--ink-secondary)',
+                    }}
+                  >
+                    <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                    <span>Minh họa AI (H5)</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => updateBeatAt(safeBeatIdx, { visualMode: 'image-focus' })}
+                    className="inline-flex items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 text-[11px] font-bold transition"
+                    style={{
+                      background: activeBeat.visualMode === 'image-focus' ? 'var(--accent)' : 'transparent',
+                      color: activeBeat.visualMode === 'image-focus' ? '#FFFFFF' : 'var(--ink-secondary)',
+                    }}
+                  >
+                    <ImageIcon className="w-3.5 h-3.5 shrink-0" />
+                    <span>Ảnh thực tế</span>
+                  </button>
+                </div>
               </div>
 
-              {/* Dynamic Opening Title-Card Motion Backdrop Selector + Domain-Safe Randomizer + Bespoke AI Intro */}
-              {(activeBeat.visualMode === 'title-card' ||
-                (safeBeatIdx === 0 && activeBeat.h5TemplateId === 'ai-opening-intro')) && (() => {
-                const isAiIntroActive =
-                  activeBeat.visualMode === 'h5-scene' && activeBeat.h5TemplateId === 'ai-opening-intro';
-                const compatiblePresets = getCompatibleOpeningPresets(
-                  activeProject.domain,
-                  activeProject.title || activeBeat.title,
-                );
-                const resolvedTitleMotion = normalizeOpeningPreset(
-                  resolveTitleMotionPreset({
-                    preset: activeBeat.titleMotionPreset,
-                    domain: activeProject.domain,
-                    title: activeProject.title || activeBeat.title,
-                    seed: activeProject.id || activeBeat.id,
-                  }),
-                );
-                const selectedOpeningValue =
-                  activeBeat.titleMotionPreset && activeBeat.titleMotionPreset !== 'auto'
-                    ? normalizeOpeningPreset(activeBeat.titleMotionPreset)
-                    : 'auto';
-                const resolvedLabel =
-                  TITLE_MOTION_OPTIONS.find((o) => o.id === resolvedTitleMotion)?.labelVi ?? resolvedTitleMotion;
-                return (
-                  <div
-                    className="rounded-xl border p-2.5 flex flex-col gap-2"
-                    style={{ background: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
-                  >
-                    <div className="flex items-center justify-between gap-1.5 flex-wrap">
-                      <span className="text-[11px] font-bold flex items-center gap-1.5" style={{ color: 'var(--ink-primary)' }}>
-                        <Sparkles className="w-3.5 h-3.5" style={{ color: 'var(--accent)' }} />
-                        Phong cách Mở đầu
-                      </span>
-                      <div className="flex items-center gap-1">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const pool =
-                              compatiblePresets.length > 1
-                                ? compatiblePresets
-                                : [...CONCRETE_TITLE_MOTION_PRESETS];
-                            const others = pool.filter((p) => p !== resolvedTitleMotion);
-                            const pick = others[Math.floor(Math.random() * others.length)] ?? pool[0] ?? 'vox-editorial-split';
-                            updateBeatAt(safeBeatIdx, {
-                              visualMode: 'title-card',
-                              titleMotionPreset: pick,
-                            });
-                          }}
-                          className="inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[10px] font-bold transition-colors hover:opacity-90"
-                          style={{
-                            background: 'var(--bg-surface)',
-                            borderColor: 'var(--border-strong)',
-                            color: 'var(--ink-primary)',
-                          }}
-                          title="Đổi nhanh 0đ sang kiểu mở đầu khác phù hợp đúng khối ngành bài giảng"
-                        >
-                          <Shuffle className="w-3 h-3" />
-                          {isAiIntroActive ? 'Mẫu 0đ' : 'Đổi kiểu khác'}
-                        </button>
-                        <button
-                          type="button"
-                          disabled={generatingH5}
-                          onClick={() => void handleGenerateH5('opening-intro', introStyleNote)}
-                          className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[10px] font-bold text-white transition-opacity hover:opacity-95 disabled:opacity-60"
-                          style={{ background: 'var(--accent)' }}
-                          title="AI tự đọc tiêu đề & khối ngành để thiết kế Poster Mở đầu H5 độc bản 60fps theo đúng gu giáo viên (~1 lượt H5)"
-                        >
-                          {generatingH5 ? (
-                            <Loader2 className="w-3 h-3 animate-spin" />
-                          ) : (
-                            <Wand2 className="w-3 h-3" />
-                          )}
-                          {isAiIntroActive ? 'Vẽ lại Intro AI' : 'AI Vẽ Intro riêng'}
-                        </button>
-                      </div>
-                    </div>
-
-                    <input
-                      type="text"
-                      value={introStyleNote}
-                      onChange={(e) => setIntroStyleNote(e.target.value)}
-                      placeholder="Gu Intro riêng (VD: thư pháp đỏ vàng, bìa Economist... Để trống = AI tự vẽ đẹp)"
-                      className="w-full rounded-lg border px-2.5 py-1.5 text-[11px]"
-                      style={{
-                        background: 'var(--bg-surface)',
-                        borderColor: 'var(--border-subtle)',
-                        color: 'var(--ink-primary)',
-                      }}
-                    />
-
-                    {!isAiIntroActive ? (
-                      <>
-                        <select
-                          aria-label="Phong cách Mở đầu (8 mẫu Ông lớn)"
-                          value={selectedOpeningValue}
-                          onChange={(e) =>
-                            updateBeatAt(safeBeatIdx, {
-                              titleMotionPreset: e.target.value as TitleMotionPreset,
-                            })
-                          }
-                          className="w-full rounded-lg border px-2.5 py-1.5 text-xs font-medium"
-                          style={{
-                            background: 'var(--bg-surface)',
-                            borderColor: 'var(--border-strong)',
-                            color: 'var(--ink-primary)',
-                          }}
-                        >
-                          {TITLE_MOTION_OPTIONS.map((opt) => (
-                            <option key={opt.id} value={opt.id}>
-                              {opt.labelVi}
-                            </option>
-                          ))}
-                        </select>
-                        <div className="text-[10.5px]" style={{ color: 'var(--ink-muted)' }}>
-                          {(activeBeat.titleMotionPreset ?? 'auto') === 'auto'
-                            ? `Tự động chọn theo chủ đề: ${resolvedLabel}`
-                            : TITLE_MOTION_OPTIONS.find((o) => o.id === activeBeat.titleMotionPreset)?.hintVi}
-                        </div>
-                      </>
-                    ) : (
-                      <div className="inline-flex items-start gap-1.5 text-[10.5px] font-medium" style={{ color: 'var(--teal)' }}>
-                        <CheckCircle2 className="w-3.5 h-3.5 shrink-0 mt-0.5" />
-                        <span>Đang dùng Intro H5 Độc bản do AI thiết kế (hỗ trợ bấm «Sửa chữ» trực tiếp hoặc đổi lại Mẫu 0đ bất cứ lúc nào).</span>
-                      </div>
-                    )}
-                  </div>
-                );
-              })()}
-
-              {/* 1-Click Drag & Drop / Upload Custom Photo for THIS Scene */}
-              <div
-                onDragOver={(e) => {
-                  e.preventDefault();
-                  setDragOverBeatPhoto(true);
-                }}
-                onDragLeave={() => setDragOverBeatPhoto(false)}
-                onDrop={(e) => {
-                  e.preventDefault();
-                  setDragOverBeatPhoto(false);
-                  const dropped = e.dataTransfer.files?.[0] ?? null;
-                  if (dropped) void handleUploadBeatPhoto(dropped);
-                }}
-                className="rounded-xl border border-dashed p-2.5 flex items-center justify-between gap-2 transition-colors"
-                style={{
-                  background: dragOverBeatPhoto ? 'var(--teal-soft)' : 'var(--bg-elevated)',
-                  borderColor: dragOverBeatPhoto ? 'var(--teal)' : 'var(--border-strong)',
-                }}
-              >
-                <div className="min-w-0">
-                  <div className="text-[11px] font-bold flex items-center gap-1" style={{ color: 'var(--ink-primary)' }}>
-                    <ImageIcon className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--teal)' }} />
-                    <span className="truncate">Đổi ảnh riêng cho Cảnh #{safeBeatIdx + 1}</span>
-                  </div>
-                  <div className="text-[10px] truncate" style={{ color: 'var(--ink-muted)' }}>
-                    Kéo thả ảnh công trình / slide vào đây
-                  </div>
-                </div>
-                <label
-                  className="inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[10px] font-bold cursor-pointer shrink-0"
-                  style={{
-                    background: 'var(--teal-soft)',
-                    borderColor: 'var(--teal)',
-                    color: 'var(--teal)',
-                  }}
+              {/* Subject-Adaptive Opening Intro Quick Customizer (Scene #1 of Multi-Scene Lectures) */}
+              {safeBeatIdx === 0 && activeProject.beats.length >= 2 && activeBeat.visualMode !== 'image-focus' && (
+                <div
+                  className="rounded-xl border p-2.5 flex flex-col gap-2"
+                  style={{ background: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
                 >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-bold flex items-center gap-1.5" style={{ color: 'var(--ink-primary)' }}>
+                      <Sparkles className="w-3.5 h-3.5" style={{ color: 'var(--accent)' }} />
+                      Cảnh Mở đầu theo Chủ đề
+                    </span>
+                    <button
+                      type="button"
+                      disabled={generatingH5}
+                      onClick={() => void handleGenerateH5('opening-intro', introStyleNote)}
+                      className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[10.5px] font-bold text-white transition hover:opacity-95 disabled:opacity-60"
+                      style={{ background: 'var(--accent)' }}
+                    >
+                      {generatingH5 ? <Loader2 className="w-3 h-3 animate-spin" /> : <Wand2 className="w-3 h-3" />}
+                      Vẽ lại Mở đầu
+                    </button>
+                  </div>
                   <input
-                    type="file"
-                    accept="image/png,image/jpeg,image/webp"
-                    className="hidden"
-                    disabled={uploadingBeatPhoto}
-                    onChange={(e) => {
-                      void handleUploadBeatPhoto(e.target.files?.[0] ?? null);
-                      e.target.value = '';
+                    type="text"
+                    value={introStyleNote}
+                    onChange={(e) => setIntroStyleNote(e.target.value)}
+                    placeholder="Gợi ý phong cách riêng (VD: thực đơn nhà hàng, bìa Economist... Để trống = AI tự chọn)"
+                    className="w-full rounded-lg border px-2.5 py-1.5 text-[11px]"
+                    style={{
+                      background: 'var(--bg-surface)',
+                      borderColor: 'var(--border-subtle)',
+                      color: 'var(--ink-primary)',
                     }}
                   />
-                  {uploadingBeatPhoto ? <Loader2 className="w-3 h-3 animate-spin" /> : <Upload className="w-3 h-3" />}
-                  Tải ảnh
-                </label>
-              </div>
-
-              {/* 1-Click Architectural 3D Model (.glb / .obj / .stl) Upload + 4 Rendering Presets (0 AI tokens) */}
-              <div
-                className="rounded-xl border border-dashed p-2.5 flex flex-col gap-2"
-                style={{
-                  background: 'var(--bg-elevated)',
-                  borderColor: 'var(--border-strong)',
-                }}
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <div className="min-w-0">
-                    <div className="text-[11px] font-bold flex items-center gap-1" style={{ color: 'var(--ink-primary)' }}>
-                      <Layers className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--accent)' }} />
-                      <span className="truncate">Nạp mô hình 3D Kiến trúc (.glb / .obj / .stl)</span>
-                    </div>
-                    <div className="text-[10px] truncate" style={{ color: 'var(--ink-muted)' }}>
-                      Xuất từ SketchUp · Revit · Rhino · Blender (0 token AI)
-                    </div>
-                  </div>
-                  <label
-                    className="inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[10px] font-bold cursor-pointer shrink-0"
-                    style={{
-                      background: 'var(--accent-soft, rgba(234,88,12,0.1))',
-                      borderColor: 'var(--accent)',
-                      color: 'var(--accent)',
-                    }}
-                  >
-                    <input
-                      type="file"
-                      accept=".glb,.obj,.stl"
-                      className="hidden"
-                      disabled={uploadingBeat3d}
-                      onChange={(e) => {
-                        void handleUploadBeat3dModel(e.target.files?.[0] ?? null);
-                        e.target.value = '';
-                      }}
-                    />
-                    {uploadingBeat3d ? <Loader2 className="w-3 h-3 animate-spin" /> : <Upload className="w-3 h-3" />}
-                    Tải 3D
-                  </label>
                 </div>
-                <div className="grid grid-cols-2 gap-1">
-                  {(
-                    [
-                      { id: 'white-sun', label: 'Sa bàn + Nắng đổ bóng' },
-                      { id: 'section-cut', label: 'Quét Mặt cắt Sống' },
-                      { id: 'exploded', label: 'Bóc tách Tầng 3D' },
-                      { id: 'line-art', label: '3D Nét Kỹ thuật' },
-                    ] as const
-                  ).map((pr) => {
-                    const active = beat3dPreset === pr.id;
-                    return (
-                      <button
-                        key={pr.id}
-                        type="button"
-                        onClick={() => handleSwitchBeat3dPreset(pr.id)}
-                        className="rounded-md border px-1.5 py-1 text-[10px] font-bold text-left truncate transition-colors"
-                        style={{
-                          background: active ? 'var(--accent)' : 'var(--bg-subtle)',
-                          borderColor: active ? 'var(--accent)' : 'var(--border-strong)',
-                          color: active ? '#FFFFFF' : 'var(--ink-secondary)',
-                        }}
-                      >
-                        {pr.label}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
+              )}
 
-              {/* Dedicated AI H5 Generator Card — Google AI Studio-style Prompt Helper */}
+              {/* Clean AI H5 Generator Card (No developer compile-mode jargon!) */}
+              {activeBeat.visualMode !== 'image-focus' && (
               <div
                 className="rounded-xl border p-2.5 flex flex-col gap-2"
                 style={{ background: 'var(--bg-subtle)', borderColor: 'var(--border-strong)' }}
@@ -5577,20 +5949,20 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;backgrou
                     type="button"
                     onClick={() => void handleSuggestH5Prompts()}
                     disabled={suggestingH5Prompts || generatingH5}
-                    className="inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10px] font-bold"
+                    className="inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10px] font-semibold"
                     style={{
                       background: 'var(--teal-soft)',
                       borderColor: 'var(--teal)',
                       color: 'var(--teal)',
                     }}
-                    title="AI đọc lời thuyết minh cảnh này và đề xuất 3 ý tưởng prompt tối ưu"
+                    title="AI đọc lời thuyết minh cảnh này và đề xuất 3 ý tưởng trực quan"
                   >
                     {suggestingH5Prompts ? (
                       <Loader2 className="w-3 h-3 animate-spin" />
                     ) : (
                       <Wand2 className="w-3 h-3" />
                     )}
-                    AI Gợi ý 3 ý tưởng
+                    Gợi ý 3 ý tưởng
                   </button>
                 </div>
 
@@ -5607,12 +5979,12 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;backgrou
                   }}
                 />
 
-                {/* Channel DNA Badge + Faculty-Native Quick Prompt Chips */}
+                {/* Contextual Quick Chips */}
                 {(() => {
                   const contentHint = activeProject.beats.map((b) => b.title).join(' ');
                   const dna = resolveChannelDna(activeProject.domain, activeProject.title, contentHint);
                   const chips = [
-                    ...dna.h5QuickChips.map((c) => ({ label: c.label, text: c.prompt })),
+                    ...dna.h5QuickChips.slice(0, 3).map((c) => ({ label: c.label, text: c.prompt })),
                     {
                       label: '+ Ví dụ thực tế',
                       text: 'Minh họa bằng 1 ví dụ thực tế cụ thể có dữ liệu đầu vào, quá trình biến đổi và kết quả đầu ra dễ hiểu.',
@@ -5623,44 +5995,39 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;backgrou
                     },
                   ];
                   return (
-                    <>
-                      <div className="text-[10px] font-semibold flex items-center justify-between gap-1" style={{ color: 'var(--ink-muted)' }}>
-                        <span className="truncate">Bản sắc kênh: <strong style={{ color: 'var(--teal)' }}>{dna.shortLabelVi}</strong> ({dna.inspiredBy.split(' · ')[0]})</span>
-                      </div>
-                      <div className="flex flex-wrap gap-1">
-                        {chips.map((chip) => (
-                          <button
-                            key={chip.label}
-                            type="button"
-                            onClick={() => setH5Prompt(chip.text)}
-                            className="rounded-full border px-2 py-0.5 text-[10px] font-semibold transition-colors"
-                            style={{
-                              background: h5Prompt === chip.text ? 'var(--accent-soft)' : 'var(--bg-surface)',
-                              borderColor: h5Prompt === chip.text ? 'var(--accent)' : 'var(--border-subtle)',
-                              color: h5Prompt === chip.text ? 'var(--accent)' : 'var(--ink-secondary)',
-                            }}
-                            title={chip.text}
-                          >
-                            {chip.label}
-                          </button>
-                        ))}
-                      </div>
-                    </>
+                    <div className="flex flex-wrap gap-1">
+                      {chips.map((chip) => (
+                        <button
+                          key={chip.label}
+                          type="button"
+                          onClick={() => setH5Prompt(chip.text)}
+                          className="rounded-full border px-2 py-0.5 text-[10px] font-semibold transition-colors"
+                          style={{
+                            background: h5Prompt === chip.text ? 'var(--accent-soft)' : 'var(--bg-surface)',
+                            borderColor: h5Prompt === chip.text ? 'var(--accent)' : 'var(--border-subtle)',
+                            color: h5Prompt === chip.text ? 'var(--accent)' : 'var(--ink-secondary)',
+                          }}
+                          title={chip.text}
+                        >
+                          {chip.label}
+                        </button>
+                      ))}
+                    </div>
                   );
                 })()}
 
-                {/* 3 Tailored AI Suggestions for THIS Scene (Google AI Studio Style) */}
+                {/* 3 Tailored AI Suggestions */}
                 {h5Suggestions.length > 0 && (
                   <div className="flex flex-col gap-1 pt-1 border-t" style={{ borderColor: 'var(--border-subtle)' }}>
                     <div className="text-[10px] font-bold flex items-center justify-between" style={{ color: 'var(--teal)' }}>
                       <span className="inline-flex items-center gap-1">
                         <Sparkles className="w-3 h-3 shrink-0" />
-                        <span>3 Gợi ý Prompt riêng cho Cảnh #{safeBeatIdx + 1} (bấm để chọn):</span>
+                        <span>Chọn 1 ý tưởng cho Cảnh #{safeBeatIdx + 1}:</span>
                       </span>
                       <button
                         type="button"
                         onClick={() => setH5Suggestions([])}
-                        className="text-[9px] underline"
+                        className="text-[9.5px] underline"
                         style={{ color: 'var(--ink-muted)' }}
                       >
                         Đóng
@@ -5688,71 +6055,28 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;backgrou
                   </div>
                 )}
 
-                {/* Hybrid OpenMAIC Scene DSL vs Raw H5 Creative Mode Toggle */}
-                <div className="flex flex-col gap-1 pt-1 border-t" style={{ borderColor: 'var(--border-subtle)' }}>
-                  <div className="flex items-center justify-between text-[10px]">
-                    <span className="font-bold" style={{ color: 'var(--ink-secondary)' }}>
-                      Chế độ biên dịch H5
-                    </span>
-                    {activeBeat.h5TemplateId?.startsWith('dsl:') && (
-                      <span
-                        className="inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[9px] font-bold"
-                        style={{ background: 'var(--teal-soft)', color: 'var(--teal)' }}
-                      >
-                        <Zap className="w-2.5 h-2.5 shrink-0" />
-                        <span>{activeBeat.h5TemplateId.replace('dsl:', '')}</span>
-                      </span>
-                    )}
-                  </div>
-                  <div className="grid grid-cols-3 gap-1">
-                    {(
-                      [
-                        { id: 'auto', label: 'Tự động', tip: 'Chuẩn hóa 0 lỗi cho biểu đồ/sơ đồ (~70% ít token hơn), tự bật Raw H5 cho mô phỏng 3D/mạch điện' },
-                        { id: 'structured', label: 'Chuẩn 0 lỗi', tip: 'Luôn biên dịch qua bộ khuôn Scene DSL (OpenMAIC) — 0 lỗi CSS/SVG & siêu tiết kiệm token' },
-                        { id: 'creative', label: 'Raw H5', tip: 'Để AI tự viết HTML/SVG/GSAP tự do sáng tạo cho mô phỏng độc bản' },
-                      ] as const
-                    ).map((opt) => (
-                      <button
-                        key={opt.id}
-                        type="button"
-                        onClick={() => setH5RenderMode(opt.id)}
-                        title={opt.tip}
-                        className="inline-flex items-center justify-center gap-1 rounded-md border px-1.5 py-1 text-[10px] font-bold transition-colors"
-                        style={{
-                          background: h5RenderMode === opt.id ? 'var(--accent-soft)' : 'var(--bg-surface)',
-                          borderColor: h5RenderMode === opt.id ? 'var(--accent)' : 'var(--border-subtle)',
-                          color: h5RenderMode === opt.id ? 'var(--accent)' : 'var(--ink-secondary)',
-                        }}
-                      >
-                        {opt.id === 'auto' && <Zap className="w-3 h-3 shrink-0" />}
-                        {opt.id === 'structured' && <Ruler className="w-3 h-3 shrink-0" />}
-                        {opt.id === 'creative' && <Palette className="w-3 h-3 shrink-0" />}
-                        <span>{opt.label}</span>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
                 <div className="grid grid-cols-2 gap-1.5">
                   <button
                     type="button"
-                    onClick={() => void handleGenerateH5('single')}
+                    onClick={() =>
+                      void handleGenerateH5(
+                        safeBeatIdx === 0 && activeProject.beats.length >= 2 && !h5Prompt.trim()
+                          ? 'opening-intro'
+                          : 'single',
+                      )
+                    }
                     disabled={generatingH5}
                     className="inline-flex items-center justify-center gap-1 rounded-lg py-1.5 px-2 text-[11px] font-bold text-white"
                     style={{ background: 'var(--accent)' }}
                   >
-                    {generatingH5 ? (
-                      <Loader2 className="w-3 h-3 animate-spin" />
-                    ) : (
-                      <Sparkles className="w-3 h-3" />
-                    )}
+                    {generatingH5 ? <Loader2 className="w-3 h-3 animate-spin" /> : <Sparkles className="w-3 h-3" />}
                     Vẽ H5 cảnh này
                   </button>
                   <button
                     type="button"
                     onClick={() => void handleGenerateH5('batch-diagrams')}
                     disabled={generatingH5}
-                    className="inline-flex items-center justify-center gap-1 rounded-lg border py-1.5 px-2 text-[10px] font-bold"
+                    className="inline-flex items-center justify-center gap-1 rounded-lg border py-1.5 px-2 text-[10.5px] font-semibold"
                     style={{
                       background: 'var(--bg-surface)',
                       borderColor: 'var(--border-strong)',
@@ -5769,12 +6093,134 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;backgrou
                     type="button"
                     onClick={() => void handleDownloadH5Html()}
                     className="w-full inline-flex items-center justify-center gap-1 rounded-lg border py-1 text-[10px] font-semibold"
-                    style={{ borderColor: 'var(--teal)', color: 'var(--teal)', background: 'var(--teal-soft)' }}
+                    style={{ borderColor: 'var(--border-subtle)', color: 'var(--teal)', background: 'var(--bg-surface)' }}
                   >
-                    <Download className="w-3 h-3" /> Tải file H5 (.html) chiếu trực tiếp trên lớp
+                    <Download className="w-3 h-3" /> Tải file H5 (.html) chiếu lớp
                   </button>
                 )}
+
+                {/* Collapsible 3D Model (.glb/.obj/.stl) Uploader — hidden until needed! */}
+                <div className="pt-1 border-t" style={{ borderColor: 'var(--border-subtle)' }}>
+                  <button
+                    type="button"
+                    onClick={() => setShow3dUploadDrawer((v) => !v)}
+                    className="w-full flex items-center justify-between text-[10.5px] font-semibold py-0.5"
+                    style={{ color: 'var(--ink-muted)' }}
+                  >
+                    <span className="inline-flex items-center gap-1">
+                      <Layers className="w-3 h-3" />
+                      <span>Nạp tệp 3D tùy chỉnh (.glb / .obj / .stl)</span>
+                    </span>
+                    <span>{show3dUploadDrawer ? 'Ẩn' : '+ Mở'}</span>
+                  </button>
+                  {show3dUploadDrawer && (
+                    <div className="mt-2 flex flex-col gap-2">
+                      <label
+                        className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-dashed px-2.5 py-2 text-[10.5px] font-bold cursor-pointer"
+                        style={{
+                          background: 'var(--bg-surface)',
+                          borderColor: 'var(--border-strong)',
+                          color: 'var(--accent)',
+                        }}
+                      >
+                        <input
+                          type="file"
+                          accept=".glb,.obj,.stl"
+                          className="hidden"
+                          disabled={uploadingBeat3d}
+                          onChange={(e) => {
+                            void handleUploadBeat3dModel(e.target.files?.[0] ?? null);
+                            e.target.value = '';
+                          }}
+                        />
+                        {uploadingBeat3d ? <Loader2 className="w-3 h-3 animate-spin" /> : <Upload className="w-3 h-3" />}
+                        Chọn tệp 3D từ SketchUp · Revit · Blender
+                      </label>
+                      <div className="grid grid-cols-2 gap-1">
+                        {(
+                          [
+                            { id: 'white-sun', label: 'Sa bàn + Nắng' },
+                            { id: 'section-cut', label: 'Quét Mặt cắt' },
+                            { id: 'exploded', label: 'Bóc tách Tầng' },
+                            { id: 'line-art', label: '3D Nét Kỹ thuật' },
+                          ] as const
+                        ).map((pr) => {
+                          const active = beat3dPreset === pr.id;
+                          return (
+                            <button
+                              key={pr.id}
+                              type="button"
+                              onClick={() => handleSwitchBeat3dPreset(pr.id)}
+                              className="rounded-md border px-1.5 py-1 text-[10px] font-semibold text-left truncate transition-colors"
+                              style={{
+                                background: active ? 'var(--accent)' : 'var(--bg-surface)',
+                                borderColor: active ? 'var(--accent)' : 'var(--border-subtle)',
+                                color: active ? '#FFFFFF' : 'var(--ink-secondary)',
+                              }}
+                            >
+                              {pr.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+                </div>
               </div>
+              )}
+
+              {/* Custom Photo Uploader — shown cleanly when in Image Focus mode */}
+              {activeBeat.visualMode === 'image-focus' && (
+              <div
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  setDragOverBeatPhoto(true);
+                }}
+                onDragLeave={() => setDragOverBeatPhoto(false)}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  setDragOverBeatPhoto(false);
+                  const dropped = e.dataTransfer.files?.[0] ?? null;
+                  if (dropped) void handleUploadBeatPhoto(dropped);
+                }}
+                className="rounded-xl border border-dashed p-2.5 flex items-center justify-between gap-2 transition-colors"
+                style={{
+                  background: dragOverBeatPhoto ? 'var(--teal-soft)' : 'var(--bg-elevated)',
+                  borderColor: dragOverBeatPhoto ? 'var(--teal)' : 'var(--border-strong)',
+                }}
+              >
+                <div className="min-w-0">
+                  <div className="text-[11px] font-bold flex items-center gap-1" style={{ color: 'var(--ink-primary)' }}>
+                    <ImageIcon className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--teal)' }} />
+                    <span className="truncate">Tải ảnh riêng cho Cảnh #{safeBeatIdx + 1}</span>
+                  </div>
+                  <div className="text-[10px] truncate" style={{ color: 'var(--ink-muted)' }}>
+                    Kéo thả ảnh PNG / JPG / WebP vào đây
+                  </div>
+                </div>
+                <label
+                  className="inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[10px] font-bold cursor-pointer shrink-0"
+                  style={{
+                    background: 'var(--teal-soft)',
+                    borderColor: 'var(--teal)',
+                    color: 'var(--teal)',
+                  }}
+                >
+                  <input
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp"
+                    className="hidden"
+                    disabled={uploadingBeatPhoto}
+                    onChange={(e) => {
+                      void handleUploadBeatPhoto(e.target.files?.[0] ?? null);
+                      e.target.value = '';
+                    }}
+                  />
+                  {uploadingBeatPhoto ? <Loader2 className="w-3 h-3 animate-spin" /> : <Upload className="w-3 h-3" />}
+                  Tải ảnh
+                </label>
+              </div>
+              )}
 
               {activeBeat.visualMode === 'image-focus' ? (
                 <>
@@ -6024,93 +6470,22 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;backgrou
                     </div>
                   </div>
                 </>
-              ) : activeBeat.visualMode === 'h5-scene' ? null : (
-                <>
-                  <div>
-                    <label className="block text-[11px] font-semibold mb-1" style={{ color: 'var(--ink-muted)' }}>
-                      Mẫu Sơ đồ 2D
-                    </label>
-                    <select
-                      value={activeBeat.diagramPreset || 'pile-group-stress'}
-                      onChange={(e) =>
-                        updateBeatAt(safeBeatIdx, {
-                          diagramPreset: e.target.value as DiagramPreset,
-                        })
-                      }
-                      className="w-full rounded-lg border px-2 py-1.5 text-xs"
-                      style={{
-                        background: 'var(--bg-elevated)',
-                        borderColor: 'var(--border-strong)',
-                        color: 'var(--ink-primary)',
-                      }}
-                    >
-                      <option value="pile-group-stress">Ứng suất cọc / Móng ảo (Mẫu Reel)</option>
-                      <option value="cause-effect-flow">Sơ đồ Nhân – Quả / Luồng</option>
-                      <option value="layered-cutaway">Mặt cắt phân lớp</option>
-                      <option value="comparison-split">So sánh Lỗi vs Chuẩn</option>
-                      <option value="step-timeline">Chuỗi bước thực hiện</option>
-                    </select>
-                  </div>
+              ) : null}
 
-                  <div>
-                    <label className="block text-[10px] font-semibold mb-1" style={{ color: 'var(--ink-muted)' }}>
-                      Cấp độ chuyển động ({activeBeat.diagramStage ?? 1}/3)
-                    </label>
-                    <input
-                      type="range"
-                      min={0}
-                      max={3}
-                      step={1}
-                      value={activeBeat.diagramStage ?? 1}
-                      onChange={(e) =>
-                        updateBeatAt(safeBeatIdx, { diagramStage: Number(e.target.value) })
-                      }
-                      className="w-full accent-orange-600"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-[10px] font-semibold mb-1" style={{ color: 'var(--ink-muted)' }}>
-                      Nhãn trên sơ đồ (ngăn cách dấu phẩy)
-                    </label>
-                    <input
-                      type="text"
-                      value={(activeBeat.diagramLabels ?? []).join(', ')}
-                      onChange={(e) =>
-                        updateBeatAt(safeBeatIdx, {
-                          diagramLabels: e.target.value
-                            .split(',')
-                            .map((s) => s.trim())
-                            .filter(Boolean),
-                        })
-                      }
-                      className="w-full rounded-lg border px-2 py-1.5 text-xs"
-                      style={{
-                        background: 'var(--bg-elevated)',
-                        borderColor: 'var(--border-strong)',
-                        color: 'var(--ink-primary)',
-                      }}
-                    />
-                  </div>
-                </>
-              )}
-
-              {/* Vector Annotations Editor (direct drag/resize + color picker + inline quick add — 0 token!) */}
-              {(activeBeat.visualMode !== 'h5-scene' || activeBeat.annotations.length > 0) && (
+              {/* Vector Annotations Editor — ONLY on Real Photo slides (never clutters AI H5!) */}
+              {activeBeat.visualMode === 'image-focus' && (
               <div className="border-t pt-2.5 flex flex-col gap-2" style={{ borderColor: 'var(--border-subtle)' }}>
                 <div className="flex items-center justify-between gap-1">
                   <div className="text-[11px] font-bold flex items-center gap-1" style={{ color: 'var(--ink-primary)' }}>
                     <Crosshair className="w-3.5 h-3.5" style={{ color: 'var(--accent)' }} />
-                    Chú thích Vector ({activeBeat.annotations.length})
+                    Chú thích trên Ảnh ({activeBeat.annotations.length})
                   </div>
                   <span className="text-[10px]" style={{ color: 'var(--ink-muted)' }}>
                     Kéo trực tiếp trên ảnh
                   </span>
                 </div>
 
-                {/* Inline Quick Tool Strip (no need to hunt inside Nâng cao!) */}
-                {activeBeat.visualMode !== 'h5-scene' && (
-                  <div className="flex flex-wrap gap-1">
+                <div className="flex flex-wrap gap-1">
                     {(
                       [
                         { id: 'select', label: 'Kéo/Sửa' },
@@ -6139,7 +6514,6 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;backgrou
                       </button>
                     ))}
                   </div>
-                )}
 
                 {activeBeat.annotations.length === 0 ? (
                   <p className="text-[11px]" style={{ color: 'var(--ink-muted)' }}>
@@ -6313,10 +6687,27 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;backgrou
               )}
                 </div>
               )}
+              </>
+              )}
             </section>
           </div>
 
-                    {/* BOTTOM PRO FILMSTRIP TIMELINE (CapCut / Jianying Style!) */}
+          {/* BOTTOM PRO NLE TIMELINE (Lecture Mode) OR Compact Milestone Bar (Simulation Mode) */}
+          {!isSingleStageSimulation(activeProject) ? (
+            <LectureTimeline
+              beats={activeProject.beats}
+              currentTimeMs={globalTimeMs}
+              activeBeatIdx={safeBeatIdx}
+              activeCaptionText={activeCaptionText}
+              isPlaying={playing}
+              onSeek={(ms) => seekToGlobalMs(ms)}
+              onSelectBeat={(idx) => jumpToBeat(idx)}
+              onAddBeat={addManualBeat}
+              onDuplicateBeat={duplicateBeat}
+              onDeleteBeat={deleteBeat}
+              onSynthesizeAudio={() => void handleSynthesizeAllAudio()}
+            />
+          ) : (
           <section
             className="border-t px-3 sm:px-4 py-2 shrink-0"
             style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-strong)' }}
@@ -6325,8 +6716,12 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;backgrou
               <div className="flex items-center gap-2 sm:gap-3 min-w-0">
                 <span className="font-bold flex items-center gap-1.5 shrink-0" style={{ color: 'var(--ink-primary)' }}>
                   <Layers className="w-3.5 h-3.5" style={{ color: 'var(--accent)' }} />
-                  <span className="hidden sm:inline">Thanh Thời gian (Filmstrip Timeline)</span>
-                  <span className="sm:hidden">Timeline ({activeProject.beats.length} cảnh)</span>
+                  <span className="hidden sm:inline">
+                    {`Các mốc Mô phỏng (${activeProject.beats.length} mốc liên tục)`}
+                  </span>
+                  <span className="sm:hidden">
+                    {`${activeProject.beats.length} mốc`}
+                  </span>
                 </span>
                 <span className="hidden md:inline text-[10px]" style={{ color: 'var(--ink-muted)' }}>
                   Click bất kỳ vị trí nào để tua nhanh • Nhấn <kbd className="px-1 py-0.5 rounded border font-mono">Space</kbd> để Phát/Dừng
@@ -6337,26 +6732,19 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;backgrou
               </span>
             </div>
 
-            {/* Interactive Scrubbing Track Area (horizontally scrollable on mobile without page overflow!) */}
+            {/* Interactive Scrubbing Track Area */}
             <div className="w-full overflow-x-auto rounded-xl border" style={{ background: 'var(--bg-subtle)', borderColor: 'var(--border-subtle)' }}>
             <div
               ref={timelineRef}
               onClick={handleTimelineScrub}
               className="relative p-2 cursor-pointer select-none overflow-hidden min-w-[540px] md:min-w-0"
             >
-              {/* Track 1: Video / Scene Clips */}
+              {/* Track 1: Milestones */}
               <div className="flex items-stretch gap-1 h-10 mb-1.5">
                 {activeProject.beats.map((b, idx) => {
                   const widthPct = (Math.max(1000, b.durationMs) / Math.max(1, totalDurationMs)) * 100;
                   const selected = idx === safeBeatIdx;
-                  const bg =
-                    b.visualMode === 'h5-scene'
-                      ? 'rgba(79, 70, 229, 0.20)'
-                      : b.visualMode === 'image-focus'
-                        ? 'rgba(234, 88, 12, 0.20)'
-                        : b.visualMode === 'title-card'
-                          ? 'rgba(185, 28, 28, 0.16)'
-                          : 'rgba(15, 118, 110, 0.18)';
+                  const bg = 'rgba(79, 70, 229, 0.20)';
                   const border = selected ? 'var(--accent)' : 'var(--border-strong)';
                   return (
                     <div
@@ -6373,21 +6761,14 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;backgrou
                         {idx + 1}. {b.title}
                       </div>
                       <div className="text-[9px] font-mono truncate" style={{ color: 'var(--ink-secondary)' }}>
-                        {(b.durationMs / 1000).toFixed(1)}s •{' '}
-                        {b.visualMode === 'h5-scene'
-                          ? 'H5'
-                          : b.visualMode === 'image-focus'
-                            ? 'Ảnh'
-                            : b.visualMode === 'title-card'
-                              ? 'Mở đầu'
-                              : '2D'}
+                        {(b.durationMs / 1000).toFixed(1)}s • H5
                       </div>
                     </div>
                   );
                 })}
               </div>
 
-              {/* Track 2: Voiceover Audio Waveform Strip */}
+              {/* Track 2: Voiceover Audio Strip */}
               <div className="flex items-center gap-1 h-6">
                 {activeProject.beats.map((b) => {
                   const widthPct = (Math.max(1000, b.durationMs) / Math.max(1, totalDurationMs)) * 100;
@@ -6435,13 +6816,14 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;backgrou
             </div>
             </div>
           </section>
+          )}
         </div>
       )}
 
       {/* ===================================================================== */}
       {/* TAB 3: CHỐT HẬU KIỂM, LỒNG TIẾNG NEURAL 0Đ & XUẤT VIDEO MP4 1080P     */}
       {/* ===================================================================== */}
-      {viewMode === 'editor' && activeTab === 3 && (
+      {effectiveViewMode === 'editor' && activeProject && activeTab === 3 && (
         <main className="flex-1 max-w-6xl w-full mx-auto p-3 sm:p-5 grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5">
           {/* Left: Pre-Export Hậu kiểm & Voice Settings */}
           <section
@@ -6482,33 +6864,85 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;backgrou
               </div>
             </div>
 
-            <label
-              className="flex items-start gap-2.5 rounded-xl border p-3.5 text-xs cursor-pointer"
-              style={{
-                background: activeProject.reviewedByTeacher ? 'var(--teal-soft)' : 'var(--bg-elevated)',
-                borderColor: activeProject.reviewedByTeacher ? 'var(--teal)' : 'var(--border-strong)',
-              }}
-            >
-              <input
-                type="checkbox"
-                checked={activeProject.reviewedByTeacher}
-                onChange={(e) =>
-                  updateActiveProjectLocal((p) => ({
-                    ...p,
-                    reviewedByTeacher: e.target.checked,
-                  }))
-                }
-                className="mt-0.5 accent-teal-700"
-              />
-              <div>
-                <div className="font-bold" style={{ color: 'var(--ink-primary)' }}>
-                  Xác nhận giáo viên đã hậu kiểm nội dung nói & hình ảnh
+            <details className="rounded-xl border p-3 text-xs" style={{background:'var(--bg-elevated)',borderColor:'var(--border-subtle)'}} open={truthAudit.errorCount > 0}>
+              <summary className="cursor-pointer font-semibold flex items-center gap-1.5">
+                <ShieldCheck className="w-3.5 h-3.5 shrink-0" style={{ color: truthAudit.errorCount > 0 ? '#DC2626' : truthAudit.warningCount > 0 ? '#D97706' : 'var(--teal)' }} />
+                <span>
+                  Kiểm chứng Số liệu &amp; Nguồn: {truthAudit.verifiedCount}/{truthAudit.totalBeats} cảnh khớp
+                  {truthAudit.checkedArithmeticCount > 0 ? ` · ${truthAudit.checkedArithmeticCount} phép tính đã kiểm toán` : ''}
+                  {truthAudit.errorCount > 0 ? ` · ${truthAudit.errorCount} cảnh lệch số liệu` : ''}
+                  {truthAudit.warningCount > 0 ? ` · ${truthAudit.warningCount} cảnh cần soát nhanh` : ''}
+                </span>
+              </summary>
+              {truthAudit.verifiedSources.length > 0 && (
+                <div className="flex flex-wrap gap-1.5 mt-2">
+                  {truthAudit.verifiedSources.map((src, si) => (
+                    <span
+                      key={si}
+                      className="px-2 py-0.5 rounded-full text-[10px] font-semibold border"
+                      style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-subtle)', color: 'var(--ink-secondary)' }}
+                    >
+                      {src.kind === 'spreadsheet' ? 'Bảng thật: ' : src.kind === 'web' ? 'Tra cứu: ' : 'Tài liệu: '}
+                      {src.name}
+                    </span>
+                  ))}
                 </div>
-                <div className="text-[11px] mt-0.5" style={{ color: 'var(--ink-secondary)' }}>
-                  Đảm bảo đúng thuật ngữ chuyên môn trước khi xuất MP4 để tránh phải chỉnh sửa nhiều lần.
-                </div>
+              )}
+              <div className="mt-2 divide-y" style={{ borderColor: 'var(--border-subtle)' }}>
+                {truthAudit.beats.map((bt) => (
+                  <div key={bt.beatId} className="py-1.5 flex flex-col gap-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setActiveTab(2);
+                          jumpToBeat(bt.beatIndex);
+                        }}
+                        className="font-semibold text-left hover:underline truncate"
+                        style={{ color: 'var(--ink-primary)' }}
+                      >
+                        #{bt.beatIndex + 1} · {bt.beatTitle}
+                      </button>
+                      <span
+                        className="text-[10px] font-bold px-1.5 py-0.5 rounded shrink-0"
+                        style={{
+                          background: bt.status === 'error' ? 'rgba(220,38,38,0.12)' : bt.status === 'warning' ? 'rgba(217,119,6,0.14)' : 'var(--teal-soft)',
+                          color: bt.status === 'error' ? '#DC2626' : bt.status === 'warning' ? '#B45309' : 'var(--teal)',
+                        }}
+                      >
+                        {bt.sourceBadgeVi}
+                      </span>
+                    </div>
+                    {(bt.arithmeticChecks.length > 0 || bt.numbersOnVisual.length > 0) && (
+                      <div className="flex flex-wrap gap-1 text-[10px] font-mono">
+                        {bt.arithmeticChecks.map((chk, ci) => (
+                          <span
+                            key={`a-${ci}`}
+                            className="px-1.5 py-0.5 rounded"
+                            style={{
+                              background: chk.ok ? 'var(--teal-soft)' : 'rgba(220,38,38,0.12)',
+                              color: chk.ok ? 'var(--teal)' : '#DC2626',
+                            }}
+                          >
+                            {chk.ok ? '✓' : '✕'} {chk.expr}
+                          </span>
+                        ))}
+                        {bt.numbersOnVisual.length > 0 && (
+                          <span style={{ color: 'var(--ink-muted)' }}>
+                            Số trên hình: {bt.numbersOnVisual.join(', ')}
+                          </span>
+                        )}
+                      </div>
+                    )}
+                    {bt.issues.map((ti, ii) => (
+                      <div key={ii} className="text-[10.5px] font-medium" style={{ color: ti.severity === 'error' ? '#DC2626' : '#B45309' }}>
+                        • {ti.messageVi}
+                      </div>
+                    ))}
+                  </div>
+                ))}
               </div>
-            </label>
+            </details>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>

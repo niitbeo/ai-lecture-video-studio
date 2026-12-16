@@ -85,10 +85,10 @@
       } else {
         lines.push(cur);
         cur = words[i];
-        if (lines.length >= 2) break;
+
       }
     }
-    if (cur && lines.length < 3) lines.push(cur);
+    if (cur) lines.push(cur);
     return lines.join('\n');
   }
 
@@ -105,6 +105,25 @@
     if (!unit) return txt;
     var u = String(unit).trim();
     return u === '%' || u === '°' || u === 'đ' ? txt + u : txt + ' ' + u;
+  }
+
+  function chartError(method, detail) {
+    var message = 'EChartsViz.' + method + ': ' + detail;
+    (global.__H5_CONTRACT_ERRORS__ || (global.__H5_CONTRACT_ERRORS__ = [])).push(message);
+    throw new RangeError(message);
+  }
+
+  function chartNumber(value, method) {
+    if (typeof value === 'string' && /^[+-]?(?:\d+(?:[.,]\d+)?|[.,]\d+)(?:e[+-]?\d+)?$/i.test(value.trim())) {
+      value = Number(value.trim().replace(',', '.'));
+    }
+    if (!Number.isFinite(value)) chartError(method, 'Thiếu số liệu hữu hạn.');
+    return value;
+  }
+
+  function metricText(value, unit) {
+    var suffix = String(unit || '').trim();
+    return String(value).replace('.', ',') + (suffix && !/^[%°]/.test(suffix) ? ' ' : '') + suffix;
   }
 
   function mountHost(target, opts, hasLegendBar) {
@@ -256,20 +275,13 @@
           ? opts.levels
           : null;
 
-    var minVal = typeof opts.min === 'number' ? opts.min : ticks ? 1 : 0;
-    var maxVal = typeof opts.max === 'number' ? opts.max : ticks ? ticks.length : 100;
-    if (maxVal <= minVal) maxVal = minVal + (ticks ? ticks.length - 1 : 100);
-
-    var rawTarget =
-      typeof opts.value === 'number'
-        ? opts.value
-        : typeof opts.targetValue === 'number'
-          ? opts.targetValue
-          : typeof opts.target === 'number'
-            ? opts.target
-            : minVal + (maxVal - minVal) * 0.82;
-    var targetVal = Math.max(minVal, Math.min(maxVal, rawTarget));
-    var startVal = typeof opts.startValue === 'number' ? Math.max(minVal, Math.min(maxVal, opts.startValue)) : minVal;
+    var minVal = chartNumber(opts.min ?? (ticks ? 1 : 0), 'gauge');
+    var maxVal = chartNumber(opts.max ?? (ticks ? ticks.length : 100), 'gauge');
+    var targetVal = chartNumber(opts.value ?? opts.targetValue ?? opts.target, 'gauge');
+    var startVal = chartNumber(opts.startValue ?? targetVal, 'gauge');
+    if (maxVal <= minVal || Math.min(startVal,targetVal) < minVal || Math.max(startVal,targetVal) > maxVal) {
+      chartError('gauge', 'Giá trị hoặc miền đo không hợp lệ.');
+    }
 
     // Normalize zones into ECharts [[stopFraction, color], ...] (accepts BOTH [{ to, color, label }] AND [[stop, color, label]])
     var rawZones = Array.isArray(opts.zones) && opts.zones.length
@@ -278,11 +290,7 @@
         ? opts.segments
         : Array.isArray(opts.stops) && opts.stops.length
           ? opts.stops
-          : [
-              { to: 0.45, color: '#10B981' },
-              { to: 0.72, color: '#F59E0B' },
-              { to: 1, color: '#EF4444' },
-            ];
+          : [{ to: 1, color: tk.colors[0] }];
 
     // Detect if zone `to` values are in domain scale (e.g. 120, 140, 180) or normalized 0..1
     var maxZoneTo = 0;
@@ -333,6 +341,7 @@
 
     var mounted = mountHost(target, opts, legendItems.length > 0);
     if (!mounted) return { setProgress: function () {}, destroy: function () {} };
+    mounted.host.setAttribute('data-metric-chart','gauge');
 
     if (legendItems.length > 0) {
       var legBar = document.createElement('div');
@@ -373,10 +382,10 @@
     var statusText = opts.statusText || opts.subtitle || '';
 
     function buildOption(curVal, revealFrac) {
+      var portrait = global.innerHeight > global.innerWidth && mounted.host.clientWidth >= global.innerWidth*.72;
       var activeColor = opts.statusColor || colorAtValue(curVal);
-      var displayDetail = statusText
-        ? (revealFrac >= 0.45 ? statusText : formatVal(curVal, unit))
-        : formatVal(curVal, unit);
+      var displayDetail = metricText(curVal, unit);
+      if (statusText && revealFrac >= 0.45) displayDetail += '\n' + statusText;
       return {
         animation: false,
         title: opts.title
@@ -447,7 +456,7 @@
             axisLabel: {
               color: tk.subInk,
               distance: 24,
-              fontSize: 11.5,
+              fontSize: portrait ? 16 : 11.5,
               fontWeight: 700,
               fontFamily: 'Be Vietnam Pro, system-ui, sans-serif',
               formatter: function (v) {
@@ -455,14 +464,14 @@
                   var idx = Math.round(((v - minVal) / (maxVal - minVal)) * (ticks.length - 1));
                   return ticks[idx] !== undefined ? ticks[idx] : '';
                 }
-                return formatVal(v, '');
+                return metricText(Number(v.toPrecision(12)), '');
               },
             },
             title: { show: false },
             detail: {
               valueAnimation: false,
               offsetCenter: [0, '30%'],
-              fontSize: statusText && statusText.length > 24 ? 13.5 : 15,
+              fontSize: portrait ? 20 : statusText && statusText.length > 24 ? 13.5 : 15,
               fontWeight: 800,
               fontFamily: 'Be Vietnam Pro, system-ui, sans-serif',
               color: activeColor,
@@ -480,7 +489,7 @@
       mounted.syncSize();
       var clamped = clamp01(p);
       var sweep = easeOutCubic(Math.min(1, Math.max(0, (clamped - 0.04) / 0.58)));
-      var cur = startVal + (targetVal - startVal) * sweep;
+      var cur = sweep === 1 ? targetVal : Number((startVal + (targetVal - startVal) * sweep).toPrecision(12));
       mounted.chart.setOption(buildOption(cur, sweep), { notMerge: true, lazyUpdate: false });
     }
 
@@ -503,59 +512,53 @@
     opts = opts || {};
     var tk = themeTokens(opts);
     var rawAxes = Array.isArray(opts.axes) ? opts.axes : Array.isArray(opts.indicators) ? opts.indicators : [];
-    if (!rawAxes.length) {
-      rawAxes = [
-        { name: 'Trục 1', value: 80, max: 100 },
-        { name: 'Trục 2', value: 65, max: 100 },
-        { name: 'Trục 3', value: 90, max: 100 },
-        { name: 'Trục 4', value: 72, max: 100 },
-      ];
-    }
-
-    var indicators = rawAxes.map(function (a) {
-      if (typeof a === 'string') return { name: wrapLabel(a, 14), max: opts.max || 100 };
-      return {
-        name: wrapLabel(a.name || a.label || '', 14),
-        max: typeof a.max === 'number' && a.max > 0 ? a.max : opts.max || 100,
-      };
+    if (rawAxes.length < 3) chartError('radar', 'Cần ít nhất ba trục có tên và số liệu.');
+    var rawSeries = Array.isArray(opts.series) && opts.series.length ? opts.series : [{
+      name: opts.seriesName || opts.label || 'Mức độ',
+      values: opts.values ?? rawAxes.map(function (axis) { return axis && axis.value; }),
+      color: opts.color || tk.colors[0],
+    }];
+    var seriesValues = rawSeries.map(function (s) {
+      var values = s && (s.values ?? s.data);
+      if (!Array.isArray(values) || values.length !== rawAxes.length) chartError('radar', 'Mỗi trục cần đúng một giá trị cho từng nhóm.');
+      return Array.from(values, function (value) {return chartNumber(value,'radar');});
     });
-
-    var rawSeries = Array.isArray(opts.series) && opts.series.length
-      ? opts.series
-      : [
-          {
-            name: opts.seriesName || opts.label || 'Mức độ',
-            values: Array.isArray(opts.values)
-              ? opts.values
-              : rawAxes.map(function (a) {
-                  return typeof a === 'object' && typeof a.value === 'number' ? a.value : 75;
-                }),
-            color: opts.color || tk.colors[0],
-          },
-        ];
+    var autoMin = 0, autoMax = 0;
+    seriesValues.forEach(function (series) {
+      series.forEach(function (v) { autoMin = Math.min(autoMin,v); autoMax = Math.max(autoMax,v); });
+    });
+    var indicators = Array.from(rawAxes, function (axis, i) {
+      var name = typeof axis === 'string' ? axis : axis && (axis.name || axis.label);
+      if (typeof name !== 'string' || !name.trim()) chartError('radar', 'Thiếu nhãn trục.');
+      var values = seriesValues.map(function (series) { return series[i]; });
+      var min = chartNumber(axis.min ?? opts.min ?? autoMin,'radar');
+      var max = chartNumber(axis.max ?? opts.max ?? autoMax,'radar');
+      if (min === max && axis.max == null && opts.max == null) max = min + 1;
+      if (min >= max || values.some(function (v) {return v < min || v > max;})) chartError('radar', 'Giá trị vượt miền trục ' + name + '.');
+      return {name:wrapLabel(name.trim(),14),min:min,max:max};
+    });
 
     var mounted = mountHost(target, opts, false);
     if (!mounted) return { setProgress: function () {}, destroy: function () {} };
+    mounted.host.setAttribute('data-metric-chart','radar');
 
     function setProgress(p) {
       mounted.syncSize();
+      var portrait = global.innerHeight > global.innerWidth && mounted.host.clientWidth >= global.innerWidth*.72;
       var compactH = mounted.el && mounted.el.clientHeight > 0 && mounted.el.clientHeight < 275;
       var sweep = easeOutCubic(Math.min(1, Math.max(0, (clamp01(p) - 0.04) / 0.56)));
       var seriesColors = [];
       var dataSeries = rawSeries.map(function (s, idx) {
         var col = s.color || tk.colors[idx % tk.colors.length];
         seriesColors.push(col);
-        var vals = (s.values || s.data || []).map(function (v) {
-          return Number((Number(v) || 0) * sweep);
-        });
         return {
           name: s.name || 'Nhóm ' + (idx + 1),
-          value: vals,
+          value: seriesValues[idx],
           symbol: 'circle',
           symbolSize: 7,
           lineStyle: { width: 2.5, color: col },
           itemStyle: { color: col, borderColor: tk.surface, borderWidth: 2 },
-          areaStyle: { color: col, opacity: 0.24 },
+          areaStyle: { color: col, opacity: 0.06 + 0.18*sweep },
         };
       });
 
@@ -576,10 +579,15 @@
             splitNumber: opts.rings || 4,
             indicator: indicators,
             axisName: {
+              formatter: function (name, indicator) {
+                var index = indicators.findIndex(function (axis) {return axis.name === name;});
+                if (index < 0 || rawSeries.length !== 1) return name;
+                return name + '\n' + metricText(seriesValues[0][index],opts.unit) + ' / ' + metricText(indicator.max,opts.unit);
+              },
               color: tk.ink,
-              fontSize: 11.5,
+              fontSize: portrait ? 17 : 11.5,
               fontWeight: 700,
-              lineHeight: 15,
+              lineHeight: portrait ? 21 : 15,
               fontFamily: 'Be Vietnam Pro, system-ui, sans-serif',
             },
             axisNameGap: 10,
@@ -1012,9 +1020,15 @@
     var tk = themeTokens(opts);
     var items = Array.isArray(opts.items) && opts.items.length
       ? opts.items
-      : (opts.labels || []).map(function (l, i) {
-          return { name: l, value: Number((opts.values || opts.data || [])[i]) || 0 };
-        });
+      : Array.isArray(opts.slices) && opts.slices.length
+        ? opts.slices
+        : Array.isArray(opts.data) && opts.data.length && opts.data[0] && typeof opts.data[0] === 'object'
+          ? opts.data
+          : Array.isArray(opts.series) && opts.series.length && Array.isArray(opts.series[0].data)
+            ? opts.series[0].data
+            : (opts.labels || []).map(function (l, i) {
+                return { name: l, value: Number((opts.values || opts.data || [])[i]) || 0 };
+              });
     var isDonut = opts.donut !== false;
     var mounted = mountHost(target, opts, false);
     if (!mounted) return { setProgress: function () {}, destroy: function () {} };
@@ -1104,29 +1118,39 @@
           : Array.isArray(opts.series) && opts.series[0] && Array.isArray(opts.series[0].data)
             ? opts.series[0].data
             : Array.isArray(opts.labels) && opts.labels.length
-              ? opts.labels.map(function (l, idx) {
-                  var vals = opts.values || opts.data || [];
-                  return { name: l, value: Number(vals[idx]) || Math.max(10, 100 - idx * 20) };
+              ? opts.labels.map(function (name, idx) {
+                  var values = opts.values || opts.data || [];
+                  if (values.length !== opts.labels.length) chartError('funnel','Số lượng nhãn và giá trị khác nhau.');
+                  return {name:name,value:values[idx]};
                 })
               : [];
+    if (!rawStages.length) chartError('funnel','Cần các giai đoạn và số liệu từ học liệu.');
+    var stages = Array.from(rawStages, function (st) {
+      var name = st && (st.label || st.name || st.title);
+      if (typeof name !== 'string' || !name.trim()) chartError('funnel','Thiếu tên giai đoạn.');
+      var value = chartNumber(st.value ?? st.val,'funnel');
+      if (value < 0) chartError('funnel','Giá trị giai đoạn phải không âm.');
+      return {name:name.trim(),value:value,color:st.color};
+    });
+    var peak = stages.reduce(function (max, row) {return Math.max(max,row.value);},0);
     var titleText = opts.title ? String(opts.title).trim() : '';
     var unit = opts.unit !== undefined ? String(opts.unit) : '';
     var mounted = mountHost(target, opts, false);
     if (!mounted) return { setProgress: function () {}, destroy: function () {} };
+    mounted.host.setAttribute('data-metric-chart','funnel');
 
     function setProgress(p) {
       mounted.syncSize();
       var cw = (mounted.chart && mounted.chart.getWidth()) || (mounted.host && mounted.host.clientWidth) || 0;
+      var portrait = global.innerHeight > global.innerWidth && mounted.host.clientWidth >= global.innerWidth*.72;
       var narrowW = cw > 0 && cw < 560;
       var clamped = clamp01(p);
       var count = Math.max(1, rawStages.length);
       var shown = Math.max(1, Math.ceil(easeOutCubic(Math.min(1, clamped / 0.65)) * count));
-      var data = rawStages.slice(0, shown).map(function (st, i) {
-        var stName = String((st && (st.label || st.name || st.title)) || ('Tầng ' + (i + 1)));
-        var stVal = st && typeof st.value === 'number' ? st.value : Number(st && st.val) || Math.max(20, 100 - i * Math.round(70 / count));
+      var data = stages.slice(0, shown).map(function (st, i) {
         return {
-          name: stName,
-          value: stVal,
+          name: st.name,
+          value: st.value,
           itemStyle: { color: (st && st.color) || tk.colors[i % tk.colors.length], borderColor: tk.surface, borderWidth: 2 },
         };
       });
@@ -1150,15 +1174,15 @@
               right: narrowW ? '3%' : '5%',
               top: titleText ? 30 : 12,
               bottom: 12,
-              minSize: narrowW ? '58%' : '42%',
+              min: 0, max: peak || 1, minSize: '0%',
               maxSize: narrowW ? '96%' : '95%',
               gap: 4,
               label: {
                 show: true,
                 position: 'inside',
                 color: '#FFFFFF',
-                fontSize: narrowW ? 10.5 : 12,
-                lineHeight: narrowW ? 13.5 : 15,
+                fontSize: portrait ? 17 : narrowW ? 10.5 : 12,
+                lineHeight: portrait ? 21 : narrowW ? 13.5 : 15,
                 fontWeight: 700,
                 backgroundColor: 'rgba(15, 23, 42, 0.42)',
                 borderRadius: 5,
@@ -1168,8 +1192,8 @@
                 fontFamily: 'Be Vietnam Pro, system-ui, sans-serif',
                 formatter: function (params) {
                   var nm = String(params.name || '');
-                  var valStr = formatVal(params.value, unit);
-                  var full = nm.indexOf(String(params.value)) !== -1 ? nm : (nm + ' · ' + valStr);
+                  var valStr = metricText(params.value, unit);
+                  var full = nm + ' · ' + valStr;
                   return wrapLabel(full, narrowW ? 32 : 46);
                 },
               },
@@ -1490,17 +1514,38 @@
     return bar(target, next);
   }
 
+  function withEcCtrlAliases(fn) {
+    return function () {
+      var res = fn.apply(this, arguments);
+      if (res && typeof res.setProgress === 'function') {
+        var sp = res.setProgress;
+        if (!res.update) res.update = sp;
+        if (!res.animate) {
+          res.animate = function (arg) {
+            if (arg && typeof arg === 'object' && typeof arg.to === 'function') {
+              var proxy = { p: 0 };
+              arg.to(proxy, { p: 1, duration: 0.78, ease: 'none', onUpdate: function () { sp(proxy.p); } }, 0);
+              return arg;
+            }
+            return sp(arg);
+          };
+        }
+      }
+      return res;
+    };
+  }
+
   global.EChartsViz = {
-    gauge: gauge,
-    radar: radar,
-    bar: bar,
-    stackedBar: stackedBar,
-    horizontalBar: horizontalBar,
-    waterfall: waterfall,
-    line: line,
-    pie: pie,
-    donut: donut,
-    funnel: funnel,
-    scatter: scatter,
+    gauge: withEcCtrlAliases(gauge),
+    radar: withEcCtrlAliases(radar),
+    bar: withEcCtrlAliases(bar),
+    stackedBar: withEcCtrlAliases(stackedBar),
+    horizontalBar: withEcCtrlAliases(horizontalBar),
+    waterfall: withEcCtrlAliases(waterfall),
+    line: withEcCtrlAliases(line),
+    pie: withEcCtrlAliases(pie),
+    donut: withEcCtrlAliases(donut),
+    funnel: withEcCtrlAliases(funnel),
+    scatter: withEcCtrlAliases(scatter),
   };
 })(typeof window !== 'undefined' ? window : globalThis);

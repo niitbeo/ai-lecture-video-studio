@@ -47,6 +47,7 @@ function resolveThinkingConfig(
 function resolveModelUnitPricing(settings: StudioProviderSettings): {
   inputUsdPer1M: number;
   outputUsdPer1M: number;
+  cachedInputFactor?: number;
   isFree: boolean;
 } {
   const preset = PROVIDER_PRESETS.find((p) => p.id === settings.providerId) ?? PROVIDER_PRESETS[0];
@@ -55,6 +56,13 @@ function resolveModelUnitPricing(settings: StudioProviderSettings): {
 
   if (settings.providerId === 'gemini') {
     const m = settings.model.toLowerCase();
+    // Global standard rates checked against Google Cloud pricing 2026-12-11.
+    // https://cloud.google.com/model-garden/pricing
+    if (/^gemini-3\.5-flash(?:-|$)/.test(m)) {
+      return m.includes('lite')
+        ? { inputUsdPer1M: 0.30, outputUsdPer1M: 2.50, cachedInputFactor: 0.10, isFree: false }
+        : { inputUsdPer1M: 1.50, outputUsdPer1M: 9.00, cachedInputFactor: 0.10, isFree: false };
+    }
     if (m.includes('lite')) {
       return { inputUsdPer1M: 0.10, outputUsdPer1M: 0.40, isFree: false };
     }
@@ -73,8 +81,8 @@ function resolveModelUnitPricing(settings: StudioProviderSettings): {
 }
 
 /**
- * Accurate Google Cloud / OpenAI-compatible cost record accounting for:
- * - Implicit/Explicit cached input tokens (75% discount on Google Gemini!)
+ * Estimated inference cost; excludes regional/service-tier surcharges and tax.
+ * - Model-specific cached input rates where verified
  * - Thinking tokens (billed at output token rate on Gemini 2.5 / 3.x)
  */
 export function buildTokenUsageRecord(params: {
@@ -86,7 +94,7 @@ export function buildTokenUsageRecord(params: {
   stage?: TokenUsageRecord['stage'];
   note: string;
 }): TokenUsageRecord {
-  const { inputUsdPer1M, outputUsdPer1M, isFree } = resolveModelUnitPricing(params.settings);
+  const { inputUsdPer1M, outputUsdPer1M, cachedInputFactor = 0.25, isFree } = resolveModelUnitPricing(params.settings);
   const cachedIn = Math.max(0, Math.min(params.inputTokens, params.cachedInputTokens ?? 0));
   const freshIn = Math.max(0, params.inputTokens - cachedIn);
   const thinkOut = Math.max(0, params.thinkingTokens ?? 0);
@@ -95,7 +103,7 @@ export function buildTokenUsageRecord(params: {
   const costUsd = isFree
     ? 0
     : (freshIn / 1_000_000) * inputUsdPer1M +
-      (cachedIn / 1_000_000) * (inputUsdPer1M * 0.25) +
+      (cachedIn / 1_000_000) * (inputUsdPer1M * cachedInputFactor) +
       (totalOutBilled / 1_000_000) * outputUsdPer1M;
 
   return {
@@ -110,7 +118,9 @@ export function buildTokenUsageRecord(params: {
     costVnd: Math.round(costUsd * VND_PER_USD),
     stage: params.stage,
     createdAt: new Date().toISOString(),
-    note: params.note,
+    note: params.settings.providerId === 'antigravity-cli'
+      ? `${params.note} · CLI: chưa xác minh chi phí/quota; 0 USD không phải xác nhận miễn phí.`
+      : params.note,
   };
 }
 
@@ -124,6 +134,9 @@ export async function callGeminiOptimized(
   input: GeminiOptimizedCallInput,
 ): Promise<GeminiOptimizedCallResult> {
   const { settings, systemPrompt, userPrompt, taskKind } = input;
+  if ((input.inlineImages?.length ?? 0) > 4) {
+    throw new Error('Lượt gọi này vượt giới hạn 4 ảnh; cần chia học liệu, không tự bỏ ảnh gửi AI.');
+  }
   const base =
     settings.baseUrl.replace(/\/+$/, '') ||
     (settings.apiKey.startsWith('AQ.')
@@ -132,7 +145,7 @@ export async function callGeminiOptimized(
   const url = `${base}/models/${encodeURIComponent(settings.model)}:generateContent?key=${encodeURIComponent(settings.apiKey)}`;
 
   const parts: Array<Record<string, unknown>> = [{ text: userPrompt }];
-  for (const img of (input.inlineImages ?? []).slice(0, 4)) {
+  for (const img of input.inlineImages ?? []) {
     parts.push({
       inlineData: {
         mimeType: img.mimeType,

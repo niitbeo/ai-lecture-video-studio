@@ -703,6 +703,64 @@ export async function recordCompletedSeriesEpisode(params: {
   });
 }
 
+/**
+ * Unlinks deleted video projects from all saved TextbookSeries so episode completion counts
+ * and "Mở video" links NEVER stay stale after deleting one or all projects.
+ * Pass `deletedProjectIds` for targeted deletion, or omit it to unlink all projects (clearAllProjects).
+ */
+export async function unlinkProjectsFromAllSeries(deletedProjectIds?: string[]): Promise<number> {
+  const clearAll = !deletedProjectIds;
+  const idSet = deletedProjectIds ? new Set(deletedProjectIds) : null;
+  if (idSet && idSet.size === 0) return 0;
+
+  const allSeries = await listTextbookSeries();
+  let updatedCount = 0;
+
+  for (const series of allSeries) {
+    let changed = false;
+    const nextChapters = series.chapters.map((ch) => ({
+      ...ch,
+      sections: ch.sections.map((sec) => {
+        const shouldReset =
+          clearAll
+            ? Boolean(sec.linkedProjectId || sec.status === 'done')
+            : Boolean(sec.linkedProjectId && idSet!.has(sec.linkedProjectId));
+        if (!shouldReset) return sec;
+        changed = true;
+        return {
+          ...sec,
+          status: 'todo' as const,
+          linkedProjectId: undefined,
+          linkedProjectTitle: undefined,
+          completedAt: undefined,
+        };
+      }),
+    }));
+
+    const prevCompleted = series.memory?.completedEpisodes ?? [];
+    const nextCompleted = clearAll
+      ? []
+      : prevCompleted.filter((ep) => !ep.projectId || !idSet!.has(ep.projectId));
+    if (nextCompleted.length !== prevCompleted.length) {
+      changed = true;
+    }
+
+    if (changed) {
+      await saveTextbookSeries({
+        ...series,
+        chapters: nextChapters,
+        memory: {
+          ...series.memory,
+          completedEpisodes: nextCompleted,
+        },
+      });
+      updatedCount += 1;
+    }
+  }
+
+  return updatedCount;
+}
+
 function extractCoveredConceptsFromBeats(beats: VideoBeat[]): string[] {
   const concepts: string[] = [];
   for (let i = 0; i < beats.length; i += 1) {

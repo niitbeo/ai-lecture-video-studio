@@ -90,7 +90,7 @@ export function DurationDepthDropdown({
         aria-label="Chọn độ dài và mức độ sâu bài giảng"
         className={
           isPill
-            ? 'inline-flex items-center gap-1 sm:gap-1.5 rounded-full border px-2 sm:px-3 py-1.5 text-[11.5px] sm:text-xs font-semibold transition-colors hover:opacity-95 min-w-0 max-w-full'
+            ? 'inline-flex items-center gap-1 sm:gap-1.5 rounded-full border px-2 sm:px-3 py-1.5 text-[11px] sm:text-xs font-semibold transition-colors hover:opacity-95 min-w-0 max-w-full'
             : 'w-full flex items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs font-semibold transition-colors hover:opacity-95'
         }
         style={{
@@ -111,7 +111,14 @@ export function DurationDepthDropdown({
             <Clock className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--accent)' }} />
           )}
           <span className="truncate">
-            {isPill ? activeSpec.shortTagVi : `${activeSpec.labelVi} ${activeSpec.rangeVi}`}
+            {isPill ? (
+              <>
+                <span className="sm:hidden">{activeSpec.shortTagVi.replace(' · ', ' ')}</span>
+                <span className="hidden sm:inline">{activeSpec.shortTagVi}</span>
+              </>
+            ) : (
+              `${activeSpec.labelVi} ${activeSpec.rangeVi}`
+            )}
           </span>
           {!isPill && (
             <span
@@ -128,16 +135,16 @@ export function DurationDepthDropdown({
         />
       </button>
 
-      {/* Sleek Floating Popover Menu (viewport-safe on mobile 390px & desktop!) */}
+      {/* Sleek Floating Popover Menu (viewport-safe & strictly below trigger on mobile 390px & desktop!) */}
       {open && (
         <div
           role="listbox"
           aria-label="Mức độ dài bài giảng"
-          className={`absolute z-50 mt-2 w-[calc(100vw-2.5rem)] max-w-[310px] sm:w-[308px] rounded-2xl border p-1.5 shadow-2xl ${
+          className={`absolute top-full z-50 mt-2 w-[calc(100vw-2.5rem)] max-w-[310px] sm:w-[308px] rounded-2xl border p-1.5 shadow-2xl ${
             align === 'right'
               ? 'right-0'
               : isPill
-                ? '-left-12 sm:left-0'
+                ? '-left-11 sm:left-0'
                 : 'left-0'
           }`}
           style={{

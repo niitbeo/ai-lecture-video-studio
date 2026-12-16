@@ -31,7 +31,7 @@ describe('Source Grounding Engine (3-Mode Faithfulness)', () => {
   it('auto-selects open-knowledge when NO documents exist and locks strict-source when docs exist', () => {
     expect(resolveEffectiveGroundingMode({ hasTextDocs: false })).toBe('open-knowledge');
     expect(resolveEffectiveGroundingMode({ hasTextDocs: false, requestedMode: 'strict-source' })).toBe(
-      'open-knowledge',
+      'strict-source',
     );
     expect(resolveEffectiveGroundingMode({ hasTextDocs: true })).toBe('strict-source');
     expect(resolveEffectiveGroundingMode({ hasTextDocs: true, requestedMode: 'guided-expand' })).toBe(
@@ -220,7 +220,7 @@ describe('Source Grounding Engine (3-Mode Faithfulness)', () => {
     expect(parsedPercents.has('25.1')).toBe(true);
     expect(parsedPercents.has('12.2')).toBe(true);
     expect(parsedPercents.has('40')).toBe(true);
-    expect(parsedPercents.has('19')).toBe(true);
+    expect(parsedPercents.has('-19')).toBe(true);
 
     const realBcgHtml = `<!DOCTYPE html><html><body><div class="h5-stage"><div class="h5-card">Nhanh hơn +25.1% · Chất lượng +40% · Ngoài ranh giới -19% · Nhiệm vụ +12.2%</div></div></body></html>`;
     const bcgAudit = auditH5Grounding({
@@ -242,7 +242,7 @@ describe('Source Grounding Engine (3-Mode Faithfulness)', () => {
       'DỮ LIỆU PHÂN TÁN 12 NGÂN HÀNG: TĂNG TRƯỞNG TÍN DỤNG X (%) VS NỢ XẤU NPL Y (%):\n' +
       'NH1: (-3.0, 4.4), NH5: (12.0, 1.9), NH8: (18.5, 1.5), NH12: (27.5, 4.6).';
     const pctTableParsed = extractNormalizedPercentages(pctTableSource);
-    expect(pctTableParsed.has('3')).toBe(true);
+    expect(pctTableParsed.has('-3')).toBe(true);
     expect(pctTableParsed.has('12')).toBe(true);
     expect(pctTableParsed.has('18.5')).toBe(true);
     expect(pctTableParsed.has('1.9')).toBe(true);

@@ -186,6 +186,7 @@ describe('Full-System Audit: Security, Token Optimization & Offline 3D LMS Packa
       const inlined = await inlineLocal3dModelsInHtml(sampleHtml);
       expect(inlined).not.toContain(`/api/assets-3d?id=${testId}`);
       expect(inlined).toContain('data:text/plain;charset=utf-8;base64,');
+      expect(await inlineLocal3dModelsInHtml(sampleHtml.replaceAll(testId, `${testId}&mediaToken=old.signature`))).toEqual(inlined);
 
       const proj = createStarterReelProject();
       proj.beats = [

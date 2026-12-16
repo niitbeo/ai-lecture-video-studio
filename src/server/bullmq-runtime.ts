@@ -6,6 +6,7 @@ import { Queue, QueueEvents, Worker, type ConnectionOptions, type Job } from 'bu
 export const MP4_EXPORTS_DIR = path.join(process.cwd(), 'data', 'mp4-exports');
 
 export interface Mp4BullJobPayload {
+  revision: number;
   jobId: string;
   projectId: string;
   baseUrl: string;

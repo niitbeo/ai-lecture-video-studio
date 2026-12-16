@@ -497,6 +497,8 @@
       orb.setAttribute('stroke-width', '1.1');
       orb.setAttribute('opacity', '0');
       orb.setAttribute('pointer-events', 'none');
+      orb.setAttribute('data-mk-packet-orb', '1');
+      pEl.__alvPacketOrb = orb;
       pEl.parentNode.insertBefore(orb, pEl.nextSibling);
       _packetRegistry.push({
         svg: svg,
@@ -549,6 +551,140 @@
     return { setProgress: setProgress, update: setProgress };
   }
 
+  /**
+   * 7. MotionKit.penMark(target, opts)
+   * Hand-drawn pedagogical pen emphasis (underline / circle / box) with deterministic
+   * seeded wobble (zero Math.random flicker!), synced 60fps via window.__seek(p).
+   * Works on BOTH HTML elements (creates a crisp SVG overlay) and SVG elements (appends inside ownerSVGElement).
+   */
+  function _penWobblePath(pts, seed, amp) {
+    var s = Math.abs(Math.round(seed)) || 1337;
+    function rnd() {
+      s = (s * 9301 + 49297) % 233280;
+      return (s / 233280 - 0.5) * amp;
+    }
+    var segs = [];
+    for (var i = 0; i < pts.length; i += 1) {
+      var x = pts[i][0] + rnd();
+      var y = pts[i][1] + rnd();
+      segs.push((i === 0 ? 'M' : 'L') + x.toFixed(1) + ' ' + y.toFixed(1));
+    }
+    return segs.join(' ');
+  }
+
+  function _penBuildPoints(x, y, w, h, kind, pad) {
+    var pts = [];
+    if (kind === 'underline') {
+      for (var i = 0; i <= 8; i += 1) {
+        pts.push([x + (w * i) / 8, y + h + pad + Math.sin(i * 0.9) * 1.6]);
+      }
+      return pts;
+    }
+    if (kind === 'box') {
+      return [
+        [x - pad, y - pad],
+        [x + w + pad, y - pad * 0.75],
+        [x + w + pad * 0.8, y + h + pad],
+        [x - pad * 0.8, y + h + pad * 0.75],
+        [x - pad, y - pad * 0.45],
+      ];
+    }
+    // Default: hand-drawn circle / oval loop around the target
+    var cx = x + w / 2;
+    var cy = y + h / 2;
+    var rx = w / 2 + pad * 1.45;
+    var ry = h / 2 + pad * 1.25;
+    for (var j = 0; j <= 32; j += 1) {
+      var a = (j / 30) * 2 * Math.PI - 0.55;
+      pts.push([cx + rx * Math.cos(a), cy + ry * Math.sin(a)]);
+    }
+    return pts;
+  }
+
+  function penMark(targetOrSelector, opts) {
+    var el = typeof targetOrSelector === 'string'
+      ? document.querySelector(targetOrSelector)
+      : targetOrSelector;
+    if (!el) return { setProgress: function () {}, update: function () {} };
+    var cfg = opts || {};
+    var rawKind = cfg.kind || cfg.shape || cfg.type;
+    var kind = rawKind === 'circle' || rawKind === 'box' ? rawKind : 'underline';
+    var startP = typeof cfg.startP === 'number' ? cfg.startP : (typeof cfg.start === 'number' ? cfg.start : 0.45);
+    var endP = typeof cfg.endP === 'number' ? cfg.endP : (typeof cfg.end === 'number' ? cfg.end : Math.min(0.82, startP + 0.22));
+    var color = cfg.color || 'var(--st-accent, #C2410C)';
+    var strokeWidth = typeof cfg.strokeWidth === 'number' ? cfg.strokeWidth : 3.2;
+    var pad = typeof cfg.pad === 'number' ? cfg.pad : (kind === 'underline' ? 4 : 7);
+    var isSvgEl = Boolean(el.ownerSVGElement);
+    var NS = 'http://www.w3.org/2000/svg';
+    var pathEl = document.createElementNS(NS, 'path');
+    pathEl.setAttribute('fill', 'none');
+    pathEl.setAttribute('stroke', color);
+    pathEl.setAttribute('stroke-width', String(strokeWidth));
+    pathEl.setAttribute('stroke-linecap', 'round');
+    pathEl.setAttribute('stroke-linejoin', 'round');
+    pathEl.setAttribute('pathLength', '1');
+    pathEl.setAttribute('stroke-dasharray', '1');
+    pathEl.setAttribute('stroke-dashoffset', '1');
+    pathEl.setAttribute('data-motionkit-penmark', kind);
+    pathEl.style.pointerEvents = 'none';
+
+    var htmlOv = null;
+    var lastW = 0;
+    var lastH = 0;
+    function syncHtmlOverlayGeometry() {
+      var w = Math.max(16, el.offsetWidth || el.getBoundingClientRect().width || 80);
+      var h = Math.max(12, el.offsetHeight || el.getBoundingClientRect().height || 24);
+      if (htmlOv && Math.abs(w - lastW) < 1 && Math.abs(h - lastH) < 1) return;
+      lastW = w;
+      lastH = h;
+      var margin = Math.ceil(pad * 2 + strokeWidth + 6);
+      if (!htmlOv) {
+        var cs = window.getComputedStyle(el);
+        if (cs.position === 'static') el.style.position = 'relative';
+        htmlOv = document.createElementNS(NS, 'svg');
+        htmlOv.style.position = 'absolute';
+        htmlOv.style.maxWidth = 'none';
+        htmlOv.style.maxHeight = 'none';
+        htmlOv.style.overflow = 'visible';
+        htmlOv.style.pointerEvents = 'none';
+        htmlOv.style.zIndex = '6';
+        htmlOv.appendChild(pathEl);
+        el.appendChild(htmlOv);
+      }
+      htmlOv.setAttribute('viewBox', -margin + ' ' + -margin + ' ' + (w + margin * 2) + ' ' + (h + margin * 2));
+      htmlOv.style.left = -margin + 'px';
+      htmlOv.style.top = -margin + 'px';
+      htmlOv.style.width = (w + margin * 2) + 'px';
+      htmlOv.style.height = (h + margin * 2) + 'px';
+      var htmlPts = _penBuildPoints(0, 0, w, h, kind, pad);
+      pathEl.setAttribute('d', _penWobblePath(htmlPts, w * 7 + h * 11 + 19, kind === 'underline' ? 1.8 : 3.0));
+    }
+
+    if (isSvgEl) {
+      var svgRoot = el.ownerSVGElement;
+      var bb = el.getBBox ? el.getBBox() : { x: 0, y: 0, width: 80, height: 24 };
+      var svgPts = _penBuildPoints(bb.x, bb.y, bb.width, bb.height, kind, pad);
+      pathEl.setAttribute('d', _penWobblePath(svgPts, bb.x * 7 + bb.y * 13 + 31, kind === 'underline' ? 1.8 : 3.2));
+      (el.parentNode || svgRoot).appendChild(pathEl);
+    } else {
+      syncHtmlOverlayGeometry();
+    }
+
+    function setProgress(progress) {
+      if (!isSvgEl) syncHtmlOverlayGeometry();
+      var p = Math.max(0, Math.min(1, Number(progress) || 0));
+      var span = Math.max(0.02, endP - startP);
+      var local = Math.max(0, Math.min(1, (p - startP) / span));
+      // Smooth cubic ease-out for crisp pen stroke feel
+      var eased = 1 - Math.pow(1 - local, 3);
+      pathEl.setAttribute('stroke-dashoffset', (1 - eased).toFixed(4));
+      pathEl.setAttribute('opacity', local > 0.01 ? '1' : '0');
+    }
+    _choreoRegistry.push(setProgress);
+    setProgress(0);
+    return { setProgress: setProgress, update: setProgress, path: pathEl };
+  }
+
   function sync(progress) {
     var p = Math.max(0, Math.min(1, Number(progress) || 0));
     for (var tli = 0; tli < _timelineRegistry.length; tli += 1) {
@@ -571,11 +707,19 @@
         continue;
       }
       try {
-        // Wait until strokeDashoffset arrow has finished drawing before streaming packet beads!
+        // Wait until strokeDashoffset arrow AND its parent group are 100% drawn & visible (never hidden!) before streaming packet beads!
         var cs = window.getComputedStyle(item.path);
         var curOff = Math.abs(parseFloat(cs.strokeDashoffset || '0') || 0);
         var curOp = parseFloat(cs.opacity || '1');
-        if (curOff > 2 || curOp < 0.5) {
+        var parentCs = item.path.parentNode && item.path.parentNode.nodeType === 1 ? window.getComputedStyle(item.path.parentNode) : null;
+        var parentOp = parentCs ? parseFloat(parentCs.opacity || '1') : 1;
+        var isHidden =
+          cs.visibility === 'hidden' ||
+          cs.display === 'none' ||
+          item.path.style.visibility === 'hidden' ||
+          (parentCs && (parentCs.visibility === 'hidden' || parentCs.display === 'none'));
+        var isStaticDashed = Boolean(item.path.getAttribute('stroke-dasharray')) && curOff === 0 && p < 0.58;
+        if (isHidden || curOff > 0.8 || curOp < 0.85 || parentOp < 0.85 || isStaticDashed) {
           item.orb.setAttribute('opacity', '0');
           continue;
         }
@@ -616,7 +760,7 @@
   }
 
   global.MotionKit = {
-    version: '1.0.0',
+    version: '1.1.0',
     eases: EASES,
     kineticHeadline: kineticHeadline,
     cameraFocus: cameraFocus,
@@ -624,6 +768,7 @@
     codeWalkthrough: codeWalkthrough,
     tableSim: tableSim,
     packetFlow: packetFlow,
+    penMark: penMark,
     choreograph: choreograph,
     sync: sync,
   };

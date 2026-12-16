@@ -87,6 +87,25 @@
       container.style.minHeight = targetMinH + 'px';
     }
 
+    // In a full-width portrait lecture the canvas has no intrinsic flow height.
+    // Reserve space for it while leaving the heading, caption and subtitles in flow.
+    var parent = container.parentElement;
+    var singleCanvasBody = parent && parent.matches('.h5-stage > .h5-body') &&
+      Array.from(parent.children).every(function (el) { return el === container || el.matches('.st-caption'); });
+    var directStage = parent && parent.matches('.h5-stage') && parent.children.length <= 4 &&
+      Array.from(parent.children).every(function (el) {
+        return el === container || (el.matches('h1,h2,h3,p,.st-caption,.h5-title') && el.textContent.length <= 180);
+      });
+    if (singleCanvasBody || directStage) {
+      container.setAttribute('data-threeviz-main', '');
+      if (!document.getElementById('threeviz-portrait-stage')) {
+        var style = document.createElement('style');
+        style.id = 'threeviz-portrait-stage';
+        style.textContent = '@media(max-aspect-ratio:1/1){.h5-stage .h5-body>[data-threeviz-main],.h5-stage>[data-threeviz-main]{min-height:min(56vh,112vw)!important}}';
+        document.head.appendChild(style);
+      }
+    }
+
     // Remove previous stage canvas/overlay if re-created inside same container
     Array.from(container.querySelectorAll('[data-threeviz-el="1"]')).forEach(function (el) {
       el.remove();
@@ -124,7 +143,7 @@
       renderer.setClearColor(0x000000, 0);
     }
     renderer.domElement.setAttribute('data-threeviz-el', '1');
-    renderer.domElement.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;display:block;';
+    renderer.domElement.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;display:block;cursor:grab;touch-action:none;';
     container.appendChild(renderer.domElement);
 
     var labelLayer = document.createElement('div');
@@ -796,7 +815,9 @@
       g.setTransform(dpr, 0, 0, dpr, 0, 0);
       g.clearRect(0, 0, width, height);
 
-      var isLightBg = o.background && /^#[def]/i.test(String(o.background));
+      var isLightBg = typeof stage !== 'undefined' && typeof stage.isLightTheme === 'boolean'
+        ? stage.isLightTheme
+        : Boolean(o.background && /^#[def]/i.test(String(o.background)));
       var defaultInk = isLightBg ? '#141414' : '#F1EFE9';
       var defaultDim = isLightBg ? 'rgba(20,20,20,0.68)' : 'rgba(241,239,233,0.68)';
       var defaultBg = isLightBg ? 'rgba(246,245,240,0.88)' : 'rgba(14,15,17,0.78)';
@@ -850,14 +871,14 @@
       ['right', 'left'].forEach(function (side) {
         var group = archCallouts.filter(function (c) { return c.opts.visible !== false && (c.opts.side || 'right') === side; });
         if (!group.length) return;
-        var minCalloutY = 48;
+        var minCalloutY = 58;
         var maxCalloutY = Math.max(minCalloutY + 20, height - 24);
         var items = group.map(function (c) {
           var pt = project3D(c.pos);
           return { c: c, ax: pt[0], ay: pt[1], az: pt[2], ly: Math.max(minCalloutY, Math.min(maxCalloutY, pt[1])) };
         }).filter(function (it) { return it.az <= 1; });
         items.sort(function (a, b) { return a.ly - b.ly; });
-        var minGap = height < 300 ? 34 : 42;
+        var minGap = items.length >= 6 ? Math.max(26, Math.floor((maxCalloutY - minCalloutY) / Math.max(1, items.length))) : (height < 300 ? 34 : 42);
         for (var pass = 0; pass < 5; pass++) {
           for (var i = 1; i < items.length; i++) {
             if (items[i].ly - items[i - 1].ly < minGap) {
@@ -984,6 +1005,10 @@
       group: dynamicGroup,
       createGroup: createGroup,
       orbit: applyOrbit,
+      getOrbit: function () { return { yaw: currentOrbit.yaw, pitch: currentOrbit.pitch, radius: currentOrbit.radius, target: currentOrbit.target }; },
+      userHasOrbited: false,
+      resetUserOrbit: function () { stage.userHasOrbited = false; },
+      isLightTheme: Boolean(o.background && /^#[def]/i.test(String(o.background))),
       resize: resize,
       clear: clear,
       render: render,
@@ -1000,6 +1025,51 @@
       toVec3: function (p) { return toThreeVec(p, o.mathCoords); },
     };
 
+    // Interactive 360° Pointer Drag Orbit & Wheel Zoom (works across ALL ThreeViz 3D scenes!)
+    var isDragging3d = false;
+    var dragLastX = 0;
+    var dragLastY = 0;
+    var domEl = renderer.domElement;
+    domEl.addEventListener('pointerdown', function (ev) {
+      if (ev.button !== undefined && ev.button !== 0) return;
+      isDragging3d = true;
+      stage.userHasOrbited = true;
+      dragLastX = ev.clientX;
+      dragLastY = ev.clientY;
+      domEl.style.cursor = 'grabbing';
+      try { if (domEl.setPointerCapture) domEl.setPointerCapture(ev.pointerId); } catch (_) {}
+    });
+    function onOrbitMove(ev) {
+      if (!isDragging3d) return;
+      var dx = ev.clientX - dragLastX;
+      var dy = ev.clientY - dragLastY;
+      dragLastX = ev.clientX;
+      dragLastY = ev.clientY;
+      currentOrbit.yaw -= dx * 0.0085;
+      currentOrbit.pitch = Math.max(-0.35, Math.min(1.38, currentOrbit.pitch + dy * 0.0065));
+      applyOrbit();
+      render();
+    }
+    function onOrbitEnd(ev) {
+      if (!isDragging3d) return;
+      isDragging3d = false;
+      domEl.style.cursor = 'grab';
+      try { if (ev && ev.pointerId !== undefined && domEl.releasePointerCapture) domEl.releasePointerCapture(ev.pointerId); } catch (_) {}
+    }
+    domEl.addEventListener('pointermove', onOrbitMove);
+    window.addEventListener('pointermove', onOrbitMove);
+    domEl.addEventListener('pointerup', onOrbitEnd);
+    domEl.addEventListener('pointercancel', onOrbitEnd);
+    window.addEventListener('pointerup', onOrbitEnd);
+    domEl.addEventListener('wheel', function (ev) {
+      ev.preventDefault();
+      stage.userHasOrbited = true;
+      var factor = ev.deltaY > 0 ? 1.08 : 0.92;
+      currentOrbit.radius = Math.max(3.2, Math.min(22.0, currentOrbit.radius * factor));
+      applyOrbit();
+      render();
+    }, { passive: false });
+
     applyOrbit();
     render();
     return stage;
@@ -1009,16 +1079,19 @@
   // Architecture University 3D Presets (ported from white-model / teardown / hardcore-info)
   // =========================================================================
   function createHudBadge(container, dark) {
+    var inCinema = typeof window !== 'undefined' && Boolean(window.__CINEMA_SHELL__);
     var hud = document.createElement('div');
     hud.setAttribute('data-threeviz-el', '1');
     hud.style.cssText =
-      'position:absolute;left:0;right:0;top:0;width:100%;box-sizing:border-box;padding:8px 10px;z-index:5;display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:nowrap;pointer-events:none;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;';
+      'position:absolute;left:0;right:0;top:0;width:100%;box-sizing:border-box;padding:8px 10px;z-index:5;display:' +
+      (inCinema ? 'none' : 'flex') +
+      ';justify-content:space-between;align-items:center;gap:6px;flex-wrap:nowrap;pointer-events:none;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;';
     var left = document.createElement('div');
     left.style.cssText = 'min-width:0;flex:0 1 auto;max-width:58%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:4px 9px;border-radius:8px;font-size:11px;font-weight:800;background:' +
       (dark ? 'rgba(11,13,18,0.82);color:#F1EFE9;border:1px solid rgba(255,255,255,0.14)' : 'rgba(246,245,240,0.92);color:#141414;border:1px solid rgba(20,20,20,0.16)') + ';';
     var right = document.createElement('div');
     right.style.cssText = 'flex:0 0 auto;max-width:40%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:4px 8px;border-radius:8px;font-size:10.5px;font-weight:800;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;background:' +
-      (dark ? 'rgba(255,107,61,0.18);color:#FFA13D;border:1px solid rgba(255,161,61,0.35)' : 'rgba(255,77,26,0.12);color:#DC2626;border:1px solid rgba(220,38,38,0.28)') + ';';
+      (dark ? '#382921;color:#FFD29B;border:1px solid #754D31' : '#FFF0E7;color:#9A3412;border:1px solid #E5AA8E') + ';';
     hud.appendChild(left);
     hud.appendChild(right);
     container.appendChild(hud);
@@ -1187,116 +1260,483 @@
       },
       opts || {},
     );
+    var isCinema = Boolean(typeof window !== 'undefined' && window.__CINEMA_SHELL__);
     var lineArt = Boolean(o.lineArt);
     var dark = o.dark !== undefined ? Boolean(o.dark) : (lineArt ? false : isDarkBodyTheme());
     var isLight = lineArt || !dark;
+    var layers = (o.layers || []).slice(0, 7);
+    var n = layers.length;
+    var baseStep = n > 5 ? 0.34 : 0.46;
+    var explodeStep = n > 5 ? 0.62 : 0.80;
     var stage = createStage(target, {
       mathCoords: false,
       background: isLight ? '#F7F6F1' : '#11141B',
-      yaw: 0.68,
-      pitch: 0.42,
-      radius: 7.4,
-      target: [0.3, 1.35, 0],
+      yaw: 0.64,
+      pitch: 0.34,
+      radius: n > 5 ? 9.4 : 8.5,
+      target: [0.42, n > 5 ? 1.75 : 1.45, 0],
     });
     if (!stage) return { setProgress: function () {}, update: function () {} };
     var THREE = stage.THREE;
-    var layers = (o.layers || []).slice(0, 5);
-    var n = layers.length;
+    if (isCinema && stage.renderer && stage.scene) {
+      stage.scene.background = null;
+      stage.renderer.setClearColor(0x000000, 0);
+    }
 
-    // Vertical dashed assembly axis line
-    var guideGeo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, -0.2, 0), new THREE.Vector3(0, 3.6, 0)]);
-    var guideMat = new THREE.LineDashedMaterial({ color: isLight ? 0x64748b : 0x64748b, dashSize: 0.14, gapSize: 0.1 });
-    var guideLine = new THREE.Line(guideGeo, guideMat);
-    guideLine.computeLineDistances();
-    stage.group.add(guideLine);
+    // Helper: add mesh + crisp architectural edges
+    function addBox(parent, bw, bh, bd, px, py, pz, mat, edgeMat) {
+      var geo = new THREE.BoxGeometry(bw, bh, bd);
+      var m = new THREE.Mesh(geo, mat);
+      m.position.set(px, py, pz);
+      parent.add(m);
+      if (edgeMat) {
+        var e = new THREE.LineSegments(new THREE.EdgesGeometry(geo, 18), edgeMat);
+        e.position.set(px, py, pz);
+        parent.add(e);
+      }
+      return m;
+    }
+
+    // Subtle architectural site grid pedestal below foundation
+    var siteGroup = new THREE.Group();
+    var siteRingGeo = new THREE.RingGeometry(2.15, 2.22, 64);
+    var siteRingMat = new THREE.MeshBasicMaterial({ color: isLight ? 0x94a3b8 : 0x334155, side: THREE.DoubleSide, transparent: true, opacity: 0.35 });
+    var siteRing = new THREE.Mesh(siteRingGeo, siteRingMat);
+    siteRing.rotation.x = -Math.PI / 2;
+    siteRing.position.y = -0.82;
+    siteGroup.add(siteRing);
+    var gridHelper = new THREE.GridHelper(4.4, 14, isLight ? 0x94a3b8 : 0x334155, isLight ? 0xcbd5e1 : 0x1e293b);
+    gridHelper.position.y = -0.83;
+    if (gridHelper.material) {
+      gridHelper.material.transparent = true;
+      gridHelper.material.opacity = 0.24;
+    }
+    siteGroup.add(gridHelper);
+    stage.group.add(siteGroup);
+
+    // 4 continuous vertical dashed core-alignment shafts connecting all floors
+    var maxTop = Math.max(3.6, (n - 1) * explodeStep + 0.7);
+    var guideMat = new THREE.LineDashedMaterial({ color: 0x64748b, dashSize: 0.11, gapSize: 0.08, transparent: true, opacity: 0.55 });
+    [[-0.36, -0.32], [0.36, -0.32], [-0.36, 0.32], [0.36, 0.32]].forEach(function (pt) {
+      var gGeo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(pt[0], -0.78, pt[1]), new THREE.Vector3(pt[0], maxTop, pt[1])]);
+      var gl = new THREE.Line(gGeo, guideMat);
+      gl.computeLineDistances();
+      stage.group.add(gl);
+    });
+
+    function classifyArchLayer(lDef, idxFromBottom, total) {
+      var txt = (String(lDef.title || '') + ' ' + String(lDef.spec || '') + ' ' + String(lDef.shape || '')).toLowerCase();
+      if (/móng|cọc|hầm|foundation|basement|địa chất/.test(txt) || idxFromBottom === 0) return 'foundation';
+      if (lDef.shape === 'roof' || /mái|lam|thông gió|che nắng|roof|louver|pergola/.test(txt) || idxFromBottom === total - 1) return 'roof';
+      if (lDef.shape === 'frame' || /đế|sảnh|khung|dầm chuyển|podium|lobby|vượt nhịp/.test(txt)) return 'podium';
+      if (/căn hộ|chung cư|residential|apartment|thu gọn|vách chịu lực|phòng ngủ/.test(txt)) return 'residential';
+      if (/văn phòng|office|mở|dự ứng lực|thương mại|kính/.test(txt)) return 'office';
+      return idxFromBottom >= total - 2 ? 'residential' : 'office';
+    }
 
     var layerGroups = [];
+    var edgeMats = [];
+    var roofAirArrows = [];
+
     // Order bottom->top from layers[n-1] -> layers[0]
     for (var i = 0; i < n; i++) {
       var lDef = layers[n - 1 - i];
+      var kind = classifyArchLayer(lDef, i, n);
       var g = new THREE.Group();
-      var w = num(lDef.w, 2.6), d = num(lDef.d, 1.95), h = num(lDef.h, 0.38);
-      var fillCol = lineArt
-        ? (i === n - 1 ? 0xededeb : 0xfbfbf9)
-        : new THREE.Color(lDef.color || (isLight ? '#93C5FD' : '#CBD5E1'));
-      var edgeCol = lineArt ? (i === n - 1 ? 0xff4d1a : 0x141414) : (isLight ? 0x1e293b : 0xf1efe9);
-      var mat = new THREE.MeshStandardMaterial({ color: fillCol, roughness: isLight ? 0.82 : 0.65, metalness: lineArt ? 0 : 0.08 });
+      var baseW = num(lDef.w, 2.75), baseD = num(lDef.d, 2.05), h = num(lDef.h, 0.42);
+      var w = kind === 'foundation' ? baseW * 1.12 : kind === 'podium' ? baseW * 1.04 : kind === 'residential' || kind === 'roof' ? baseW * 0.80 : baseW * 0.94;
+      var d = kind === 'foundation' ? baseD * 1.12 : kind === 'podium' ? baseD * 1.02 : kind === 'residential' || kind === 'roof' ? baseD * 0.80 : baseD * 0.92;
 
-      if (lDef.shape === 'frame') {
-        // 4 structural columns + floor slab
-        var slab = new THREE.Mesh(new THREE.BoxGeometry(w, 0.1, d), mat);
-        slab.position.y = -h * 0.4;
-        g.add(slab);
-        g.add(new THREE.LineSegments(new THREE.EdgesGeometry(slab.geometry, 15), new THREE.LineBasicMaterial({ color: edgeCol, transparent: true, opacity: 0.8 })));
-        [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(function (c) {
-          var col = new THREE.Mesh(new THREE.BoxGeometry(0.18, h, 0.18), mat);
-          col.position.set(c[0] * (w * 0.42), 0, c[1] * (d * 0.42));
-          g.add(col);
-          g.add(new THREE.LineSegments(new THREE.EdgesGeometry(col.geometry, 15), new THREE.LineBasicMaterial({ color: edgeCol, transparent: true, opacity: 0.85 })));
+      var accColor = new THREE.Color(lDef.color || (isLight ? '#38BDF8' : '#38BDF8'));
+      var edgeCol = isLight ? 0x1e293b : 0xe2e8f0;
+      var edgeMat = new THREE.LineBasicMaterial({ color: edgeCol, transparent: true, opacity: isLight ? 0.58 : 0.42 });
+      edgeMats.push(edgeMat);
+
+      var slabMat = new THREE.MeshStandardMaterial({
+        color: lineArt ? 0xf8fafc : accColor.clone().lerp(new THREE.Color(isLight ? 0xf1f5f9 : 0x334155), 0.32),
+        roughness: 0.62,
+        metalness: 0.10,
+      });
+      var concreteMat = new THREE.MeshStandardMaterial({
+        color: isLight ? 0xe2e8f0 : 0xcbd5e1,
+        roughness: 0.82,
+        metalness: 0.05,
+      });
+      var coreMat = new THREE.MeshStandardMaterial({
+        color: isLight ? 0x94a3b8 : 0x64748b,
+        roughness: 0.72,
+        metalness: 0.08,
+      });
+      var accentMat = new THREE.MeshStandardMaterial({
+        color: accColor,
+        emissive: accColor,
+        emissiveIntensity: 0.16,
+        roughness: 0.45,
+        metalness: 0.15,
+      });
+      var glassMat = new THREE.MeshStandardMaterial({
+        color: 0x38bdf8,
+        emissive: 0x0284c7,
+        emissiveIntensity: 0.12,
+        roughness: 0.18,
+        metalness: 0.25,
+        transparent: true,
+        opacity: 0.32,
+      });
+
+      if (kind === 'foundation') {
+        // Translucent geological soil plinth + 6 real cylindrical bored piles + thick mat raft + basement retaining walls & MEP blocks
+        var soilMat = new THREE.MeshStandardMaterial({
+          color: isLight ? 0xd6c7b2 : 0x3f2e21,
+          roughness: 0.92,
+          transparent: true,
+          opacity: 0.34,
         });
+        addBox(g, w * 1.08, 0.56, d * 1.08, 0, -0.44, 0, soilMat, null);
+
+        var pileGeo = new THREE.CylinderGeometry(0.11, 0.10, 0.66, 16);
+        var pileMat = new THREE.MeshStandardMaterial({ color: isLight ? 0x64748b : 0x94a3b8, roughness: 0.75, metalness: 0.1 });
+        [[-0.36, -0.32], [0, -0.32], [0.36, -0.32], [-0.36, 0.32], [0, 0.32], [0.36, 0.32]].forEach(function (pos) {
+          var pile = new THREE.Mesh(pileGeo, pileMat);
+          pile.position.set(pos[0] * w, -0.46, pos[1] * d);
+          g.add(pile);
+          var cap = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.10, 0.32), concreteMat);
+          cap.position.set(pos[0] * w, -0.14, pos[1] * d);
+          g.add(cap);
+        });
+        // Thick reinforced concrete mat foundation slab
+        addBox(g, w, 0.14, d, 0, -0.05, 0, slabMat, edgeMat);
+        // Cutaway basement perimeter retaining walls (back & left) + central core base + MEP chillers/tanks
+        addBox(g, w * 0.96, 0.30, 0.08, 0, 0.16, -d * 0.45, concreteMat, edgeMat);
+        addBox(g, 0.08, 0.30, d * 0.90, -w * 0.45, 0.16, 0, concreteMat, edgeMat);
+        addBox(g, 0.74, 0.32, 0.66, 0, 0.17, 0, coreMat, edgeMat);
+        // MEP mechanical tanks inside basement
+        addBox(g, 0.48, 0.22, 0.34, -w * 0.27, 0.12, d * 0.18, accentMat, edgeMat);
+        addBox(g, 0.42, 0.20, 0.32, w * 0.28, 0.11, -d * 0.16, accentMat, edgeMat);
+      } else if (kind === 'podium') {
+        // Grand double-height lobby slab + 8 perimeter wide-span columns + deep transfer girder ring + glazed lobby facade + central core
+        addBox(g, w, 0.12, d, 0, -0.18, 0, slabMat, edgeMat);
+        // Transfer girder perimeter frame (dầm chuyển chịu lực ở đỉnh khối đế)
+        var girderY = 0.24;
+        addBox(g, w, 0.12, 0.14, 0, girderY, -d * 0.44, accentMat, edgeMat);
+        addBox(g, w, 0.12, 0.14, 0, girderY, d * 0.44, accentMat, edgeMat);
+        addBox(g, 0.14, 0.12, d * 0.88, -w * 0.44, girderY, 0, accentMat, edgeMat);
+        addBox(g, 0.14, 0.12, d * 0.88, w * 0.44, girderY, 0, accentMat, edgeMat);
+        // 8 tall sculptural lobby columns
+        [[-0.43, -0.42], [0, -0.42], [0.43, -0.42], [-0.43, 0], [0.43, 0], [-0.43, 0.42], [0, 0.42], [0.43, 0.42]].forEach(function (c) {
+          addBox(g, 0.15, 0.38, 0.15, c[0] * w, 0.05, c[1] * d, concreteMat, edgeMat);
+        });
+        // Central structural core + glazed atrium front
+        addBox(g, 0.74, 0.42, 0.66, 0, 0.06, 0, coreMat, edgeMat);
+        addBox(g, w * 0.84, 0.34, d * 0.80, 0, 0.04, 0, glassMat, null);
+      } else if (kind === 'office') {
+        // Post-tensioned flat floor plate + central core + perimeter curtain wall glass with vertical mullions + open workspace zones
+        addBox(g, w, 0.11, d, 0, -0.16, 0, slabMat, edgeMat);
+        addBox(g, 0.72, 0.36, 0.64, 0, 0.07, 0, coreMat, edgeMat);
+        // Low-E glazed curtain-wall enclosure + crisp architectural mullions
+        addBox(g, w * 0.94, 0.32, d * 0.92, 0, 0.05, 0, glassMat, edgeMat);
+        var mullionMat = new THREE.MeshStandardMaterial({ color: accColor, roughness: 0.35, metalness: 0.4 });
+        for (var mx = -3; mx <= 3; mx++) {
+          var px = (mx / 3.3) * (w * 0.46);
+          addBox(g, 0.035, 0.33, 0.04, px, 0.05, d * 0.46, mullionMat, null);
+          addBox(g, 0.035, 0.33, 0.04, px, 0.05, -d * 0.46, mullionMat, null);
+        }
+        // Subtle open-office workstation islands flanking the core
+        var deskMat = new THREE.MeshStandardMaterial({ color: isLight ? 0xffffff : 0xe2e8f0, roughness: 0.7 });
+        addBox(g, w * 0.24, 0.08, d * 0.56, -w * 0.30, -0.06, 0, deskMat, edgeMat);
+        addBox(g, w * 0.24, 0.08, d * 0.56, w * 0.30, -0.06, 0, deskMat, edgeMat);
+      } else if (kind === 'residential') {
+        // Stepped-back narrower tower footprint + structural shear walls dividing apartment units + cantilevered balconies + glass railings!
+        addBox(g, w, 0.11, d, 0, -0.16, 0, slabMat, edgeMat);
+        // Cantilevered front & rear balcony slabs
+        addBox(g, w * 0.86, 0.06, 0.24, 0, -0.17, d * 0.50 + 0.10, concreteMat, edgeMat);
+        addBox(g, w * 0.86, 0.06, 0.24, 0, -0.17, -(d * 0.50 + 0.10), concreteMat, edgeMat);
+        // Translucent balcony glass balustrades
+        addBox(g, w * 0.86, 0.12, 0.025, 0, -0.08, d * 0.50 + 0.20, glassMat, null);
+        addBox(g, w * 0.86, 0.12, 0.025, 0, -0.08, -(d * 0.50 + 0.20), glassMat, null);
+        // Central shear core + radial shear-wall apartment partitions
+        addBox(g, 0.68, 0.36, 0.60, 0, 0.07, 0, coreMat, edgeMat);
+        addBox(g, 0.07, 0.34, d * 0.86, -w * 0.26, 0.06, 0, concreteMat, edgeMat);
+        addBox(g, 0.07, 0.34, d * 0.86, w * 0.26, 0.06, 0, concreteMat, edgeMat);
+        addBox(g, w * 0.90, 0.34, 0.06, 0, 0.06, 0, concreteMat, edgeMat);
+        // Warm illuminated residential living pods
+        var resGlow = new THREE.MeshStandardMaterial({ color: accColor, emissive: accColor, emissiveIntensity: 0.22, roughness: 0.45, transparent: true, opacity: 0.52 });
+        addBox(g, w * 0.20, 0.26, d * 0.34, -w * 0.36, 0.02, d * 0.24, resGlow, null);
+        addBox(g, w * 0.20, 0.26, d * 0.34, w * 0.36, 0.02, d * 0.24, resGlow, null);
+        addBox(g, w * 0.20, 0.26, d * 0.34, -w * 0.36, 0.02, -d * 0.24, resGlow, null);
+        addBox(g, w * 0.20, 0.26, d * 0.34, w * 0.36, 0.02, -d * 0.24, resGlow, null);
       } else {
-        // Architectural floor story with slab, low perimeter parapet & interior zoning partitions (not a blank flat brick!)
-        var baseSlabGeo = new THREE.BoxGeometry(w, Math.max(0.1, h * 0.34), d);
-        var baseSlab = new THREE.Mesh(baseSlabGeo, mat);
-        baseSlab.position.y = -h * 0.28;
-        g.add(baseSlab);
-        g.add(new THREE.LineSegments(new THREE.EdgesGeometry(baseSlabGeo, 15), new THREE.LineBasicMaterial({ color: edgeCol, transparent: true, opacity: isLight ? 0.85 : 0.7 })));
-
-        var wallH = Math.max(0.16, h * 0.62);
-        var wallMat = new THREE.MeshStandardMaterial({
-          color: isLight ? 0xffffff : 0xe2e8f0,
-          roughness: 0.88,
-          metalness: 0.04,
+        // ROOF: Stepped-back roof slab + parapet + 11 real angled aluminum shading louver blades + raised ventilated skylight + glowing thermal exhaust arrows!
+        addBox(g, w, 0.10, d, 0, -0.14, 0, slabMat, edgeMat);
+        // Elevated perimeter pergola steel ring
+        var frameMat = new THREE.MeshStandardMaterial({ color: isLight ? 0x334155 : 0xe2e8f0, roughness: 0.38, metalness: 0.55 });
+        [[-0.45, -0.44], [0.45, -0.44], [-0.45, 0.44], [0.45, 0.44]].forEach(function (c) {
+          addBox(g, 0.08, 0.30, 0.08, c[0] * w, 0.05, c[1] * d, frameMat, null);
         });
-        // Front & rear architectural room volumes flanking a central daylight atrium
-        var zoneLeftGeo = new THREE.BoxGeometry(w * 0.38, wallH, d * 0.86);
-        var zoneLeft = new THREE.Mesh(zoneLeftGeo, wallMat);
-        zoneLeft.position.set(-w * 0.28, wallH * 0.5 - h * 0.11, 0);
-        g.add(zoneLeft);
-        g.add(new THREE.LineSegments(new THREE.EdgesGeometry(zoneLeftGeo, 15), new THREE.LineBasicMaterial({ color: edgeCol, transparent: true, opacity: 0.68 })).translateX(-w * 0.28).translateY(wallH * 0.5 - h * 0.11));
-
-        var zoneRightGeo = new THREE.BoxGeometry(w * 0.34, wallH, d * 0.86);
-        var zoneRight = new THREE.Mesh(zoneRightGeo, wallMat);
-        zoneRight.position.set(w * 0.30, wallH * 0.5 - h * 0.11, 0);
-        g.add(zoneRight);
-        g.add(new THREE.LineSegments(new THREE.EdgesGeometry(zoneRightGeo, 15), new THREE.LineBasicMaterial({ color: edgeCol, transparent: true, opacity: 0.68 })).translateX(w * 0.30).translateY(wallH * 0.5 - h * 0.11));
+        addBox(g, w * 0.96, 0.07, 0.08, 0, 0.20, -d * 0.44, frameMat, edgeMat);
+        addBox(g, w * 0.96, 0.07, 0.08, 0, 0.20, d * 0.44, frameMat, edgeMat);
+        addBox(g, 0.08, 0.07, d * 0.88, -w * 0.46, 0.20, 0, frameMat, edgeMat);
+        addBox(g, 0.08, 0.07, d * 0.88, w * 0.46, 0.20, 0, frameMat, edgeMat);
+        // 11 angled aluminum shading louver blades (lam nhôm định hình!)
+        var louverMat = new THREE.MeshStandardMaterial({
+          color: accColor,
+          emissive: accColor,
+          emissiveIntensity: 0.24,
+          roughness: 0.32,
+          metalness: 0.45,
+        });
+        var nBlades = 11;
+        for (var bIdx = 0; bIdx < nBlades; bIdx++) {
+          var bx = -w * 0.42 + (bIdx / (nBlades - 1)) * (w * 0.84);
+          var blade = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.022, d * 0.84), louverMat);
+          blade.position.set(bx, 0.21, 0);
+          blade.rotation.z = 0.48; // 28° angled shading louver!
+          g.add(blade);
+        }
+        // Central elevated ventilation skylight cap + 3 rising warm-air arrows
+        addBox(g, 0.78, 0.06, 0.68, 0, 0.32, 0, glassMat, edgeMat);
+        [-0.24, 0, 0.24].forEach(function (ax) {
+          var arrowG = new THREE.Group();
+          var stem = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.26, 10), new THREE.MeshBasicMaterial({ color: 0xf97316 }));
+          stem.position.y = 0.44;
+          arrowG.add(stem);
+          var cone = new THREE.Mesh(new THREE.ConeGeometry(0.065, 0.14, 12), new THREE.MeshBasicMaterial({ color: 0xf97316 }));
+          cone.position.y = 0.60;
+          arrowG.add(cone);
+          arrowG.position.x = ax;
+          g.add(arrowG);
+          roofAirArrows.push(arrowG);
+        });
       }
       stage.group.add(g);
 
-      var callout = stage.addArchCallout([w * 0.52, 0, 0], {
-        index: lDef.index || ('0' + (n - i)),
-        title: lDef.title || lDef.label || ('Lớp ' + (n - i)),
+      var callout = stage.addArchCallout([w * 0.54, 0, 0], {
+        index: lDef.index || ('0' + (i + 1)),
+        title: lDef.title || lDef.label || ('Lớp ' + (i + 1)),
         spec: lDef.spec || lDef.detail || '',
         side: 'right',
         accent: lineArt ? '#FF4D1A' : (lDef.color || '#2563EB'),
       });
-      layerGroups.push({ g: g, baseY: i * 0.48, explodeY: i * 1.02, callout: callout, halfW: w * 0.52 });
+      layerGroups.push({
+        g: g,
+        baseY: i * baseStep,
+        explodeY: i * explodeStep,
+        callout: callout,
+        halfW: w * 0.54,
+        accentMat: accentMat,
+        slabMat: slabMat,
+        kind: kind,
+      });
     }
 
-    var dimH = stage.addDimension3D([-1.85, 0, 0], [-1.85, (n - 1) * 1.02 + 0.35, 0], o.heightLabel || 'Trục phân tầng', { color: isLight ? '#D97706' : '#FF6B3D' });
+    var dimH = stage.addDimension3D([-1.95, -0.15, 0], [-1.95, (n - 1) * explodeStep + 0.35, 0], o.heightLabel || 'Trục phân tầng', { color: isLight ? '#D97706' : '#FF6B3D' });
 
     var container = resolveContainer(target);
     var hud = createHudBadge(container, !isLight);
     hud.left.textContent = o.title;
-    hud.right.textContent = lineArt ? 'LINE-ART CUTAWAY' : 'EXPLODED 3D';
+    hud.right.textContent = lineArt ? 'LINE-ART CUTAWAY' : 'EXPLODED 3D CAD';
 
-    function setProgress(p) {
-      var cl = Math.max(0, Math.min(1, Number(p) || 0));
-      var expT = Math.min(1, Math.max(0, (cl - 0.08) / 0.62));
-      var ease = expT < 0.5 ? 4 * expT * expT * expT : 1 - Math.pow(-2 * expT + 2, 3) / 2;
-      layerGroups.forEach(function (lg) {
-        var y = lg.baseY + (lg.explodeY - lg.baseY) * ease;
-        lg.g.position.y = y;
-        lg.callout.setPos([lg.halfW, y, 0]);
-        lg.callout.opts.visible = cl > 0.16;
+    // 60fps Luminous Vertical Core / Load-Transfer & Thermal Convection Particles (3D living energy!)
+    var flowDots = [];
+    var flowDotGeo = new THREE.SphereGeometry(0.055, 10, 10);
+    for (var fi = 0; fi < 10; fi++) {
+      var fMat = new THREE.MeshBasicMaterial({
+        color: fi % 2 === 0 ? 0x38bdf8 : 0xf97316,
+        transparent: true,
+        opacity: 0.85,
       });
-      var topY = layerGroups.length ? (layerGroups[layerGroups.length - 1].g.position.y + 0.25) : 2.5;
-      dimH.b.set(-1.85, topY, 0);
-      stage.orbit({ yaw: 0.52 + cl * 0.55, pitch: 0.36 + ease * 0.14, target: [0.35, topY * 0.5, 0] });
+      var fDot = new THREE.Mesh(flowDotGeo, fMat);
+      var ang = (fi / 10) * Math.PI * 2;
+      fDot.userData.ang = ang;
+      fDot.userData.rad = fi % 2 === 0 ? 0.34 : 0.62;
+      fDot.userData.phase = fi / 10;
+      stage.group.add(fDot);
+      flowDots.push(fDot);
+    }
+
+    var SM3 = global.SimMotion || {
+      stepSpring: function (st, tgt, dt) {
+        var v0 = st && Number.isFinite(st.value) ? st.value : tgt;
+        return { value: v0 + (tgt - v0) * Math.min(1, (dt || 0.016) * 9), velocity: 0 };
+      },
+      isHeadlessCapture: function () { return Boolean(typeof window !== 'undefined' && window.__STUDIO_MP4_CAPTURE__); },
+      createRafLoop: function () { return { stop: function () {}, getClock: function () { return 0; } }; },
+      emitMeta: function () {},
+    };
+
+    var lastP = 0.82;
+    var activeVariant3 = 'focus'; // 'focus' (chỉ hiện ghi chú tầng đang giảng) | 'overview' (hiện toàn bộ 5 tầng & ghi chú)
+    var userExplodeOverride = null; // null -> follows timeline progress; 0..1 -> manual Tune slider!
+    var explodeSpring = { value: 0.82, velocity: 0 };
+    var focusYSpring = { value: 1.2, velocity: 0 };
+    var isHeadless3 = SM3.isHeadlessCapture();
+    stage.isLightTheme = isLight;
+
+    function applyFrame(cl, clockSec, dt) {
+      var expTarget;
+      if (userExplodeOverride !== null) {
+        expTarget = userExplodeOverride;
+      } else {
+        var expT = Math.min(1, Math.max(0, (cl - 0.04) / 0.58));
+        expTarget = expT < 0.5 ? 4 * expT * expT * expT : 1 - Math.pow(-2 * expT + 2, 3) / 2;
+      }
+      if (isHeadless3 || dt <= 0) {
+        explodeSpring = { value: expTarget, velocity: 0 };
+      } else {
+        explodeSpring = SM3.stepSpring(explodeSpring, expTarget, dt, 180);
+      }
+      var ease = Math.max(0, Math.min(1, explodeSpring.value));
+      var effClock = isHeadless3 ? cl * 6.0 : clockSec;
+
+      // Determine active layer synchronized with __SIM_PHASE_STARTS__ (bottom 0 -> top n-1)
+      var starts = (typeof window !== 'undefined' && Array.isArray(window.__SIM_PHASE_STARTS__) && window.__SIM_PHASE_STARTS__.length === n)
+        ? window.__SIM_PHASE_STARTS__
+        : null;
+      var activeIdx = Math.min(n - 1, Math.floor(cl * n));
+      if (starts) {
+        activeIdx = 0;
+        for (var si = 0; si < starts.length; si++) {
+          if (cl >= starts[si] - 0.002) activeIdx = si;
+        }
+      }
+
+      var focusFloorY = 1.0;
+      var dimOthers = activeVariant3 === 'focus';
+      layerGroups.forEach(function (lg, idx) {
+        var isAct = idx === activeIdx;
+        var hover = isAct && dimOthers ? (0.09 + Math.sin(effClock * 2.8) * 0.025) : 0;
+        var y = lg.baseY + (lg.explodeY - lg.baseY) * ease + hover;
+        lg.g.position.y = y;
+        if (isAct) focusFloorY = y;
+
+        // Dim & Illuminate materials cleanly per active step!
+        if (lg.slabMat) {
+          lg.slabMat.transparent = true;
+          lg.slabMat.opacity = isAct || !dimOthers ? 0.98 : 0.42;
+        }
+        if (lg.accentMat && lg.accentMat.emissiveIntensity !== undefined) {
+          lg.accentMat.emissiveIntensity = isAct ? (0.45 + Math.sin(effClock * 4.0) * 0.12) : (dimOthers ? 0.05 : 0.16);
+        }
+        lg.callout.setPos([lg.halfW, y + 0.04, 0]);
+        // Focus mode: ONLY show callout pin & label of the active narrated floor! Overview mode: show ALL floor callouts!
+        lg.callout.opts.visible = (!dimOthers || isAct) && cl > 0.02;
+      });
+
+      var topY = layerGroups.length ? (layerGroups[layerGroups.length - 1].g.position.y + 0.35) : 2.5;
+
+      // Living 60fps upward convection arrows + central core particle flow!
+      roofAirArrows.forEach(function (ar, ai) {
+        ar.position.y = Math.sin(effClock * 3.2 + ai * 1.1) * 0.085;
+        ar.visible = cl > 0.20;
+      });
+      flowDots.forEach(function (dot) {
+        var u = (effClock * 0.28 + dot.userData.phase) % 1;
+        var ang = dot.userData.ang + effClock * 0.65;
+        dot.position.set(
+          Math.cos(ang) * dot.userData.rad,
+          u * (topY + 0.45),
+          Math.sin(ang) * dot.userData.rad,
+        );
+        dot.material.opacity = Math.sin(u * Math.PI) * (ease > 0.15 ? 0.85 : 0.35);
+      });
+
+      dimH.b.set(-1.95, topY, 0);
+
+      // Smooth spring camera dolly following active floor (yields immediately when user drags/zooms 3D!)
+      var targetCamY = dimOthers ? (topY * 0.25 + focusFloorY * 0.55) : (topY * 0.42);
+      if (isHeadless3 || dt <= 0) {
+        focusYSpring = { value: targetCamY, velocity: 0 };
+      } else {
+        focusYSpring = SM3.stepSpring(focusYSpring, targetCamY, dt, 90);
+      }
+      if (!stage.userHasOrbited) {
+        stage.orbit({
+          yaw: 0.48 + cl * 0.52 + Math.sin(effClock * 0.35) * 0.05,
+          pitch: 0.31 + ease * 0.11,
+          radius: (n > 5 ? 9.3 : 8.5) + ease * 0.65,
+          target: [0.46, focusYSpring.value, 0],
+        });
+      }
       stage.render();
     }
+
+    var raf3 = SM3.createRafLoop(function (dt, clk) {
+      applyFrame(lastP, clk, dt);
+    });
+
+    function setProgress(p) {
+      lastP = Math.max(0, Math.min(1, Number(p) || 0));
+      applyFrame(lastP, raf3.getClock(), 0);
+    }
+
+    // Live theme switching for Cinema Shell (Trắng Studio / Giấy Kem / Tối Obsidian / Xanh Đêm)
+    function applyTheme(surface) {
+      var nowDark = surface === 'dark' || surface === 'navy';
+      isLight = !nowDark;
+      stage.isLightTheme = isLight;
+      var newEdge = nowDark ? 0xe2e8f0 : 0x1e293b;
+      edgeMats.forEach(function (em) {
+        em.color.setHex(newEdge);
+        em.opacity = nowDark ? 0.44 : 0.58;
+      });
+      if (isCinema && stage.renderer && stage.scene) {
+        stage.scene.background = null;
+        stage.renderer.setClearColor(0x000000, 0);
+      } else if (stage.scene) {
+        stage.scene.background = new THREE.Color(nowDark ? (surface === 'navy' ? '#0B1222' : '#11141B') : (surface === 'cream' ? '#F6F5F0' : '#F8FAFC'));
+      }
+      stage.render();
+    }
+    if (typeof window !== 'undefined') {
+      var expCtrl = {
+        setTheme: applyTheme,
+        setVariant: function (name) {
+          activeVariant3 = name === 'overview' ? 'overview' : 'focus';
+          applyFrame(lastP, raf3.getClock(), 0);
+        },
+        setParam: function (id, val) {
+          if (id === 'explodePct') {
+            userExplodeOverride = Math.max(0, Math.min(1, (Number(val) || 0) / 100));
+            applyFrame(lastP, raf3.getClock(), 0);
+          }
+        },
+        resetCamera: function () {
+          stage.resetUserOrbit();
+          userExplodeOverride = null;
+          activeVariant3 = 'focus';
+          applyFrame(lastP, raf3.getClock(), 0);
+        },
+        getMeta: function () {
+          return {
+            is3d: true,
+            title: o.title,
+            theme: isLight ? 'light' : 'dark',
+            activeVariant: activeVariant3,
+            variants: [
+              { name: 'focus', label: 'Tập trung tầng giảng' },
+              { name: 'overview', label: 'Tổng thể tất cả tầng' },
+            ],
+            controls: [
+              { id: 'explodePct', label: 'Độ bóc tách tầng', min: 0, max: 100, step: 5, value: userExplodeOverride !== null ? Math.round(userExplodeOverride * 100) : 85, unit: '%' },
+            ],
+          };
+        },
+      };
+      window.__SIM_CTRL__ = expCtrl;
+      SM3.emitMeta(expCtrl);
+      window.addEventListener('message', function (ev) {
+        var m = ev && ev.data;
+        if (!m) return;
+        if (m.type === 'sim:requestMeta') SM3.emitMeta(expCtrl);
+        if (m.type === 'sim:setTheme' && m.theme) applyTheme(m.theme);
+        if (m.type === 'sim:setVariant' && m.variant) { expCtrl.setVariant(m.variant); SM3.emitMeta(expCtrl); }
+        if (m.type === 'sim:setParam' && m.id) { expCtrl.setParam(m.id, m.value); SM3.emitMeta(expCtrl); }
+        if (m.type === 'sim:resetCamera') { expCtrl.resetCamera(); SM3.emitMeta(expCtrl); }
+      });
+    }
+
     setProgress(0.82);
-    return { setProgress: setProgress, update: setProgress, stage: stage };
+    return { setProgress: setProgress, update: setProgress, setTheme: applyTheme, stage: stage, destroy: function () { raf3.stop(); } };
   }
 
   // 3. Live Section Cut with THREE.Plane clipping (from hardcore-info)
@@ -1469,6 +1909,33 @@
   }
 
   // 4. Universal Teacher 3D Model Stage (.glb / .obj / .stl) with 4 One-Click Presets
+  // Keep a planar CAD surface readable throughout the default camera orbit.
+  function planarModelView(entries, extent, THREE) {
+    var plane = new THREE.Plane();
+    var a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
+    var found = false;
+    for (var e=0;e<entries.length;e++) {
+      var mesh=entries[e].mesh;
+      if (!mesh.isMesh) continue;
+      var geom=mesh.geometry, pos=geom.attributes.position, index=geom.index;
+      var count=index ? index.count : pos.count;
+      function read(v,i) { return v.fromBufferAttribute(pos,index ? index.getX(i) : i).applyMatrix4(mesh.matrixWorld); }
+      if (!found) {
+        for (var i=0;i+2<count && !found;i+=3) {
+          plane.setFromCoplanarPoints(read(a,i),read(b,i+1),read(c,i+2));
+          found = plane.normal.lengthSq()>0;
+        }
+      }
+      if (found) for (var j=0;j<count;j++) {
+        if (Math.abs(plane.distanceToPoint(read(a,j)))>extent*1e-6) return null;
+      }
+    }
+    if (!found) return null;
+    var n=plane.normal;
+    if (n.y < 0 || (n.y === 0 && n.z < 0)) n.negate();
+    return {yaw:Math.atan2(n.x,n.z),pitch:Math.min(1.32,Math.max(.18,Math.asin(n.y)))};
+  }
+
   function loadModel(target, opts) {
     var o = Object.assign(
       {
@@ -1485,6 +1952,8 @@
       },
       opts || {},
     );
+    var container = resolveContainer(target);
+    if (container) container.setAttribute('data-three-model-status', 'loading');
     var isLine = o.preset === 'line-art';
     var stage = createStage(target, {
       mathCoords: false,
@@ -1494,7 +1963,10 @@
       radius: 6.5,
       target: [0, 1.05, 0],
     });
-    if (!stage) return { setProgress: function () {}, update: function () {} };
+    if (!stage) {
+      if (container) container.setAttribute('data-three-model-status', 'error');
+      return { setProgress: function () {}, update: function () {} };
+    }
     var THREE = stage.THREE;
     stage.renderer.shadowMap.enabled = true;
     stage.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -1532,11 +2004,17 @@
     }
 
     var explodedParts = [];
+    var planeView = null;
     var modelHeight = 2.4;
     var lastP = 0.5;
 
-    var container = resolveContainer(target);
     var hud = createHudBadge(container, !isLine);
+    hud.left.parentElement.style.flexWrap = 'wrap';
+    [hud.left, hud.right].forEach(function (label) {
+      label.style.maxWidth = '100%';
+      label.style.whiteSpace = 'normal';
+      label.style.overflowWrap = 'anywhere';
+    });
     hud.left.textContent = o.title;
     var presetNames = {
       'white-sun': 'WHITE MODEL · SUN STUDY',
@@ -1548,52 +2026,52 @@
 
     var PART_PALETTE = ['#38BDF8', '#34D399', '#F59E0B', '#A78BFA', '#F43F5E'];
 
-    function normalizeIfRaw(rawGrp) {
-      if (!rawGrp) return null;
-      rawGrp.updateMatrixWorld(true);
-      var b = new THREE.Box3().setFromObject(rawGrp);
-      var sz = new THREE.Vector3();
-      var ct = new THREE.Vector3();
-      b.getSize(sz);
-      b.getCenter(ct);
-      var maxD = Math.max(sz.x, sz.y, sz.z, 0.001);
-      // If not yet normalized to ~3.4 world units sitting on y=0 plinth, normalize automatically!
-      if (maxD > 4.6 || maxD < 1.2 || Math.abs(b.min.y) > 0.25 || Math.abs(ct.x) > 0.6 || Math.abs(ct.z) > 0.6) {
-        if (global.ThreeLoaders && typeof global.ThreeLoaders.normalizeGroup === 'function') {
-          return global.ThreeLoaders.normalizeGroup(rawGrp, 3.2);
-        }
-      }
-      return rawGrp;
+    function reportModelError(err) {
+      container.setAttribute('data-three-model-status', 'error');
+      hud.right.textContent = 'LỖI NẠP 3D: ' + String(err && err.message ? err.message : err).slice(0, 48);
     }
 
     function attachGroup(rawGrp) {
-      var grp = normalizeIfRaw(rawGrp);
-      if (!grp) return;
+      var grp = rawGrp;
+      if (grp && global.ThreeLoaders && global.ThreeLoaders.normalizeToPlinth) {
+        grp = global.ThreeLoaders.normalizeToPlinth(grp, 3.2);
+      }
+      if (!grp) {
+        reportModelError('Thiếu hình học');
+        return;
+      }
+      if (grp.userData.glbHasAnimations) hud.left.textContent = 'Tư thế tĩnh · ' + o.title;
       grp.updateMatrixWorld(true);
       var box = new THREE.Box3().setFromObject(grp);
       var sz = new THREE.Vector3();
       box.getSize(sz);
-      modelHeight = Math.max(0.8, sz.y);
+      modelHeight = sz.y;
 
       var meshEntries = [];
       grp.traverse(function (ch) {
-        if (ch.isMesh) {
+        if ((ch.isMesh || ch.isLine || ch.isPoints) && ch.geometry && ch.geometry.attributes.position && ch.geometry.attributes.position.count > 0) {
           var mb = new THREE.Box3().setFromObject(ch);
           var mc = new THREE.Vector3();
           mb.getCenter(mc);
-          var parentScale = new THREE.Vector3(1, 1, 1);
-          if (ch.parent && ch.parent.getWorldScale) {
-            ch.parent.getWorldScale(parentScale);
+          var localLift = new THREE.Vector3(0,1,0);
+          if (ch.parent) {
+            var localOrigin = ch.parent.worldToLocal(new THREE.Vector3());
+            ch.parent.worldToLocal(localLift).sub(localOrigin);
           }
           meshEntries.push({
             mesh: ch,
             centerY: mc.y,
             center: mc.clone(),
             box: mb.clone(),
-            parentScaleY: Math.max(0.0001, Math.abs(parentScale.y) || 1),
+            localLift: localLift,
           });
         }
       });
+      if (!meshEntries.length || box.isEmpty()) {
+        reportModelError('Không có mặt mô hình');
+        return;
+      }
+      if (grp.userData.glbSource) planeView = planarModelView(meshEntries,Math.max(sz.x,sz.y,sz.z),THREE);
       // Sort bottom-to-top by world Y so exploded preset & callout badges follow true structural order!
       meshEntries.sort(function (a, b) { return a.centerY - b.centerY; });
 
@@ -1602,7 +2080,11 @@
         m.castShadow = true;
         m.receiveShadow = true;
         var partCol = PART_PALETTE[idx % PART_PALETTE.length];
-        if (o.preset === 'white-sun') {
+        if (!m.isMesh) {
+          m.material = m.material.clone();
+          m.material.color.setHex(isLine ? 0x334155 : partCol);
+          if (o.preset === 'section-cut') m.material.clippingPlanes = [clipPlane];
+        } else if (o.preset === 'white-sun') {
           m.material = new THREE.MeshStandardMaterial({ color: 0xf3f3f1, roughness: 0.88, metalness: 0.03, side: THREE.DoubleSide });
           m.add(new THREE.LineSegments(new THREE.EdgesGeometry(m.geometry, 24), new THREE.LineBasicMaterial({ color: 0x334155, transparent: true, opacity: 0.32 })));
         } else if (o.preset === 'line-art') {
@@ -1628,8 +2110,8 @@
         }
         explodedParts.push({
           obj: m,
-          baseY: m.position.y,
-          parentScaleY: entry.parentScaleY,
+          base: m.position.clone(),
+          localLift: entry.localLift,
           worldCenter: entry.center,
           worldMaxX: entry.box.max.x,
           worldMinX: entry.box.min.x,
@@ -1666,27 +2148,33 @@
         });
       }
 
-      stage.addDimension3D([-1.12, 0.06, 1.02], [1.12, 0.06, 1.02], o.dimLabel || 'Tỷ lệ CAD chuẩn hóa', { color: isLine ? '#FF4D1A' : '#FFA13D' });
+      if (sz.x > 0) stage.addDimension3D([box.min.x, 0.06, box.max.z], [box.max.x, 0.06, box.max.z], o.dimLabel || 'Chiều rộng chuẩn hóa', { color: isLine ? '#FF4D1A' : '#FFA13D' });
       setProgress(lastP);
+      container.setAttribute('data-three-model-status', 'ready');
     }
 
-    if (o.group) {
-      attachGroup(o.group);
-    } else if ((o.objText || o.obj) && global.ThreeLoaders && global.ThreeLoaders.parseOBJ) {
-      attachGroup(global.ThreeLoaders.parseOBJ(o.objText || o.obj));
-    } else if ((o.stlText || o.stl) && global.ThreeLoaders && global.ThreeLoaders.parseSTL) {
-      var enc = new TextEncoder().encode(String(o.stlText || o.stl));
-      attachGroup(global.ThreeLoaders.parseSTL(enc.buffer));
-    } else if (o.url && global.ThreeLoaders && global.ThreeLoaders.loadUrl) {
-      global.ThreeLoaders.loadUrl(o.url, o.ext).then(attachGroup).catch(function (err) {
-        hud.right.textContent = 'LỖI NẠP 3D: ' + String(err && err.message ? err.message : err).slice(0, 28);
-      });
-    } else if (global.ThreeLoaders && global.ThreeLoaders.parseOBJ) {
-      // Zero-CDN deterministic Wavefront .OBJ fallback / cadModel archetype!
-      attachGroup(global.ThreeLoaders.parseOBJ(buildBuiltinCadObj(o.cadModel || o.model || o.title)));
+    try {
+      if (o.group) {
+        attachGroup(o.group);
+      } else if (o.objText || o.obj) {
+        attachGroup(global.ThreeLoaders.parseOBJ(o.objText || o.obj));
+      } else if (o.stlText || o.stl) {
+        var enc = new TextEncoder().encode(String(o.stlText || o.stl));
+        attachGroup(global.ThreeLoaders.parseSTL(enc.buffer, o));
+      } else if (o.url) {
+        global.ThreeLoaders.loadUrl(o.url, o.ext, o).then(attachGroup).catch(reportModelError);
+      } else if (!o.cadModel && opts && ['objText','obj','stlText','stl','url'].some(function (key) { return key in opts; })) {
+        reportModelError('Thiếu dữ liệu mô hình');
+      } else {
+        hud.left.textContent = 'Mẫu minh họa · ' + o.title;
+        attachGroup(global.ThreeLoaders.parseOBJ(buildBuiltinCadObj(o.cadModel || o.model || o.title)));
+      }
+    } catch (err) {
+      reportModelError(err);
     }
 
     function setProgress(p) {
+      if (container.getAttribute('data-three-model-status') === 'error') return;
       lastP = Math.max(0, Math.min(1, Number(p) || 0));
       var cl = lastP;
       var extraLift = 0;
@@ -1698,13 +2186,13 @@
         var cutY = modelHeight * (1.06 - cl * 0.72);
         clipPlane.constant = cutY;
         if (planeFrame) planeFrame.position.set(0, cutY, 0);
-        hud.right.textContent = 'SECTION Y = +' + Math.max(0, cutY).toFixed(2) + 'm';
+        hud.right.textContent = 'Mặt cắt Y = ' + cutY.toFixed(2) + ' (chuẩn hóa)';
       } else if (o.preset === 'exploded' && explodedParts.length > 1) {
         var eT = Math.min(1, Math.max(0, (cl - 0.08) / 0.65));
         var ease = 1 - Math.pow(1 - eT, 3);
         explodedParts.forEach(function (ep, i) {
           var worldDeltaY = i * 0.42 * ease;
-          ep.obj.position.y = ep.baseY + worldDeltaY / ep.parentScaleY;
+          ep.obj.position.copy(ep.base).addScaledVector(ep.localLift, worldDeltaY);
           if (ep.callout) {
             var ax = ep.calloutSide === 'right' ? ep.worldMaxX * 0.92 : ep.worldMinX * 0.92;
             ep.callout.setPos([ax, ep.worldCenter.y + worldDeltaY, 0]);
@@ -1713,8 +2201,8 @@
         extraLift = (explodedParts.length - 1) * 0.21 * ease;
       }
       stage.orbit({
-        yaw: 0.45 + cl * 1.12,
-        pitch: 0.42 + Math.sin(cl * Math.PI) * 0.12,
+        yaw: planeView ? planeView.yaw + (cl-.5)*.5 : 0.45 + cl * 1.12,
+        pitch: planeView ? planeView.pitch : 0.42 + Math.sin(cl * Math.PI) * 0.12,
         radius: o.preset === 'exploded' ? 7.2 : 6.5,
         target: [0, modelHeight * 0.46 + extraLift, 0],
       });
@@ -1746,101 +2234,167 @@
 
   // 5. ThreeViz.orbitalSystem — 3D Glowing Core Sphere + Tilted Torus Orbital Rings + Revolving 3D Satellites
   function orbitalSystem(target, opts) {
+    var rawOpts = opts || {};
+    var isSolar =
+      rawOpts.preset === 'solar-system' ||
+      /mặt\s*trời|thái\s*dương\s*hệ|solar\s*system|8\s*hành\s*tinh|kepler|thủy\s*tinh|thổ\s*tinh/i.test(
+        String(rawOpts.title || '') + ' ' + JSON.stringify(rawOpts.core || '') + ' ' + JSON.stringify(rawOpts.rings || rawOpts.planets || ''),
+      );
+
+    var SOLAR_PLANETS = [
+      { label: 'Sao Thủy (0.39 AU)', shortLabel: 'Sao Thủy', radius: 1.22, size: 0.10, color: '#A8A29E', speed: 2.35, group: 'rocky', tiltX: 0.04 },
+      { label: 'Sao Kim (0.72 AU)', shortLabel: 'Sao Kim', radius: 1.56, size: 0.145, color: '#FBBF24', speed: 1.72, group: 'rocky', tiltX: 0.02 },
+      { label: 'Trái Đất (1.00 AU)', shortLabel: 'Trái Đất', radius: 1.96, size: 0.155, color: '#38BDF8', speed: 1.32, group: 'rocky', hasMoon: true, tiltX: 0.0 },
+      { label: 'Sao Hỏa (1.52 AU)', shortLabel: 'Sao Hỏa', radius: 2.36, size: 0.12, color: '#EF4444', speed: 1.02, group: 'rocky', tiltX: 0.03 },
+      { label: 'Sao Mộc (5.20 AU)', shortLabel: 'Sao Mộc', radius: 3.18, size: 0.31, color: '#F59E0B', speed: 0.56, group: 'gas', tiltX: 0.02 },
+      { label: 'Sao Thổ (9.58 AU)', shortLabel: 'Sao Thổ', radius: 3.92, size: 0.26, color: '#EAB308', speed: 0.42, group: 'gas', hasRing: true, tiltX: 0.04 },
+      { label: 'Sao Thiên Vương (19.2 AU)', shortLabel: 'Thiên Vương', radius: 4.56, size: 0.19, color: '#22D3EE', speed: 0.30, group: 'ice', tiltX: 0.02 },
+      { label: 'Sao Hải Vương (30.1 AU)', shortLabel: 'Hải Vương', radius: 5.14, size: 0.185, color: '#3B82F6', speed: 0.24, group: 'ice', tiltX: 0.03 },
+    ];
+
     var o = Object.assign(
       {
-        title: 'Mô hình Quỹ đạo & Hạt nhân 3D',
-        core: { label: 'Lõi Trung tâm', spec: 'Hạt nhân điều phối', color: '#F59E0B', radius: 0.68 },
-        rings: [
-          {
-            label: 'Vành đai 1',
-            radius: 1.55,
-            tiltX: 0.38,
-            tiltZ: -0.22,
-            color: '#38BDF8',
-            satellites: [
-              { label: 'Vệ tinh A1', color: '#38BDF8', size: 0.22 },
-              { label: 'Vệ tinh A2', color: '#22D3EE', size: 0.19 },
+        title: isSolar ? 'Hệ Mặt Trời 3D · 8 Hành Tinh & Quỹ Đạo Kepler' : 'Mô hình Quỹ đạo & Hạt nhân 3D',
+        core: isSolar
+          ? { label: 'Mặt Trời', spec: '99.86% khối lượng Hệ', color: '#F59E0B', radius: 0.64 }
+          : { label: 'Lõi Trung tâm', spec: 'Hạt nhân điều phối', color: '#F59E0B', radius: 0.68 },
+        rings: isSolar
+          ? SOLAR_PLANETS.map(function (pl) {
+              return {
+                label: pl.label,
+                shortLabel: pl.shortLabel,
+                radius: pl.radius,
+                tiltX: pl.tiltX,
+                tiltZ: 0,
+                color: pl.color,
+                group: pl.group,
+                speed: pl.speed,
+                satellites: [{ label: pl.shortLabel, fullLabel: pl.label, color: pl.color, size: pl.size, hasRing: pl.hasRing, hasMoon: pl.hasMoon }],
+              };
+            })
+          : [
+              {
+                label: 'Vành đai 1',
+                radius: 1.55,
+                tiltX: 0.38,
+                tiltZ: -0.22,
+                color: '#38BDF8',
+                satellites: [
+                  { label: 'Vệ tinh A1', color: '#38BDF8', size: 0.22 },
+                  { label: 'Vệ tinh A2', color: '#22D3EE', size: 0.19 },
+                ],
+              },
+              {
+                label: 'Vành đai 2',
+                radius: 2.35,
+                tiltX: -0.44,
+                tiltZ: 0.32,
+                color: '#34D399',
+                satellites: [
+                  { label: 'Vệ tinh B1', color: '#34D399', size: 0.24 },
+                  { label: 'Vệ tinh B2', color: '#A78BFA', size: 0.21 },
+                ],
+              },
             ],
-          },
-          {
-            label: 'Vành đai 2',
-            radius: 2.35,
-            tiltX: -0.44,
-            tiltZ: 0.32,
-            color: '#34D399',
-            satellites: [
-              { label: 'Vệ tinh B1', color: '#34D399', size: 0.24 },
-              { label: 'Vệ tinh B2', color: '#A78BFA', size: 0.21 },
-            ],
-          },
-        ],
       },
-      opts || {},
+      rawOpts,
     );
     var dark = o.dark !== undefined ? Boolean(o.dark) : isDarkBodyTheme();
     var stage = createStage(target, {
       mathCoords: false,
       background: dark ? '#0B1120' : '#F8FAFC',
-      yaw: 0.62,
-      pitch: 0.42,
-      radius: 6.8,
+      yaw: isSolar ? 0.58 : 0.62,
+      pitch: isSolar ? 0.50 : 0.42,
+      radius: isSolar ? 10.6 : 6.8,
       target: [0, 0, 0],
     });
     if (!stage) return { setProgress: function () {}, update: function () {} };
     var THREE = stage.THREE;
 
-    var coreCfg = (opts && (opts.core || opts.center || opts.planet)) || o.core || {};
+    // Subtle solar illumination from center + deep space starfield in Solar System mode
+    if (isSolar) {
+      var sunLight = new THREE.PointLight(0xfff3c4, 1.9, 26);
+      sunLight.position.set(0, 0, 0);
+      stage.group.add(sunLight);
+
+      var starPositions = [];
+      for (var si = 0; si < 240; si++) {
+        var theta = ((si * 2.39996) % (Math.PI * 2));
+        var phi = Math.acos(1 - (2 * ((si + 0.5) / 240)));
+        var sr = 11.5 + (si % 7) * 0.9;
+        starPositions.push(sr * Math.sin(phi) * Math.cos(theta), sr * Math.cos(phi) * 0.65, sr * Math.sin(phi) * Math.sin(theta));
+      }
+      var starGeo = new THREE.BufferGeometry();
+      starGeo.setAttribute('position', new THREE.Float32BufferAttribute(starPositions, 3));
+      var starMat = new THREE.PointsMaterial({ color: dark ? 0xe2e8f0 : 0x64748b, size: 0.065, transparent: true, opacity: dark ? 0.55 : 0.28 });
+      stage.group.add(new THREE.Points(starGeo, starMat));
+
+      // Main Asteroid Belt between Mars (2.36) and Jupiter (3.18)
+      var beltPts = [];
+      for (var bi = 0; bi < 190; bi++) {
+        var ba = (bi / 190) * Math.PI * 2 + (bi % 5) * 0.04;
+        var br = 2.66 + ((bi * 37) % 100) / 100 * 0.24;
+        var by = (((bi * 19) % 100) / 100 - 0.5) * 0.09;
+        beltPts.push(Math.cos(ba) * br, by, Math.sin(ba) * br);
+      }
+      var beltGeo = new THREE.BufferGeometry();
+      beltGeo.setAttribute('position', new THREE.Float32BufferAttribute(beltPts, 3));
+      var beltMesh = new THREE.Points(beltGeo, new THREE.PointsMaterial({ color: dark ? 0x94a3b8 : 0x64748b, size: 0.05, transparent: true, opacity: dark ? 0.52 : 0.38 }));
+      stage.group.add(beltMesh);
+    }
+
+    var coreCfg = isSolar ? o.core : ((opts && (opts.core || opts.center || opts.planet)) || o.core || {});
     var coreCol = coreCfg.color || '#F59E0B';
-    var coreLabel = coreCfg.label || coreCfg.name || coreCfg.title || 'Trái Đất / Hạt nhân';
-    var rawCoreR = num(coreCfg.radius || coreCfg.r, 0.68);
-    var coreR = rawCoreR > 1.35 || rawCoreR < 0.25 ? 0.68 : rawCoreR;
+    var coreLabel = coreCfg.label || coreCfg.name || coreCfg.title || (isSolar ? 'Mặt Trời' : 'Trái Đất / Hạt nhân');
+    var rawCoreR = num(coreCfg.radius || coreCfg.r, isSolar ? 0.64 : 0.68);
+    var coreR = rawCoreR > 1.35 || rawCoreR < 0.25 ? 0.64 : rawCoreR;
     var coreMesh = new THREE.Mesh(
       new THREE.SphereGeometry(coreR, 36, 28),
       new THREE.MeshStandardMaterial({
         color: new THREE.Color(coreCol),
-        emissive: new THREE.Color(coreCol),
-        emissiveIntensity: dark ? 0.28 : 0.14,
-        roughness: 0.28,
-        metalness: 0.25,
+        emissive: new THREE.Color(isSolar ? '#FB923C' : coreCol),
+        emissiveIntensity: isSolar ? 0.72 : (dark ? 0.28 : 0.14),
+        roughness: 0.24,
+        metalness: 0.12,
       }),
     );
     stage.group.add(coreMesh);
 
     var haloMesh = new THREE.Mesh(
-      new THREE.SphereGeometry(coreR * 1.24, 28, 20),
+      new THREE.SphereGeometry(coreR * 1.28, 28, 20),
       new THREE.MeshBasicMaterial({
-        color: new THREE.Color(coreCol),
+        color: new THREE.Color(isSolar ? '#FDE047' : coreCol),
         transparent: true,
-        opacity: dark ? 0.16 : 0.10,
+        opacity: isSolar ? (dark ? 0.24 : 0.16) : (dark ? 0.16 : 0.10),
       }),
     );
     stage.group.add(haloMesh);
 
-    if (coreLabel) {
-      stage.addLabel([0, coreR + 0.34, 0], coreLabel, {
-        color: dark ? '#FEF3C7' : '#0F172A',
-        bg: dark ? 'rgba(15,23,42,0.88)' : 'rgba(255,255,255,0.94)',
-        border: coreCol,
-        fontSize: 12,
-      });
-    }
+    var coreLblEntry = coreLabel
+      ? stage.addLabel([0, coreR + 0.34, 0], coreLabel, {
+          color: dark ? '#FEF3C7' : '#0F172A',
+          bg: dark ? 'rgba(15,23,42,0.88)' : 'rgba(255,255,255,0.94)',
+          border: coreCol,
+          fontSize: 12,
+        })
+      : null;
 
-    var passedRings = opts && (opts.rings || opts.orbits || opts.shells);
+    var passedRings = isSolar ? null : (opts && (opts.rings || opts.orbits || opts.shells));
+    var maxRings = isSolar ? 8 : 4;
     var rawRings = Array.isArray(passedRings) && passedRings.length
-      ? passedRings.slice(0, 4)
+      ? passedRings.slice(0, maxRings)
       : Array.isArray(o.rings) && o.rings.length
-        ? o.rings.slice(0, 4)
+        ? o.rings.slice(0, maxRings)
         : [];
     var satTrackers = [];
 
     rawRings.forEach(function (rDef, rIdx) {
       var rCol = rDef.color || PALETTE_3D[rIdx % PALETTE_3D.length];
       var rawRad = num(rDef.radius || rDef.r, 1.48 + rIdx * 0.68);
-      // Auto-normalize if author passed pixel/km values (e.g. 150px or 550km) instead of 3D world units (1.2..3.1)
-      var rad = rawRad > 3.2 || rawRad < 1.05 ? 1.48 + rIdx * 0.68 : rawRad;
-      var rawTiltX = num(rDef.tiltX !== undefined ? rDef.tiltX : (rDef.tilt !== undefined ? rDef.tilt : rDef.inclination), (rIdx % 2 === 0 ? 1 : -1) * (0.36 + rIdx * 0.14));
+      var rad = isSolar ? rawRad : (rawRad > 3.2 || rawRad < 1.05 ? 1.48 + rIdx * 0.68 : rawRad);
+      var rawTiltX = num(rDef.tiltX !== undefined ? rDef.tiltX : (rDef.tilt !== undefined ? rDef.tilt : rDef.inclination), isSolar ? 0.02 : (rIdx % 2 === 0 ? 1 : -1) * (0.36 + rIdx * 0.14));
       var tiltX = Math.abs(rawTiltX) > Math.PI ? (rawTiltX * Math.PI) / 180 : rawTiltX;
-      var rawTiltZ = num(rDef.tiltZ, (rIdx % 2 === 0 ? -1 : 1) * 0.24);
+      var rawTiltZ = num(rDef.tiltZ, isSolar ? 0 : (rIdx % 2 === 0 ? -1 : 1) * 0.24);
       var tiltZ = Math.abs(rawTiltZ) > Math.PI ? (rawTiltZ * Math.PI) / 180 : rawTiltZ;
 
       var ringPivot = new THREE.Group();
@@ -1848,16 +2402,17 @@
       ringPivot.rotation.z = tiltZ;
       stage.group.add(ringPivot);
 
+      var torusMat = new THREE.MeshStandardMaterial({
+        color: new THREE.Color(rCol),
+        emissive: new THREE.Color(rCol),
+        emissiveIntensity: dark ? 0.28 : 0.08,
+        roughness: 0.4,
+        transparent: true,
+        opacity: isSolar ? (dark ? 0.42 : 0.34) : 0.85,
+      });
       var torus = new THREE.Mesh(
-        new THREE.TorusGeometry(rad, 0.028, 16, 84),
-        new THREE.MeshStandardMaterial({
-          color: new THREE.Color(rCol),
-          emissive: new THREE.Color(rCol),
-          emissiveIntensity: dark ? 0.32 : 0.12,
-          roughness: 0.4,
-          transparent: true,
-          opacity: 0.85,
-        }),
+        new THREE.TorusGeometry(rad, isSolar ? 0.014 : 0.028, 12, 96),
+        torusMat,
       );
       torus.rotation.x = Math.PI / 2;
       ringPivot.add(torus);
@@ -1876,36 +2431,72 @@
         var sObj = typeof sDef === 'string' ? { label: sDef } : (sDef || {});
         var sCol = sObj.color || rCol;
         var rawSR = num(sObj.size || sObj.radius || sObj.r, 0.21);
-        var sR = rawSR > 0.45 || rawSR < 0.1 ? 0.21 : rawSR;
-        var satMesh = new THREE.Mesh(
-          new THREE.SphereGeometry(sR, 24, 18),
-          new THREE.MeshStandardMaterial({
-            color: new THREE.Color(sCol),
-            emissive: new THREE.Color(sCol),
-            emissiveIntensity: dark ? 0.22 : 0.08,
-            roughness: 0.32,
-            metalness: 0.2,
-          }),
-        );
-        ringPivot.add(satMesh);
-        var basePhase = (sIdx / Math.max(1, sats.length)) * Math.PI * 2 + rIdx * 0.85;
+        var sR = isSolar ? rawSR : (rawSR > 0.45 || rawSR < 0.1 ? 0.21 : rawSR);
+        var satGroup = new THREE.Group();
+        var satMat = new THREE.MeshStandardMaterial({
+          color: new THREE.Color(sCol),
+          emissive: new THREE.Color(sCol),
+          emissiveIntensity: dark ? 0.26 : 0.10,
+          roughness: 0.34,
+          metalness: 0.14,
+          transparent: true,
+          opacity: 1,
+        });
+        var satMesh = new THREE.Mesh(new THREE.SphereGeometry(sR, 28, 22), satMat);
+        satGroup.add(satMesh);
+
+        // Saturn's iconic translucent tilted ring system!
+        if (sObj.hasRing) {
+          var ringGeo = new THREE.RingGeometry(sR * 1.42, sR * 2.38, 48);
+          var ringMat = new THREE.MeshBasicMaterial({
+            color: 0xfde68a,
+            side: THREE.DoubleSide,
+            transparent: true,
+            opacity: 0.72,
+          });
+          var planetRing = new THREE.Mesh(ringGeo, ringMat);
+          planetRing.rotation.x = Math.PI / 2 - 0.36;
+          satGroup.add(planetRing);
+        }
+
+        // Earth's orbiting Moon!
+        var moonMesh = null;
+        if (sObj.hasMoon) {
+          moonMesh = new THREE.Mesh(
+            new THREE.SphereGeometry(0.048, 16, 12),
+            new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.75 }),
+          );
+          satGroup.add(moonMesh);
+        }
+
+        ringPivot.add(satGroup);
+        var basePhase = isSolar
+          ? (rIdx * 1.18 + 0.35)
+          : ((sIdx / Math.max(1, sats.length)) * Math.PI * 2 + rIdx * 0.85);
         var satText = sObj.label || sObj.name || (sIdx === 0 ? (rDef.label || rDef.name || '') : '');
         var lblEntry = satText
           ? stage.addLabel([rad, 0, 0], satText, {
               color: dark ? '#F8FAFC' : '#0F172A',
               bg: dark ? 'rgba(15,23,42,0.84)' : 'rgba(255,255,255,0.94)',
               border: sCol,
-              fontSize: 11,
+              fontSize: isSolar ? 10.5 : 11,
               offsetY: -14,
             })
           : null;
         satTrackers.push({
-          mesh: satMesh,
+          mesh: satGroup,
+          sphere: satMesh,
+          mat: satMat,
+          torusMat: torusMat,
+          moon: moonMesh,
           pivot: ringPivot,
           rad: rad,
+          rIdx: rIdx,
+          groupName: rDef.group || 'all',
           basePhase: basePhase,
-          speed: (rIdx % 2 === 0 ? 1 : -0.82) * (1.35 - rIdx * 0.2),
+          speed: rDef.speed !== undefined ? rDef.speed : ((rIdx % 2 === 0 ? 1 : -0.82) * (1.35 - rIdx * 0.2)),
           lbl: lblEntry,
+          sCol: sCol,
         });
       });
     });
@@ -1913,27 +2504,150 @@
     var container = resolveContainer(target);
     var hud = createHudBadge(container, dark);
     hud.left.textContent = o.title;
-    hud.right.textContent = '3D ORBITAL SYSTEM';
+    hud.right.textContent = isSolar ? '3D SOLAR SYSTEM · KEPLER' : '3D ORBITAL SYSTEM';
 
+    var SMo = typeof window !== 'undefined' && window.SimMotion ? window.SimMotion : null;
+    var isHeadlessOrb = SMo ? SMo.isHeadlessCapture() : false;
+    var speedMult = 1.0;
+    var activeFilter = 'all'; // 'all' | 'rocky' | 'outer'
+    var lastOrbP = 0.75;
     var worldPos = new THREE.Vector3();
-    function setProgress(p) {
-      var cl = Math.max(0, Math.min(1, Number(p) || 0));
-      var pulse = 1 + Math.sin(cl * Math.PI * 4) * 0.06;
+
+    function applyOrbitFrame(cl, clockSec) {
+      var effClock = isHeadlessOrb ? cl * 6.0 : clockSec;
+      var pulse = 1 + Math.sin(effClock * 3.0 + cl * Math.PI * 2) * 0.055;
       haloMesh.scale.set(pulse, pulse, pulse);
+
+      // Determine active group focus by milestone when in Solar System mode
+      var focusGroup = activeFilter;
+      if (isSolar && activeFilter === 'all' && SMo) {
+        var st = SMo.resolveActiveStep(cl, 4);
+        if (st.index === 0) focusGroup = 'sun';
+        else if (st.index === 1) focusGroup = 'rocky';
+        else if (st.index === 2) focusGroup = 'outer';
+        else focusGroup = 'all';
+      }
+
       satTrackers.forEach(function (st) {
-        var ang = st.basePhase + cl * Math.PI * 1.65 * st.speed;
+        var ang = st.basePhase + (cl * Math.PI * 1.4 + effClock * 0.55) * st.speed * speedMult;
         st.mesh.position.set(Math.cos(ang) * st.rad, 0, Math.sin(ang) * st.rad);
+        if (st.moon) {
+          var mAng = effClock * 2.6 + cl * Math.PI * 4;
+          st.moon.position.set(Math.cos(mAng) * 0.30, 0.03, Math.sin(mAng) * 0.30);
+        }
         st.pivot.updateMatrixWorld(true);
+
+        var isHighlighted =
+          !isSolar ||
+          focusGroup === 'all' ||
+          (focusGroup === 'rocky' && st.groupName === 'rocky') ||
+          (focusGroup === 'outer' && (st.groupName === 'gas' || st.groupName === 'ice'));
+        var isDimmed = isSolar && !isHighlighted && focusGroup !== 'sun';
+        st.mat.opacity = isDimmed ? 0.35 : 1;
+        st.torusMat.opacity = isHighlighted ? (dark ? 0.65 : 0.52) : (dark ? 0.16 : 0.14);
+
         if (st.lbl) {
           st.mesh.getWorldPosition(worldPos);
           st.lbl.pos.copy(worldPos);
+          // Prevent label pile-up: in Solar mode show focused planet group labels cleanly
+          st.lbl.el.style.visibility = (!isSolar || isHighlighted) ? 'visible' : 'hidden';
+          st.lbl.el.style.color = stage.isLightTheme ? '#0F172A' : '#F8FAFC';
+          st.lbl.el.style.background = stage.isLightTheme ? 'rgba(255,255,255,0.92)' : 'rgba(15,23,42,0.86)';
         }
       });
-      stage.orbit({ yaw: 0.48 + cl * 0.72, pitch: 0.36 + Math.sin(cl * Math.PI) * 0.12 });
+
+      if (coreLblEntry && coreLblEntry.el) {
+        coreLblEntry.el.style.color = stage.isLightTheme ? '#0F172A' : '#FEF3C7';
+        coreLblEntry.el.style.background = stage.isLightTheme ? 'rgba(255,255,255,0.94)' : 'rgba(15,23,42,0.88)';
+      }
+
+      if (!stage.userHasOrbited) {
+        if (isSolar) {
+          var targetRad = activeFilter === 'rocky' ? 5.6 : (focusGroup === 'rocky' ? 6.4 : 10.6);
+          var curRad = stage.getOrbit().radius;
+          var nextRad = curRad + (targetRad - curRad) * 0.12;
+          stage.orbit({
+            yaw: 0.48 + cl * 0.62 + (isHeadlessOrb ? 0 : effClock * 0.05),
+            pitch: 0.48 + Math.sin(cl * Math.PI) * 0.12,
+            radius: nextRad,
+          });
+        } else {
+          stage.orbit({ yaw: 0.48 + cl * 0.72, pitch: 0.36 + Math.sin(cl * Math.PI) * 0.12 });
+        }
+      }
       stage.render();
     }
+
+    var orbRaf = SMo
+      ? SMo.createRafLoop(function (_dt, clk) {
+          applyOrbitFrame(lastOrbP, clk);
+        })
+      : { stop: function () {}, getClock: function () { return 0; } };
+
+    function setProgress(p) {
+      lastOrbP = Math.max(0, Math.min(1, Number(p) || 0));
+      applyOrbitFrame(lastOrbP, orbRaf.getClock());
+    }
+
+    if (isSolar && typeof window !== 'undefined') {
+      var curDarkOrb = dark;
+      var orbCtrl = {
+        setTheme: function (surface) {
+          curDarkOrb = surface === 'dark' || surface === 'navy';
+          stage.isLightTheme = !curDarkOrb;
+          if (hud && hud.left) {
+            hud.left.style.background = curDarkOrb ? 'rgba(11,13,18,0.82)' : 'rgba(246,245,240,0.92)';
+            hud.left.style.color = curDarkOrb ? '#F1EFE9' : '#141414';
+          }
+          applyOrbitFrame(lastOrbP, orbRaf.getClock());
+        },
+        setVariant: function (v) {
+          activeFilter = v === 'rocky' || v === 'outer' ? v : 'all';
+          stage.resetUserOrbit();
+          applyOrbitFrame(lastOrbP, orbRaf.getClock());
+        },
+        setParam: function (id, val) {
+          if (id === 'speed') {
+            speedMult = Math.max(0.2, Math.min(3.0, Number(val) || 1));
+          }
+        },
+        resetCamera: function () {
+          speedMult = 1.0;
+          activeFilter = 'all';
+          stage.resetUserOrbit();
+          applyOrbitFrame(lastOrbP, orbRaf.getClock());
+        },
+        getMeta: function () {
+          return {
+            is3d: true,
+            title: o.title,
+            theme: curDarkOrb ? 'dark' : 'light',
+            activeVariant: activeFilter,
+            variants: [
+              { name: 'all', label: 'Toàn Hệ (8 Hành tinh)' },
+              { name: 'rocky', label: '4 Hành tinh đá (Trong)' },
+              { name: 'outer', label: '4 Hành tinh khí & băng' },
+            ],
+            controls: [
+              { id: 'speed', label: 'Tốc độ quỹ đạo Kepler', min: 0.2, max: 3.0, step: 0.2, value: speedMult, unit: '×' },
+            ],
+          };
+        },
+      };
+      window.__SIM_CTRL__ = orbCtrl;
+      if (SMo) SMo.emitMeta(orbCtrl);
+      window.addEventListener('message', function (ev) {
+        var m = ev && ev.data;
+        if (!m) return;
+        if (m.type === 'sim:requestMeta' && SMo) SMo.emitMeta(orbCtrl);
+        if (m.type === 'sim:setTheme' && m.theme) orbCtrl.setTheme(m.theme);
+        if (m.type === 'sim:setVariant' && m.variant) { orbCtrl.setVariant(m.variant); if (SMo) SMo.emitMeta(orbCtrl); }
+        if (m.type === 'sim:setParam' && m.id) { orbCtrl.setParam(m.id, m.value); if (SMo) SMo.emitMeta(orbCtrl); }
+      });
+    }
+
     setProgress(0.75);
-    return { setProgress: setProgress, update: setProgress, stage: stage };
+    return { setProgress: setProgress, update: setProgress, stage: stage, destroy: function () { orbRaf.stop(); } };
   }
 
   // 6. ThreeViz.cylinderCutaway — 3D 265°-Sliced Concentric Cylindrical / Core Strata Cutaway
@@ -2185,34 +2899,79 @@
     return { setProgress: setProgress, update: setProgress, stage: stage };
   }
 
+  // Euler–Maclaurin expansion through B4, in the bounded plotting domain below.
+  function criticalStripZetaMagnitude(real, imag) {
+    var n = 48;
+    var re = 0, im = 0;
+    for (var k = 1; k < n; k++) {
+      var radius = Math.pow(k, -real), angle = -imag * Math.log(k);
+      re += radius * Math.cos(angle);
+      im += radius * Math.sin(angle);
+    }
+    // Factor N^(-s) out of the tail N/(s-1) + 1/2 + s/(12N) - s(s+1)(s+2)/(720N³).
+    var denom = (real - 1) * (real - 1) + imag * imag;
+    var polyRe = real * (real + 1) * (real + 2) - 3 * (real + 1) * imag * imag;
+    var polyIm = imag * (3 * real * real + 6 * real + 2 - imag * imag);
+    var tailRe = n * (real - 1) / denom + 0.5 + real / (12 * n) - polyRe / (720 * n * n * n);
+    var tailIm = -n * imag / denom + imag / (12 * n) - polyIm / (720 * n * n * n);
+    var scale = Math.pow(n, -real), phase = -imag * Math.log(n);
+    return Math.hypot(re + scale * (tailRe * Math.cos(phase) - tailIm * Math.sin(phase)),
+      im + scale * (tailRe * Math.sin(phase) + tailIm * Math.cos(phase)));
+  }
+
   // 8. ThreeViz.surfacePlot3D — 3D Topographic Heightfield / Optimization & Wave Surface z = f(x, y)
   function surfacePlot3D(target, opts) {
     var o = Object.assign(
       {
-        title: 'Mặt phẳng Tối ưu & Địa hình 3D z = f(x, y)',
+        title: 'Bề mặt z = f(x, y)',
         mode: 'peak', // 'peak' | 'valley' | 'saddle' | 'wave'
         xLabel: 'Trục X',
         yLabel: 'Trục Y',
         zLabel: 'Giá trị Z',
-        optimumLabel: 'Điểm Tối ưu Toàn cục',
       },
       opts || {},
     );
-    var dark = o.dark !== undefined ? Boolean(o.dark) : isDarkBodyTheme();
-    var stage = createStage(target, {
-      mathCoords: false,
-      background: dark ? '#0B1120' : '#F8FAFC',
-      yaw: 0.74,
-      pitch: 0.52,
-      radius: 6.8,
-      target: [0, 0.25, 0],
-    });
-    if (!stage) return { setProgress: function () {}, update: function () {} };
-    var THREE = stage.THREE;
-
-    var surfaceMode = String(o.fn || o.mode || 'peak').toLowerCase();
+    function invalid(detail) {
+      var msg = 'ThreeViz.surfacePlot3D: ' + detail;
+      (global.__H5_CONTRACT_ERRORS__ || (global.__H5_CONTRACT_ERRORS__ = [])).push(msg);
+      throw new Error(msg);
+    }
+    var custom = typeof o.fn === 'function';
+    var surfaceMode = String(typeof o.fn === 'string' ? o.fn : o.mode).toLowerCase();
+    if (!custom && ((o.fn !== undefined && typeof o.fn !== 'string') ||
+        ['peak','valley','saddle','wave'].indexOf(surfaceMode) === -1 || o.formula || o.expression)) {
+      invalid('Cần hàm fn(x,y) cho công thức riêng, hoặc một dạng minh họa được hỗ trợ.');
+    }
+    function domainRange(raw) {
+      if (raw === undefined) return [-1,1];
+      if (!Array.isArray(raw) || raw.length !== 2 || !raw.every(Number.isFinite) ||
+          !(raw[1] > raw[0]) || !Number.isFinite(raw[1] - raw[0])) invalid('Miền tọa độ cần hai cận hữu hạn tăng dần.');
+      return raw;
+    }
+    var xRange = domainRange(o.xRange), yRange = domainRange(o.yRange);
+    var zetaAxes = /^(?:\|(?:ζ|zeta)\(s\)\||abs\((?:ζ|zeta)\(s\)\))$/iu.test(String(o.zLabel).replace(/\s/g, '')) &&
+      /Re\s*\(s\)/i.test(o.xLabel) && /Im\s*\(s\)/i.test(o.yLabel);
+    var checkedZeta = zetaAxes && xRange[0] >= 0 && xRange[1] <= 1 && yRange[0] >= -40 && yRange[1] <= 40;
+    if (checkedZeta && xRange[1] === 1 && yRange[0] <= 0 && yRange[1] >= 0) {
+      invalid('Miền vẽ chứa cực của ζ(s) tại s = 1. Hãy chọn miền hữu hạn tránh cực.');
+    }
+    if (checkedZeta && o.fn === undefined) {
+      o.fn = criticalStripZetaMagnitude;
+      custom = true;
+    }
+    if (!custom && (o.xRange || o.yRange)) invalid('Cần fn(x,y) khi chỉ định miền riêng.');
+    function inputCoordinate(t, range) {
+      return range[0] + Math.max(0, Math.min(1, (t + 1) / 2)) * (range[1] - range[0]);
+    }
     function evalSurface(nx, nz) {
-      // nx, nz in [-1, 1]
+      if (custom) {
+        var value;
+        try { value = o.fn(inputCoordinate(nx,xRange), inputCoordinate(nz,yRange)); }
+        catch (error) { invalid('Không tính được hàm tại điểm đang vẽ: ' + error.message); }
+        if (!Number.isFinite(value)) invalid('Hàm không có giá trị hữu hạn tại điểm đang vẽ.');
+        return value;
+      }
+      // Presets are illustrative surfaces on normalized coordinates.
       if (surfaceMode === 'valley') {
         return 1.35 * (nx * nx + nz * nz) * 0.65 - 0.55 + 0.14 * Math.cos(nx * 5) * Math.cos(nz * 5);
       }
@@ -2229,8 +2988,46 @@
       return g1 + g2 - 0.35;
     }
 
+    var segs = 40, rowSize = segs + 1;
+    var heights = new Float64Array(rowSize * rowSize);
+    var minHeight = Infinity, maxHeight = -Infinity;
+    for (var k = 0; k < heights.length; k++) {
+      var nx = 2 * (k % rowSize) / segs - 1;
+      var ny = 2 * Math.floor(k / rowSize) / segs - 1;
+      var h = evalSurface(nx, ny);
+      if (checkedZeta && o.fn !== criticalStripZetaMagnitude) {
+        var real = inputCoordinate(nx, xRange), imag = inputCoordinate(ny, yRange);
+        var expected = criticalStripZetaMagnitude(real, imag);
+        if (Math.abs(h - expected) > 0.005 + 0.001 * expected) {
+          var detail = 'Mặt ghi |ζ(s)| nhưng fn khác giá trị tham chiếu tại Re(s)=' + real.toFixed(3) +
+            ', Im(s)=' + imag.toFixed(3) + '. Giữ trục và miền, bỏ fn để dùng mặt zeta của thư viện.';
+          var host = resolveContainer(target);
+          if (host) host.textContent = detail;
+          invalid(detail);
+        }
+      }
+      heights[k] = h;
+      minHeight = Math.min(minHeight, h);
+      maxHeight = Math.max(maxHeight, h);
+    }
+    var extent = maxHeight - minHeight;
+    if (!Number.isFinite(extent)) invalid('Khoảng giá trị z vượt giới hạn hiển thị.');
+    function heightFraction(h) { return extent === 0 ? 0.5 : (h - minHeight) / extent; }
+    function displayHeight(h) { return custom ? -0.5 + 1.6 * heightFraction(h) : h; }
+
+    var dark = o.dark !== undefined ? Boolean(o.dark) : isDarkBodyTheme();
+    var stage = createStage(target, {
+      mathCoords: false,
+      background: dark ? '#0B1120' : '#F8FAFC',
+      yaw: 0.74,
+      pitch: 0.52,
+      radius: 6.8,
+      target: [0, 0.25, 0],
+    });
+    if (!stage) return { setProgress: function () {}, update: function () {} };
+    var THREE = stage.THREE;
+
     var span = 3.8;
-    var segs = 40;
     var geo = new THREE.PlaneGeometry(span, span, segs, segs);
     geo.rotateX(-Math.PI / 2);
     var posAttr = geo.attributes.position;
@@ -2241,13 +3038,8 @@
     var tmpC = new THREE.Color();
 
     for (var vi = 0; vi < posAttr.count; vi++) {
-      var vx = posAttr.getX(vi);
-      var vz = posAttr.getZ(vi);
-      var nx = vx / (span * 0.5);
-      var nz = vz / (span * 0.5);
-      var vy = evalSurface(nx, nz);
-      posAttr.setY(vi, vy);
-      var normH = Math.max(0, Math.min(1, (vy + 0.55) / 1.85));
+      posAttr.setY(vi, displayHeight(heights[vi]));
+      var normH = heightFraction(heights[vi]);
       if (normH < 0.5) tmpC.copy(cLow).lerp(cMid, normH * 2);
       else tmpC.copy(cMid).lerp(cHigh, (normH - 0.5) * 2);
       colors[vi * 3] = tmpC.r;
@@ -2266,7 +3058,33 @@
         side: THREE.DoubleSide,
       }),
     );
+    surfMesh.name = 'surface';
     stage.group.add(surfMesh);
+
+    geo.computeBoundingBox();
+    var bounds = geo.boundingBox;
+    var corners = [];
+    [bounds.min.x,bounds.max.x].forEach(function (x) {
+      [bounds.min.y,bounds.max.y].forEach(function (y) {
+        [bounds.min.z,bounds.max.z].forEach(function (z) { corners.push(new THREE.Vector3(x,y,z)); });
+      });
+    });
+    var cameraPoint = new THREE.Vector3();
+    function frameSurface(yaw, pitch) {
+      stage.resize();
+      var radius = 6.8;
+      stage.orbit({yaw:yaw, pitch:pitch, radius:radius});
+      var camera = stage.camera;
+      var tanY = Math.tan(camera.fov * Math.PI / 360) * 0.90;
+      var tanX = tanY * camera.aspect;
+      var extra = 0;
+      corners.forEach(function (corner) {
+        cameraPoint.copy(corner).applyMatrix4(camera.matrixWorldInverse);
+        extra = Math.max(extra, cameraPoint.z + Math.abs(cameraPoint.x) / tanX,
+          cameraPoint.z + Math.abs(cameraPoint.y) / tanY);
+      });
+      if (extra > 0) stage.orbit({radius:radius + extra});
+    }
 
     var wireMesh = new THREE.Mesh(
       geo,
@@ -2281,7 +3099,7 @@
 
     stage.addGrid({ size: 4.2, divisions: 10, z: -0.58, opacity: 0.35 });
 
-    // Animated explorer / gradient trajectory sphere gliding toward optimum
+    // A guided sampling path, independent of any optimization algorithm.
     var markerSphere = new THREE.Mesh(
       new THREE.SphereGeometry(0.13, 20, 16),
       new THREE.MeshStandardMaterial({ color: 0xf43f5e, emissive: 0xf43f5e, emissiveIntensity: 0.45, roughness: 0.2 }),
@@ -2292,7 +3110,7 @@
     var endNz = surfaceMode === 'valley' ? 0 : surfaceMode === 'saddle' ? 0 : 0.12;
     var lblColor = dark ? '#F8FAFC' : '#0F172A';
     var lblBg = dark ? 'rgba(15,23,42,0.88)' : 'rgba(255,255,255,0.94)';
-    var optLbl = stage.addLabel([endNx * 1.9, evalSurface(endNx, endNz) + 0.34, endNz * 1.9], o.optimumLabel, {
+    var pointLabel = stage.addLabel([0, 0, 0], 'Điểm khảo sát', {
       color: lblColor,
       bg: lblBg,
       border: '#F43F5E',
@@ -2304,7 +3122,9 @@
     var container = resolveContainer(target);
     var hud = createHudBadge(container, dark);
     hud.left.textContent = o.title;
-    hud.right.textContent = '3D SURFACE TOPOGRAPHY';
+    var names = {peak:'đồi', valley:'thung lũng', saddle:'yên ngựa', wave:'sóng'};
+    hud.right.textContent = custom ? 'Lưới mẫu 41 × 41' : 'Minh họa · ' + names[surfaceMode];
+    var format = new Intl.NumberFormat('vi-VN', {maximumSignificantDigits:4});
 
     function setProgress(p) {
       var cl = Math.max(0, Math.min(1, Number(p) || 0));
@@ -2312,10 +3132,15 @@
       var ease = 1 - Math.pow(1 - tMove, 3);
       var curNx = -0.78 + (endNx - -0.78) * ease + Math.sin(ease * Math.PI) * 0.18;
       var curNz = -0.68 + (endNz - -0.68) * ease - Math.sin(ease * Math.PI) * 0.14;
-      var curY = evalSurface(curNx, curNz) + 0.13;
+      var zValue = evalSurface(curNx, curNz);
+      var curY = displayHeight(zValue) + 0.13;
       markerSphere.position.set(curNx * (span * 0.5), curY, curNz * (span * 0.5));
-      optLbl.pos.set(markerSphere.position.x, curY + 0.28, markerSphere.position.z);
-      stage.orbit({ yaw: 0.55 + cl * 0.62, pitch: 0.46 + Math.sin(cl * Math.PI) * 0.08 });
+      if (custom) {
+        pointLabel.el.textContent = 'x ' + format.format(inputCoordinate(curNx,xRange)) + ' · y ' +
+          format.format(inputCoordinate(curNz,yRange)) + ' · z ' + format.format(zValue);
+      }
+      pointLabel.pos.set(markerSphere.position.x, curY + 0.28, markerSphere.position.z);
+      frameSurface(0.55 + cl * 0.62, 0.46 + Math.sin(cl * Math.PI) * 0.08);
       stage.render();
     }
     setProgress(0.84);

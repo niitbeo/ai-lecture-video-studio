@@ -401,6 +401,12 @@ export function parseAndValidateElkSpec(
     if (!Array.isArray(parsed.nodes) || parsed.nodes.length < 2) {
       return { ok: false, error: 'Sơ đồ ELK cần ít nhất 2 node.' };
     }
+    if (parsed.nodes.length > 9 || (parsed.edges?.length ?? 0) > 14 ||
+      (parsed.groups?.length ?? 0) > 4 || (parsed.notes?.length ?? 0) > 4 ||
+      parsed.nodes.some(n => (n?.rows?.length ?? 0) > 5 || (n?.rows ?? []).some(r => (r?.badge?.length ?? 0) > 8)) ||
+      (parsed.edges ?? []).some(e => (e?.label?.length ?? 0) > 32)) {
+      return { ok: false, error: 'Sơ đồ ELK vượt sức chứa; cần chia cảnh, không tự cắt node, cạnh hoặc dữ liệu.' };
+    }
     const validIds = new Set<string>();
     const nodes: ElkDiagramNode[] = [];
     for (const rawNode of parsed.nodes.slice(0, 9)) {
@@ -436,8 +442,8 @@ export function parseAndValidateElkSpec(
         step: typeof rawNode.step === 'number' && Number.isFinite(rawNode.step) ? Math.max(1, Math.round(rawNode.step)) : undefined,
       });
     }
-    if (nodes.length < 2) {
-      return { ok: false, error: 'Số node hợp lệ sau khi chuẩn hóa < 2.' };
+    if (nodes.length < 2 || nodes.length !== parsed.nodes.length) {
+      return { ok: false, error: 'Node thiếu nội dung hoặc trùng id; không tự bỏ node.' };
     }
     const rawEdges = Array.isArray(parsed.edges) ? parsed.edges : [];
     const edges: ElkDiagramEdge[] = [];
@@ -456,8 +462,8 @@ export function parseAndValidateElkSpec(
         step: typeof e.step === 'number' && Number.isFinite(e.step) ? Math.max(1, Math.round(e.step)) : undefined,
       });
     }
-    if (edges.length === 0) {
-      return { ok: false, error: 'Sơ đồ ELK cần ít nhất 1 cạnh nối (edge) hợp lệ giữa các node.' };
+    if (edges.length === 0 || edges.length !== rawEdges.length) {
+      return { ok: false, error: 'Sơ đồ ELK có cạnh thiếu/sai node hoặc không có cạnh hợp lệ; không tự bỏ cạnh.' };
     }
 
     const groups: ElkDiagramGroup[] | undefined = Array.isArray(parsed.groups)

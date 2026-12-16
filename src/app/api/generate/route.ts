@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { hasConfiguredLiveAiProvider, readStudioSettings } from '@/server/studio-settings';
-import { getProjectById, updateProject } from '@/server/project-repository';
+import { getProjectById, updateProjectFromSnapshot } from '@/server/project-repository';
 import {
   generateStoryboardWithSettings,
   isFullPagePdfScanAsset,
@@ -8,7 +8,8 @@ import {
 } from '@/server/llm-storyboard-engine';
 import { aiGenerationQueue } from '@/server/concurrency-queue';
 import type { AspectRatio, IngestedAsset, LectureDepthPreset, VideoBeat, VideoStylePreset, VisualMixMode } from '@/core/video-dsl';
-import { resolveLectureDepthPlan, resolveSmartDefaultBackground } from '@/core/video-dsl';
+import { resolveLectureDepthPlan } from '@/core/video-dsl';
+import { resolveAutomaticAppearance } from '@/core/automatic-appearance';
 import { resolveChannelDna } from '@/core/channel-dna';
 import type { SourceGroundingMode } from '@/core/source-grounding';
 import {
@@ -21,6 +22,7 @@ import {
   getTextbookSeriesById,
   recordCompletedSeriesEpisode,
 } from '@/server/series-repository';
+import { buildVerifiedFactSheet } from '@/server/fact-sheet-grounder';
 
 export async function POST(req: NextRequest) {
   const body = (await req.json()) as {
@@ -82,8 +84,8 @@ export async function POST(req: NextRequest) {
     const nextBeats: VideoBeat[] = project.beats.map((b) =>
       b.id === targetBeat.id ? rewritten.beat : b,
     );
-    const saved = await updateProject(
-      project.id,
+    const saved = await updateProjectFromSnapshot(
+      project,
       { beats: nextBeats, reviewedByTeacher: false },
       rewritten.usage,
     );
@@ -175,6 +177,14 @@ export async function POST(req: NextRequest) {
   const domain = body.domain ?? project?.domain ?? 'auto';
   const requestedGroundingMode = body.groundingMode ?? project?.groundingMode;
 
+  const hasUploadedTextDocs = assets.some(
+    (a) => a.kind !== 'image' && a.mimeType !== 'text/x-verified-factsheet' && (a.extractedText?.trim().length ?? 0) > 0,
+  );
+  const factSheet =
+    !hasUploadedTextDocs && (requestedGroundingMode === 'open-knowledge' || !requestedGroundingMode)
+      ? await buildVerifiedFactSheet({ prompt, domain })
+      : null;
+
   try {
     const result = await aiGenerationQueue.enqueue(() =>
       generateStoryboardWithSettings(settings, {
@@ -192,13 +202,17 @@ export async function POST(req: NextRequest) {
         pageRangeLabel,
         seriesContextBlock,
         overrideTitle,
+        verifiedFactSheetBlock: factSheet?.promptBlock,
       }),
     );
 
     if (project) {
+      // Explicit false requests a fresh automatic choice. Omitted flag on an existing
+      // lesson preserves its concrete saved appearance, including legacy projects.
+      const keepAppearance = body.userPickedTheme ?? Boolean(project.themeId || project.artStyleId);
       const beatTitlesHint = result.beats.map((b) => b.title).join(' ');
       const dna = resolveChannelDna(domain, result.title, `${prompt.slice(0, 300)} ${beatTitlesHint}`);
-      const smartBg = resolveSmartDefaultBackground(`${result.title} ${prompt.slice(0, 320)} ${beatTitlesHint}`);
+      const smartBg = resolveAutomaticAppearance({domain,title:result.title,prompt:`${prompt.slice(0,1000)} ${beatTitlesHint}`});
       const beatsWithRotatedOpening =
         rotatedSeriesOpeningPreset && result.beats.length > 0 && result.beats[0].visualMode === 'title-card'
           ? result.beats.map((b, idx) =>
@@ -210,11 +224,16 @@ export async function POST(req: NextRequest) {
       const referencedAssetIds = new Set(
         beatsWithRotatedOpening.map((b) => b.assetId).filter((id): id is string => Boolean(id)),
       );
-      const savedAssets = assets.filter(
-        (a) => a.kind !== 'image' || referencedAssetIds.has(a.id) || !isFullPagePdfScanAsset(a),
+      const baseSavedAssets = assets.filter(
+        (a) =>
+          a.mimeType !== 'text/x-verified-factsheet' &&
+          (a.kind !== 'image' || referencedAssetIds.has(a.id) || !isFullPagePdfScanAsset(a)),
       );
-      const saved = await updateProject(
-        project.id,
+      const savedAssets = factSheet?.factSheetAsset
+        ? [...baseSavedAssets, factSheet.factSheetAsset]
+        : baseSavedAssets;
+      const saved = await updateProjectFromSnapshot(
+        project,
         {
           title: result.title,
           domain,
@@ -223,12 +242,14 @@ export async function POST(req: NextRequest) {
           depthPreset: depthPlan.preset.id,
           aspectRatio,
           stylePreset,
-          themeId: body.userPickedTheme ? project.themeId : smartBg.themeId,
-          artStyleId: body.userPickedTheme ? project.artStyleId : smartBg.artStyleId,
-          subtitlePreset: body.userPickedTheme
+          themeId: keepAppearance ? project.themeId : smartBg.themeId,
+          artStyleId: keepAppearance ? project.artStyleId : smartBg.artStyleId,
+          brandPaletteId: keepAppearance ? project.brandPaletteId : smartBg.brandPaletteId,
+          appearanceMode: keepAppearance ? (body.userPickedTheme === true ? 'manual' : project.appearanceMode ?? 'manual') : 'auto',
+          subtitlePreset: keepAppearance
             ? (project.subtitlePreset ?? smartBg.subtitlePreset)
             : smartBg.subtitlePreset,
-          transitionStyle: body.userPickedTheme
+          transitionStyle: keepAppearance
             ? (project.transitionStyle ?? dna.defaultTransitionStyle)
             : dna.defaultTransitionStyle,
           assets: savedAssets,

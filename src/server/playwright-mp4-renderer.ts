@@ -1,3 +1,5 @@
+import { assertExportRevision, assertLectureReady } from '@/server/lecture-preflight';
+import { signResource } from '@/server/studio-access';
 import fs from 'node:fs/promises';
 import fsSync from 'node:fs';
 import path from 'node:path';
@@ -90,12 +92,14 @@ function resolveWorkerCount(totalMs: number, requested?: number): number {
   return bounded;
 }
 
-function ensureMp4BullWorkerRegistered(): void {
+export function ensureMp4BullWorkerRegistered(): void {
   registerMp4WorkerProcessor(async (payload) => {
     const project = await getProjectById(payload.projectId);
     if (!project) {
       throw new Error(`Không tìm thấy dự án ${payload.projectId} để xuất MP4.`);
     }
+    assertExportRevision(project,payload.revision);
+    await assertLectureReady(project);
     const mp4Buf = await executePlaywrightMp4Render({
       project,
       baseUrl: payload.baseUrl,
@@ -134,7 +138,7 @@ export async function renderProjectWithPlaywrightMp4(
     ensureMp4BullWorkerRegistered();
     try {
       return await enqueueMp4BullJob(
-        { jobId, projectId: project.id, baseUrl, fps },
+        { jobId, projectId: project.id, revision:project.revision ?? 0, baseUrl, fps },
         onQueued,
       );
     } catch (err) {
@@ -200,7 +204,7 @@ async function executePlaywrightMp4Render(
   try {
     // 1. Master broadcast audio (-14 LUFS + 192kHz limiter + procedural foley) in parallel with worker boot
     const audioPromise = buildMasteredProjectAudioWav(project, tmpDir);
-    const renderUrl = `${baseUrl.replace(/\/+$/, '')}/render/${encodeURIComponent(project.id)}`;
+    const renderUrl = `${baseUrl.replace(/\/+$/, '')}/render/${encodeURIComponent(project.id)}?revision=${project.revision ?? 0}`;
     const framesPerWorker = Math.ceil(totalFrames / workerCount);
     const workerFramesDone = new Array<number>(workerCount).fill(0);
     const segmentFiles: string[] = [];
@@ -231,6 +235,10 @@ async function executePlaywrightMp4Render(
         deviceScaleFactor: 2, // 540x960 @2x = crisp 1080x1920; 960x540 @2x = 1920x1080
       });
       const page = await context.newPage();
+        const renderAccess = await signResource(`/render/${project.id}`, 900);
+        await page.route((url) => url.origin === new URL(renderUrl).origin && url.pathname === `/render/${project.id}`, async (route) => {
+          await route.continue({headers:{...route.request().headers(),'x-studio-render-token':renderAccess}});
+        });
 
       try {
         await page.goto(renderUrl, { waitUntil: 'networkidle', timeout: 30_000 });
@@ -379,7 +387,8 @@ async function executePlaywrightMp4Render(
       '2',
       '-movflags',
       '+faststart',
-      '-shortest',
+      // Both streams are finite and aligned to the lecture timeline. -shortest
+      // can drop trailing H.264 B-frames when copying video next to AAC audio.
       outMp4Path,
     ]);
 

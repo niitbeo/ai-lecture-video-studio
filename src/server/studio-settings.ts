@@ -236,13 +236,13 @@ export async function saveStudioSettings(
       : current.providerId;
   const preset = PROVIDER_PRESETS.find((p) => p.id === nextProviderId)!;
 
-  const nextApiKey = patch.clearApiKey
+  let nextApiKey = patch.clearApiKey
     ? ''
     : typeof patch.apiKey === 'string' && patch.apiKey.trim().length > 0
       ? patch.apiKey.trim()
       : current.apiKey;
 
-  const nextTtsApiKey = patch.clearTtsApiKey
+  let nextTtsApiKey = patch.clearTtsApiKey
     ? ''
     : typeof patch.ttsApiKey === 'string' && patch.ttsApiKey.trim().length > 0
       ? patch.ttsApiKey.trim()
@@ -266,6 +266,12 @@ export async function saveStudioSettings(
       : patch.providerId && patch.providerId !== current.providerId
         ? preset.defaultBaseUrl
         : current.baseUrl;
+  const sameEndpoint = (a: string, b: string) => {
+    try { return new URL(a).origin === new URL(b).origin; } catch { return a === b; }
+  };
+  if (!patch.apiKey?.trim() && (nextProviderId !== current.providerId || !sameEndpoint(current.baseUrl, candidateBaseUrl))) {
+    nextApiKey = '';
+  }
   const baseCheck = validateSafeProviderBaseUrl(nextProviderId, candidateBaseUrl);
   if (!baseCheck.ok) {
     throw new Error(baseCheck.errorVi || 'Base URL không hợp lệ.');
@@ -274,6 +280,9 @@ export async function saveStudioSettings(
   const nextTtsProvider = patch.ttsProvider ?? current.ttsProvider ?? 'edge-free';
   const candidateTtsBaseUrl =
     patch.ttsBaseUrl !== undefined ? patch.ttsBaseUrl.trim() : current.ttsBaseUrl ?? '';
+  if (!patch.ttsApiKey?.trim() && (nextTtsProvider !== current.ttsProvider || !sameEndpoint(current.ttsBaseUrl || '', candidateTtsBaseUrl))) {
+    nextTtsApiKey = '';
+  }
   if (candidateTtsBaseUrl) {
     // `ttsBaseUrl` stores the local VieNeu / OpenAI-compatible TTS endpoint (e.g. http://127.0.0.1:8018)
     // even while the user temporarily switches `ttsProvider` to `edge-free` / `gemini-tts` / `elevenlabs`.

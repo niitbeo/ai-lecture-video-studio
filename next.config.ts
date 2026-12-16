@@ -12,7 +12,6 @@ const nextConfig: NextConfig = {
       {
         source: '/embed/:path*',
         headers: [
-          { key: 'Content-Security-Policy', value: 'frame-ancestors *' },
           { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
         ],
       },
@@ -36,7 +35,7 @@ const nextConfig: NextConfig = {
         headers: [
           { key: 'Access-Control-Allow-Origin', value: '*' },
           { key: 'Access-Control-Allow-Private-Network', value: 'true' },
-          { key: 'Cache-Control', value: 'public, max-age=86400' },
+          { key: 'Cache-Control', value: 'public, max-age=0, must-revalidate' },
         ],
       },
       {

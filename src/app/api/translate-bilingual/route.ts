@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { readStudioSettings } from '@/server/studio-settings';
-import { getProjectById, updateProject } from '@/server/project-repository';
+import { getProjectById, updateProjectFromSnapshot } from '@/server/project-repository';
 import { PROVIDER_PRESETS, type TokenUsageRecord } from '@/core/video-dsl';
 import { callAgyCli, resolveFastAgyModel } from '@/server/agy-cli-bridge';
 
@@ -190,8 +190,8 @@ export async function POST(req: NextRequest) {
               : `Dịch Offline 0đ Song ngữ Anh-Việt (${project.beats.length} cảnh · ${(totalElapsedMs / 1000).toFixed(1)}s)`,
       };
 
-      const saved = await updateProject(
-        project.id,
+      const saved = await updateProjectFromSnapshot(
+        project,
         { beats: updatedBeats, subtitleMode: nextMode },
         usage,
       );
@@ -231,7 +231,7 @@ export async function POST(req: NextRequest) {
             ? { ...b, narrationJa: b.narrationJa || `【日本語】${b.title}：${b.narration.slice(0, 72)}` }
             : { ...b, narrationEn: b.narrationEn || `[EN] ${b.title}: ${b.narration.slice(0, 90)}` },
     );
-    const saved = await updateProject(project.id, {
+    const saved = await updateProjectFromSnapshot(project, {
       beats: updatedBeats,
       subtitleMode: nextMode,
     });
@@ -402,8 +402,8 @@ export async function POST(req: NextRequest) {
             : { ...b, narrationEn: translated?.[b.id] || b.narrationEn },
     );
 
-    const saved = await updateProject(
-      project.id,
+    const saved = await updateProjectFromSnapshot(
+      project,
       { beats: updatedBeats, subtitleMode: nextMode },
       usage,
     );

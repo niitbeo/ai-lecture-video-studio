@@ -112,6 +112,7 @@
   function loadCharData(ch, baseUrl) {
     var inline = global.__HANZI_INLINE_DATA__ || {};
     if (inline[ch]) return Promise.resolve(inline[ch]);
+    if (global.__HANZI_OFFLINE__) return Promise.resolve(null);
     if (_cache[ch]) return Promise.resolve(_cache[ch]);
     var root = baseUrl || global.__STUDIO_API_ORIGIN__ || detectScriptOrigin() || '';
     var url = root + '/api/vendor/hanzi/' + encodeURIComponent(ch);
@@ -130,11 +131,7 @@
   }
 
   function extractCjkChars(str) {
-    var arr = Array.from(String(str || '').trim());
-    var cjk = arr.filter(function (c) { return /[\u3400-\u9fff\uf900-\ufaff]/.test(c); });
-    if (cjk.length > 0) return cjk.slice(0, 4);
-    var nonWs = arr.filter(function (c) { return !/\s/.test(c); });
-    return nonWs.length > 0 ? nonWs.slice(0, 4) : ['好'];
+    return Array.from(String(str || '')).filter(function (ch) { return /\p{Script=Han}/u.test(ch); });
   }
 
   /**
@@ -172,41 +169,35 @@
 
     var charSpecs = [];
     var rawList = Array.isArray(opts.chars) ? opts.chars : Array.isArray(opts.characters) ? opts.characters : Array.isArray(opts.items) ? opts.items : null;
-    if (rawList && rawList.length > 0) {
-      rawList.slice(0, 4).forEach(function (it) {
-        if (typeof it === 'string') {
-          var chs = extractCjkChars(it);
-          charSpecs.push({ char: chs[0], pinyin: '', meaning: '', radical: '' });
-        } else if (it && typeof it === 'object') {
-          var chOne = extractCjkChars(it.char || it.hanzi || it.text || it.word || '好')[0];
-          charSpecs.push({
-            char: chOne,
-            pinyin: String(it.pinyin || it.ruby || it.py || ''),
-            meaning: String(it.meaning || it.gloss || it.vi || it.sub || ''),
-            radical: String(it.radical || it.structure || it.note || ''),
-          });
-        }
+    var entries = rawList || [Object.assign({}, opts, { char: charStr || opts.char || opts.hanzi || opts.word })];
+    var invalidEntry = !entries.length;
+    entries.forEach(function (entry) {
+      var it = typeof entry === 'string' ? { char: entry } : (entry || {});
+      var chars = extractCjkChars(it.char || it.hanzi || it.word || it.text);
+      if (!chars.length) invalidEntry = true;
+      var pinyin = String(it.pinyin || it.ruby || it.py || '').trim();
+      var syllables = pinyin.split(/\s+/);
+      var gloss = String(it.meaning || it.gloss || it.vi || it.sub || '');
+      var radical = String(it.radical || it.structure || '');
+      chars.forEach(function (ch, i) {
+        var separate = syllables.length === chars.length;
+        // A word gloss or unsplit transcription belongs to the complete word.
+        var wordLabel = chars.length > 1 && i === 0 ? [chars.join(''), separate ? '' : pinyin, gloss, radical].filter(Boolean).join(' · ') : '';
+        charSpecs.push({ char: ch, pinyin: separate ? syllables[i] : chars.length === 1 ? pinyin : '',
+          meaning: chars.length === 1 ? gloss : wordLabel, radical: chars.length === 1 ? radical || it.note || '' : '' });
       });
-    } else {
-      var chars = extractCjkChars(charStr || opts.char || opts.hanzi || opts.word || '好');
-      var pyParts = String(opts.pinyin || opts.ruby || '').trim().split(/\s+/).filter(Boolean);
-      chars.forEach(function (c, idx) {
-        charSpecs.push({
-          char: c,
-          pinyin: chars.length === 1 ? String(opts.pinyin || opts.ruby || '') : (pyParts[idx] || ''),
-          meaning: chars.length === 1 ? String(opts.meaning || opts.vi || '') : '',
-          radical: chars.length === 1 ? String(opts.radical || opts.structure || '') : '',
-        });
-      });
+    });
+    if (invalidEntry) {
+      host.textContent = 'Thiếu chữ Hán trong dữ liệu của cảnh.';
+      host.setAttribute('data-hanzi-error', host.textContent);
+      return { setProgress: function () {}, update: function () {} };
     }
-    if (charSpecs.length === 0) {
-      charSpecs.push({ char: '好', pinyin: 'hǎo', meaning: 'Tốt / Đẹp', radical: 'Bộ Nữ 女' });
-    }
+    host.removeAttribute('data-hanzi-error');
 
     var count = charSpecs.length;
     var defaultSize = count === 1 ? 154 : count === 2 ? 128 : count === 3 ? 104 : 86;
     var size = opts.size ? Math.min(Number(opts.size) || defaultSize, count >= 3 ? 108 : count === 2 ? 136 : 172) : defaultSize;
-    var sharedMeaning = count > 1 ? String(opts.meaning || opts.vi || opts.translation || '') : '';
+    var sharedMeaning = String(opts.translation || (rawList && (opts.meaning || opts.vi)) || '');
     var sharedNote = String(opts.note || (count > 1 ? (opts.radical || opts.structure || '') : '') || '');
 
     host.innerHTML = '';
@@ -219,13 +210,28 @@
       cardBorder +
       ';font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;';
 
+    if (count >= 3) {
+      if (!opts.size) outer.setAttribute('data-hanzi-group', '');
+      if (!document.getElementById('hanzi-group-layout')) {
+        var layout = document.createElement('style');
+        layout.id = 'hanzi-group-layout';
+        layout.textContent = '[data-hanzi-char][hidden]{display:none!important}' +
+          '@media (orientation:portrait){[data-hanzi-group] [data-hanzi-row]{display:grid!important;' +
+          'grid-template-columns:repeat(2,minmax(0,1fr));justify-items:center}' +
+          '[data-hanzi-group] [data-hanzi-char]{width:clamp(86px,23vmin,156px);max-width:100%}' +
+          '[data-hanzi-row][data-single] [data-hanzi-char]:not([hidden]){grid-column:1/-1}' +
+          '[data-hanzi-group] [data-hanzi-char] svg{width:clamp(86px,23vmin,156px);max-width:100%}}';
+        document.head.appendChild(layout);
+      }
+    }
+
     // Top bar: title (if provided) + radical/stroke legend
     var headBar = document.createElement('div');
     headBar.style.cssText = 'width:100%;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;';
     var titleTxt = String(opts.title || (count > 1 ? 'Bút Thuận & Cấu Tạo Từ Hán Ngữ' : 'Quy Tắc Bút Thuận Ô Điền Tự (田字格)'));
     var titleSpan = document.createElement('span');
     titleSpan.style.cssText = 'font-size:12px;font-weight:800;color:' + ink + ';';
-    titleSpan.textContent = safeTrunc(titleTxt, 44);
+    titleSpan.textContent = titleTxt;
     headBar.appendChild(titleSpan);
 
     var legSpan = document.createElement('span');
@@ -240,13 +246,17 @@
     var row = document.createElement('div');
     row.style.cssText = 'width:100%;flex:1;display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:' + (count >= 3 ? '10px' : '16px') + ';';
 
+    row.setAttribute('data-hanzi-row', '');
     var boxControllers = [];
     var lastProgress = 0.88;
+    var pageSize = 4;
 
     charSpecs.forEach(function (spec) {
       var ch = spec.char;
       var wrap = document.createElement('div');
-      wrap.style.cssText = 'display:inline-flex;flex-direction:column;align-items:center;gap:5px;';
+      wrap.dataset.hanziChar = ch;
+      wrap.dataset.hanziStatus = 'loading';
+      wrap.style.cssText = 'display:inline-flex;flex-direction:column;align-items:center;gap:5px;max-width:100%;overflow-wrap:anywhere;text-align:center;';
 
       if (spec.pinyin) {
         var py = document.createElement('div');
@@ -313,7 +323,7 @@
       badgeRow.style.cssText = 'display:flex;align-items:center;justify-content:center;gap:6px;flex-wrap:wrap;';
       if (spec.meaning) {
         var meaningEl = document.createElement('span');
-        meaningEl.textContent = safeTrunc(spec.meaning, count >= 3 ? 14 : 22);
+        meaningEl.textContent = spec.meaning;
         meaningEl.style.cssText = 'font-size:11.5px;font-weight:800;color:' + ink + ';';
         badgeRow.appendChild(meaningEl);
       }
@@ -333,7 +343,7 @@
 
       if (spec.radical) {
         var radEl = document.createElement('div');
-        radEl.textContent = safeTrunc(spec.radical, count >= 3 ? 16 : 26);
+        radEl.textContent = spec.radical;
         radEl.style.cssText = 'font-size:10px;font-weight:700;color:' + muted + ';';
         footer.appendChild(radEl);
       }
@@ -341,6 +351,7 @@
       row.appendChild(wrap);
 
       var ctrl = {
+        wrap: wrap,
         strokeItems: [],
         tipDot: tipDot,
         badgeEl: badgeEl,
@@ -350,7 +361,22 @@
       boxControllers.push(ctrl);
 
       loadCharData(ch, opts && opts.apiOrigin).then(function (data) {
-        if (!data || !Array.isArray(data.strokes) || data.strokes.length === 0) return;
+        if (!data || !Array.isArray(data.strokes) || !data.strokes.length ||
+            !Array.isArray(data.medians) || data.medians.length !== data.strokes.length ||
+            !data.strokes.every(function (d) { return typeof d === 'string' && d.trim(); }) ||
+            !data.medians.every(function (points) {
+              return Array.isArray(points) && points.length >= 2 && points.every(function (pt) {
+                return Array.isArray(pt) && pt.length === 2 && pt.every(Number.isFinite);
+              });
+            })) {
+          wrap.dataset.hanziStatus = 'missing';
+          var warning = document.createElement('span');
+          warning.textContent = 'Thiếu dữ liệu thứ tự nét của ' + ch;
+          warning.setAttribute('data-hanzi-error', warning.textContent);
+          wrap.appendChild(warning);
+          return;
+        }
+        wrap.dataset.hanziStatus = 'ready';
         if (fallbackText.parentNode) fallbackText.parentNode.removeChild(fallbackText);
         var radSet = {};
         (data.radStrokes || []).forEach(function (idx) { radSet[idx] = true; });
@@ -372,7 +398,7 @@
           var medPath = medianToPath(med);
           var color = radSet[idx] ? radicalColor : strokeColor;
           var brush = makeEl('path', {
-            d: medPath || d,
+            d: medPath,
             fill: 'none',
             stroke: color,
             'stroke-width': '165',
@@ -382,10 +408,9 @@
             opacity: '0',
           });
           charLayer.insertBefore(brush, tipDot);
-          var len = 900;
-          try {
-            len = Math.max(120, brush.getTotalLength());
-          } catch (e) {}
+          var len = med.slice(1).reduce(function (length, pt, i) {
+            return length + Math.hypot(pt[0] - med[i][0], pt[1] - med[i][1]);
+          }, 0);
           brush.setAttribute('stroke-dasharray', String(len));
           brush.setAttribute('stroke-dashoffset', String(len));
           ctrl.strokeItems.push({ brush: brush, len: len, med: med });
@@ -403,13 +428,13 @@
       if (sharedMeaning) {
         var sm = document.createElement('div');
         sm.style.cssText = 'font-size:12.5px;font-weight:800;color:' + ink + ';';
-        sm.textContent = 'Nghĩa: ' + safeTrunc(sharedMeaning, 54);
+        sm.textContent = 'Nghĩa: ' + sharedMeaning;
         bot.appendChild(sm);
       }
       if (sharedNote) {
         var sn = document.createElement('div');
         sn.style.cssText = 'font-size:10.5px;font-weight:700;color:' + muted + ';';
-        sn.textContent = safeTrunc(sharedNote, 68);
+        sn.textContent = sharedNote;
         bot.appendChild(sn);
       }
       outer.appendChild(bot);
@@ -422,7 +447,10 @@
       var totalBoxes = Math.max(1, boxControllers.length);
       var globalNorm = Math.max(0, Math.min(1, (lastProgress - 0.03) / 0.70));
 
+      var activeBox = Math.min(totalBoxes - 1, Math.floor(globalNorm * totalBoxes));
+      row.toggleAttribute('data-single', totalBoxes - Math.floor(activeBox / pageSize) * pageSize === 1);
       boxControllers.forEach(function (ctrl, bIdx) {
+        ctrl.wrap.hidden = Math.floor(bIdx / pageSize) !== Math.floor(activeBox / pageSize);
         var boxStart = bIdx / totalBoxes;
         var boxEnd = (bIdx + 1) / totalBoxes;
         var boxNorm = Math.max(0, Math.min(1, (globalNorm - boxStart) / Math.max(0.001, boxEnd - boxStart)));
@@ -462,7 +490,7 @@
           ctrl.tipDot.setAttribute('opacity', '0');
         }
         if (ctrl.badgeEl) {
-          ctrl.badgeEl.textContent = 'Nét ' + Math.max(1, completedCount) + '/' + n;
+          ctrl.badgeEl.textContent = 'Nét ' + completedCount + '/' + n;
         }
       });
     }

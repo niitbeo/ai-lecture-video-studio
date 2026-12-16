@@ -665,8 +665,8 @@
         var lx = isVerticalEdge ? (mx + lblW / 2 + 12) : mx;
         var ly = isVerticalEdge ? my : Math.max(16, my - 13);
         // Clamp pill strictly inside SVG viewBox so top/right edge pills are NEVER clipped
-        lx = Math.max(lblW / 2 + 8, Math.min(vbW - lblW / 2 - 8, lx));
-        ly = Math.max(14, Math.min(vbH - 14, ly));
+        lx = Math.max(lblW / 2 + 8, Math.min(W - lblW / 2 - 8, lx));
+        ly = Math.max(14, Math.min(H - 14, ly));
         labelLayer.appendChild(makeEl('rect', {
           x: (lx - lblW / 2).toFixed(1), y: (ly - 9).toFixed(1),
           width: lblW.toFixed(1), height: '18', rx: '9',
@@ -694,7 +694,15 @@
       }
     }
 
-    // Draw every node card/circle with mathematically centered TechIcons + crisp bottom label (strictly fitted inside card!)
+    function mountNodeIcon(group, spec, x, y) {
+      var options = { x: x, y: y, size: iconSize, centered: true, localCoordinates: true, skipUnknown: true };
+      function mount(name) {
+        return name && ((global.TechIcons && global.TechIcons.mountSvg(group, name, options)) ||
+          (global.DomainIcons && global.DomainIcons.mountSvg(group, name, options)));
+      }
+      return mount(spec.label) || mount(spec.icon);
+    }
+
     var fitTargets = [];
     for (var ni = 0; ni < nodesIn.length; ni++) {
       var item = nodeMap[nodesIn[ni].id];
@@ -713,11 +721,7 @@
           fill: cardBg, stroke: item.color, 'stroke-width': '2.4',
         }));
         // Mount icon EXACTLY at circle center (cx, cy)!
-        if (global.TechIcons && typeof global.TechIcons.mountSvg === 'function') {
-          global.TechIcons.mountSvg(ng, sp.icon || 'server', {
-            x: item.cx, y: item.cy, size: iconSize, centered: true,
-          });
-        }
+        mountNodeIcon(ng, sp, item.cx, item.cy);
         // Label cleanly BELOW circle (zero overlap!)
         var cLbl = makeEl('text', {
           x: item.cx.toFixed(1), y: (item.cy + item.r + 18).toFixed(1),
@@ -747,11 +751,7 @@
           'stroke-opacity': '0.92',
         }));
         var iconY = sp.sublabel ? (item.cy - 17) : (item.cy - 12);
-        if (global.TechIcons && typeof global.TechIcons.mountSvg === 'function') {
-          global.TechIcons.mountSvg(ng, sp.icon || 'server', {
-            x: item.cx, y: iconY, size: iconSize, centered: true,
-          });
-        }
+        mountNodeIcon(ng, sp, item.cx, iconY);
         var lblFs = compact ? 10.5 : 11.5;
         var nLbl = makeEl('text', {
           x: item.cx.toFixed(1),
@@ -817,7 +817,38 @@
   }
 
   // ---- Database Entity-Relationship Diagram (ERD with PK/FK & Crow's Foot Cardinality) ----
+  var erdObservers = new WeakMap();
   function erdDiagram(target, opts) {
+    var host = elOf(target);
+    var view = drawErdSchema(host, opts);
+    if (!host || !view.svg) return view;
+    var previous = erdObservers.get(host);
+    if (previous) previous.disconnect();
+    var progress = 0;
+    function sizeKey() {
+      return host.clientWidth + '/' + window.innerWidth + '/' + window.innerHeight;
+    }
+    var size = sizeKey();
+    function reflow() {
+      if (!host.contains(view.svg) || host.clientWidth === 0 || sizeKey() === size) return;
+      size = sizeKey();
+      view = drawErdSchema(host, opts);
+      view.setProgress(progress);
+    }
+    if (typeof ResizeObserver !== 'undefined') {
+      var observer = new ResizeObserver(reflow);
+      observer.observe(host);
+      erdObservers.set(host, observer);
+    }
+    function seek(p) {
+      progress = p;
+      reflow();
+      view.setProgress(p);
+    }
+    return { get svg() { return view.svg; }, setProgress:seek, update:seek };
+  }
+
+  function drawErdSchema(target, opts) {
     var host = typeof target === 'string' ? document.querySelector(target) : target;
     if (!host) return { setProgress: function () {}, update: function () {} };
     var NS = 'http://www.w3.org/2000/svg';
@@ -832,219 +863,219 @@
     else {
       try {
         var m = (getComputedStyle(document.body).backgroundColor || '').match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/i);
-        if (m) isDark = (0.299 * +m[1] + 0.587 * +m[2] + 0.114 * +m[3]) < 130;
+        if (m && !/rgba\([^)]*,\s*0\s*\)/.test(getComputedStyle(document.body).backgroundColor)) isDark = (0.299 * +m[1] + 0.587 * +m[2] + 0.114 * +m[3]) < 130;
       } catch (_) {}
     }
 
-    var title = (opts && opts.title) || 'Sơ đồ Thực thể Quan hệ (ERD · Crow\'s Foot)';
-    var tables = (opts && Array.isArray(opts.tables) && opts.tables.length)
-      ? opts.tables.slice(0, 4)
-      : [
-          { id: 'users', name: 'USERS', cols: [{ name: 'user_id', type: 'UUID', key: 'PK' }, { name: 'email', type: 'VARCHAR' }, { name: 'full_name', type: 'VARCHAR' }] },
-          { id: 'orders', name: 'ORDERS', cols: [{ name: 'order_id', type: 'UUID', key: 'PK' }, { name: 'user_id', type: 'UUID', key: 'FK' }, { name: 'total_vnd', type: 'DECIMAL' }, { name: 'created_at', type: 'TIMESTAMP' }] },
-          { id: 'items', name: 'ORDER_ITEMS', cols: [{ name: 'item_id', type: 'UUID', key: 'PK' }, { name: 'order_id', type: 'UUID', key: 'FK' }, { name: 'qty', type: 'INT' }] },
-        ];
-    var relations = (opts && Array.isArray(opts.relations))
-      ? opts.relations
-      : [
-          { from: 'users', to: 'orders', card: '1:N', label: 'đặt' },
-          { from: 'orders', to: 'items', card: '1:N', label: 'gồm' },
-        ];
+    opts = opts || {};
+    var tables = opts.tables;
+    var relations = opts.relations === undefined ? [] : opts.relations;
+    function invalid(message) { throw new Error('FlowLayout.erdDiagram: ' + message); }
+    if (!Array.isArray(tables) || !tables.length) invalid('Thiếu bảng từ học liệu.');
+    if (!Array.isArray(relations)) invalid('Danh sách quan hệ không hợp lệ.');
 
-    var bg = isDark ? '#0B1324' : '#FFFFFF';
-    var cardBg = isDark ? '#111C33' : '#F8FAFC';
-    var headBg = isDark ? '#1E3A5F' : '#0F172A';
-    var border = isDark ? 'rgba(148,163,184,0.28)' : '#CBD5E1';
-    var ink = isDark ? '#F8FAFC' : '#0F172A';
-    var muted = isDark ? '#94A3B8' : '#64748B';
-
-    // Spacious DataGrip / dbdiagram.io geometry so Crow's Foot forks & 1:N badges NEVER crowd or touch table walls!
-    var n = tables.length;
-    var isGrid2x2 = n >= 4;
-    var vbW = isGrid2x2 ? 700 : n === 3 ? 820 : 650;
-    var vbH = isGrid2x2 ? 372 : n === 3 ? 324 : 304;
-    host.innerHTML = '';
-    var svg = mk('svg', {
-      viewBox: '0 0 ' + vbW + ' ' + vbH, width: '100%', height: '100%', preserveAspectRatio: 'xMidYMid meet',
-      style: 'display:block;border-radius:12px;background:' + bg + ';border:1px solid ' + border + ';font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;',
+    // Resolve supplied identities before replacing the scene. Use table headers
+    // as anchors when the lesson specifies a relationship only between entities.
+    var byId = new Map();
+    var byName = new Map();
+    var entities = tables.map(function (table) {
+      if (!table || !(table.id || table.name)) invalid('Bảng thiếu tên hoặc mã.');
+      var id = String(table.id || table.name);
+      var name = String(table.name || id);
+      if (byId.has(id)) invalid('Trùng mã bảng ' + id);
+      var cols = table.cols === undefined ? [] : table.cols;
+      if (!Array.isArray(cols)) invalid('Các cột của ' + name + ' không hợp lệ.');
+      var fields = new Map();
+      cols.forEach(function (col, i) {
+        if (!col || !col.name || fields.has(String(col.name))) invalid('Cột thiếu tên hoặc trùng trong ' + name);
+        fields.set(String(col.name), i);
+      });
+      var entity = { id: id, name: name, cols: cols, fields: fields };
+      byId.set(id, entity);
+      byName.set(name, byName.has(name) ? null : entity);
+      return entity;
     });
-
-    svg.appendChild(mk('text', { x: 20, y: 24, fill: ink, 'font-size': '12.5', 'font-weight': '800' }, title));
-    svg.appendChild(mk('text', { x: vbW - 20, y: 24, 'text-anchor': 'end', fill: '#0284C7', 'font-size': '10.6', 'font-weight': '800' }, 'PK: Khóa chính · FK: Khóa ngoại'));
-
-    var padX = isGrid2x2 ? 26 : n === 3 ? 20 : 30;
-    var gapX = isGrid2x2 ? 116 : n === 3 ? 114 : 134;
-    var colsPerRow = isGrid2x2 ? 2 : Math.max(1, n);
-    var tW = n === 1 ? 260 : Math.floor((vbW - padX * 2 - gapX * (colsPerRow - 1)) / colsPerRow);
-    var boxMap = {};
-    var tblEls = [];
-
-    tables.forEach(function (tb, idx) {
-      var colIdx = isGrid2x2 ? idx % 2 : idx;
-      var rowIdx = isGrid2x2 ? Math.floor(idx / 2) : 0;
-      var x = n === 1 ? Math.round((vbW - tW) / 2) : padX + colIdx * (tW + gapX);
-      var maxCols = isGrid2x2 ? 3 : 5;
-      var cols = (tb.cols || []).slice(0, maxCols);
-      var rowH = isGrid2x2 ? 25 : 28;
-      var headH = isGrid2x2 ? 26 : 30;
-      var tH = headH + cols.length * rowH + 8;
-      var y = isGrid2x2
-        ? (rowIdx === 0 ? 44 : 204)
-        : Math.round((vbH - tH) / 2) + 6;
-
-      var pkRowY = null;
-      var fkRows = [];
-      var colRowYMap = {};
-      cols.forEach(function (col, ci) {
-        var cyRow = y + headH + ci * rowH + rowH * 0.5;
-        var k = String(col.key || '').toUpperCase();
-        var cName = String(col.name || '').toLowerCase();
-        if (cName) colRowYMap[cName] = cyRow;
-        if (k === 'PK' && pkRowY === null) pkRowY = cyRow;
-        if (k === 'FK') fkRows.push({ name: cName, y: cyRow });
-      });
-
-      var info = {
-        x: x, y: y, w: tW, h: tH, cy: y + tH / 2,
-        pkName: '',
-        pkY: pkRowY !== null ? pkRowY : y + headH + rowH * 0.5,
-        fkRows: fkRows,
-        colRowYMap: colRowYMap,
-      };
-      cols.forEach(function (col) {
-        if (!info.pkName && String(col.key || '').toUpperCase() === 'PK') {
-          info.pkName = String(col.name || '').toLowerCase();
-        }
-      });
-      boxMap[String(tb.id || tb.name)] = info;
-      if (tb.name) boxMap[String(tb.name)] = info;
-
-      var g = mk('g', { opacity: '1' });
-      g.appendChild(mk('rect', { x: x, y: y, width: tW, height: tH, rx: 9, fill: cardBg, stroke: border, 'stroke-width': '1.4' }));
-      g.appendChild(mk('path', {
-        d: 'M ' + (x + 9) + ' ' + y + ' H ' + (x + tW - 9) + ' Q ' + (x + tW) + ' ' + y + ' ' + (x + tW) + ' ' + (y + 9) + ' V ' + (y + headH) + ' H ' + x + ' V ' + (y + 9) + ' Q ' + x + ' ' + y + ' ' + (x + 9) + ' ' + y + ' Z',
-        fill: headBg,
-      }));
-      g.appendChild(mk('text', { x: x + tW / 2, y: y + headH * 0.64, 'text-anchor': 'middle', fill: '#F8FAFC', 'font-size': '11.4', 'font-weight': '900', 'letter-spacing': '0.03em' }, String(tb.name || tb.id)));
-
-      cols.forEach(function (col, ci) {
-        var ry = y + headH + ci * rowH;
-        if (ci > 0) g.appendChild(mk('line', { x1: x + 8, y1: ry, x2: x + tW - 8, y2: ry, stroke: border, 'stroke-width': '0.8' }));
-        var key = String(col.key || '').toUpperCase();
-        var nameX = x + 11;
-        if (key === 'PK' || key === 'FK') {
-          g.appendChild(mk('rect', { x: x + 9, y: ry + (rowH - 15) / 2, width: 24, height: 15, rx: 3.5, fill: key === 'PK' ? '#F59E0B' : '#0284C7' }));
-          g.appendChild(mk('text', { x: x + 21, y: ry + rowH * 0.63, 'text-anchor': 'middle', fill: '#FFFFFF', 'font-size': '8.4', 'font-weight': '900' }, key));
-          nameX = x + 38;
-        }
-        var rawType = String(col.type || '').trim();
-        var dispType = rawType.length <= 10 ? rawType : rawType.replace(/\([^)]*\)/g, '').slice(0, 10);
-        g.appendChild(mk('text', { x: nameX, y: ry + rowH * 0.64, fill: ink, 'font-size': '10.2', 'font-weight': key ? '800' : '600' }, String(col.name || '').slice(0, 14)));
-        g.appendChild(mk('text', { x: x + tW - 9, y: ry + rowH * 0.64, 'text-anchor': 'end', fill: muted, 'font-size': '8.4', 'font-weight': '700' }, dispType));
-      });
-
-      svg.appendChild(g);
-      tblEls.push({ el: g, idx: idx });
-    });
-
-    // Draw spacious PK -> FK Crow's Foot cardinality connectors (rendered behind or cleanly anchored to table walls)
-    var relG = mk('g', { opacity: '1' });
-    relations.forEach(function (rel, rIdx) {
-      var a = boxMap[String(rel.from)];
-      var b = boxMap[String(rel.to)];
-      if (!a || !b || a === b) return;
-
-      // Match exact PK row on parent -> FK row on child when available!
-      var y1 = a.pkY || a.cy;
-      var matchedFk = null;
-      if (a.pkName && b.colRowYMap[a.pkName]) {
-        matchedFk = b.colRowYMap[a.pkName];
-      } else if (b.fkRows && b.fkRows.length > 0) {
-        matchedFk = b.fkRows[Math.min(rIdx, b.fkRows.length - 1)].y;
+    function endpoint(rel, side) {
+      var id = String(rel[side]);
+      var entity = byId.get(id) || byName.get(id);
+      if (!entity) invalid('Không xác định được bảng ' + id);
+      var column = rel[side + 'Column'];
+      var index = -1;
+      if (column != null) {
+        index = entity.fields.get(String(column));
+        if (index === undefined) invalid('Thiếu cột ' + entity.name + '.' + column);
       }
-      var y2 = matchedFk !== null ? matchedFk : b.cy;
-
-      var sameColumnStack = Math.abs(a.x - b.x) < 20;
-      var card = String(rel.card || '1:N').toUpperCase();
-      var cleanedLbl = rel.label ? String(rel.label).replace(/\s*\(\s*1\s*[-–:]\s*[nNmM1]\s*\)\s*$/i, '').trim() : '';
-      var shortLbl = cleanedLbl && cleanedLbl.toUpperCase() !== card ? cleanedLbl.slice(0, 14) : '';
-
-      if (sameColumnStack) {
-        // Vertical corridor between top row & bottom row in 2x2 grid
-        var vx = a.x + a.w * 0.5;
-        var vy1 = a.y < b.y ? a.y + a.h : a.y;
-        var vy2 = a.y < b.y ? b.y : b.y + b.h;
-        var vdir = vy2 >= vy1 ? 1 : -1;
-        relG.appendChild(mk('line', { x1: vx, y1: vy1, x2: vx, y2: vy2, stroke: '#2563EB', 'stroke-width': '2.1' }));
-        relG.appendChild(mk('line', { x1: vx - 7, y1: vy1 + vdir * 9, x2: vx + 7, y2: vy1 + vdir * 9, stroke: '#2563EB', 'stroke-width': '2.1' }));
-        if (card.indexOf('N') !== -1 || card.indexOf('M') !== -1) {
-          relG.appendChild(mk('line', { x1: vx, y1: vy2 - vdir * 12, x2: vx - 8, y2: vy2 - vdir * 1, stroke: '#2563EB', 'stroke-width': '2.1' }));
-          relG.appendChild(mk('line', { x1: vx, y1: vy2 - vdir * 12, x2: vx + 8, y2: vy2 - vdir * 1, stroke: '#2563EB', 'stroke-width': '2.1' }));
-        }
-        var vmy = (vy1 + vy2) / 2;
-        relG.appendChild(mk('rect', { x: vx - 19, y: vmy - 8, width: 38, height: 16, rx: 8, fill: '#2563EB' }));
-        relG.appendChild(mk('text', { x: vx, y: vmy + 3.2, 'text-anchor': 'middle', fill: '#FFFFFF', 'font-size': '8.8', 'font-weight': '800' }, card));
-        return;
-      }
-
-      var dir = b.x >= a.x ? 1 : -1;
-      var x1 = dir > 0 ? a.x + a.w : a.x;
-      var x2 = dir > 0 ? b.x : b.x + b.w;
-      var mx = (x1 + x2) / 2;
-      var dy = y2 - y1;
-      var pathD;
-      if (Math.abs(dy) <= 4) {
-        pathD = 'M ' + x1 + ' ' + y1.toFixed(1) + ' L ' + x2 + ' ' + y2.toFixed(1);
-      } else {
-        var r = Math.min(10, Math.abs(dy) * 0.45, Math.abs(x2 - x1) * 0.2);
-        var sy = dy > 0 ? 1 : -1;
-        pathD =
-          'M ' + x1 + ' ' + y1.toFixed(1) +
-          ' H ' + (mx - dir * r).toFixed(1) +
-          ' Q ' + mx.toFixed(1) + ' ' + y1.toFixed(1) + ' ' + mx.toFixed(1) + ' ' + (y1 + sy * r).toFixed(1) +
-          ' V ' + (y2 - sy * r).toFixed(1) +
-          ' Q ' + mx.toFixed(1) + ' ' + y2.toFixed(1) + ' ' + (mx + dir * r).toFixed(1) + ' ' + y2.toFixed(1) +
-          ' H ' + x2;
-      }
-      relG.appendChild(mk('path', { d: pathD, fill: 'none', stroke: '#2563EB', 'stroke-width': '2.1', 'stroke-linecap': 'round' }));
-
-      // "1" tick bar cleanly spaced 10px from source table wall
-      relG.appendChild(mk('line', { x1: x1 + dir * 10, y1: y1 - 7.5, x2: x1 + dir * 10, y2: y1 + 7.5, stroke: '#2563EB', 'stroke-width': '2.1' }));
-
-      // Crow's Foot "N" 3-prong fork cleanly landing on destination FK row
-      if (card.indexOf('N') !== -1 || card.indexOf('M') !== -1) {
-        relG.appendChild(mk('line', { x1: x2 - dir * 13, y1: y2, x2: x2 - dir * 1, y2: y2 - 8.5, stroke: '#2563EB', 'stroke-width': '2.1', 'stroke-linecap': 'round' }));
-        relG.appendChild(mk('line', { x1: x2 - dir * 13, y1: y2, x2: x2 - dir * 1, y2: y2 + 8.5, stroke: '#2563EB', 'stroke-width': '2.1', 'stroke-linecap': 'round' }));
-      } else {
-        relG.appendChild(mk('line', { x1: x2 - dir * 10, y1: y2 - 7.5, x2: x2 - dir * 10, y2: y2 + 7.5, stroke: '#2563EB', 'stroke-width': '2.1' }));
-      }
-
-      var my = (y1 + y2) / 2;
-      var badgeY = Math.abs(dy) <= 14 ? my - 21 : my - 8;
-      relG.appendChild(mk('rect', { x: mx - 20, y: badgeY, width: 40, height: 16.5, rx: 8, fill: '#2563EB', stroke: bg, 'stroke-width': '1.5' }));
-      relG.appendChild(mk('text', { x: mx, y: badgeY + 11.4, 'text-anchor': 'middle', fill: '#FFFFFF', 'font-size': '8.8', 'font-weight': '800' }, card));
-      if (shortLbl) {
-        var lblY = Math.abs(dy) <= 14 ? my + 17 : Math.min(y1, y2) - 9;
-        var lblW = Math.min(gapX - 18, Math.max(38, shortLbl.length * 5.8 + 10));
-        relG.appendChild(mk('rect', { x: mx - lblW / 2, y: lblY - 10, width: lblW, height: 13.5, rx: 4, fill: bg, opacity: '0.94' }));
-        relG.appendChild(mk('text', { x: mx, y: lblY, 'text-anchor': 'middle', fill: muted, 'font-size': '8.8', 'font-weight': '700' }, shortLbl));
-      }
-    });
-    svg.appendChild(relG);
-
-    svg.appendChild(mk('text', { x: 20, y: vbH - 12, fill: muted, 'font-size': '9.6', 'font-weight': '700' },
-      'Crow\'s Foot: Vạch đứng = Một (1) · Ba nhánh chẽ = Nhiều (N) · Khóa ngoại FK tham chiếu PK'));
-    host.appendChild(svg);
-
-    function setProgressE(p) {
-      var cl = Math.max(0, Math.min(1, Number(p) || 0));
-      tblEls.forEach(function (t) {
-        t.el.setAttribute('opacity', Math.max(0.25, Math.min(1, (cl + 0.18 - t.idx * 0.16) / 0.25)).toFixed(2));
-      });
-      relG.setAttribute('opacity', Math.max(0.2, Math.min(1, (cl - 0.35) / 0.28)).toFixed(2));
+      return { entity: entity, index: index };
     }
-    setProgressE(0.92);
-    return { setProgress: setProgressE, update: setProgressE };
+    var links = relations.map(function (rel) {
+      if (!rel || rel.from == null || rel.to == null) invalid('Quan hệ thiếu bảng nguồn hoặc bảng đích.');
+      return { from: endpoint(rel, 'from'), to: endpoint(rel, 'to'),
+        label: String(rel.label || ''), card: String(rel.card || '').trim() };
+    });
+
+    var ink = isDark ? '#f8fafc' : '#132237';
+    var surface = isDark ? '#172439' : '#ffffff';
+    var bg = isDark ? '#0d1829' : '#f4f8fb';
+    var muted = isDark ? '#c6d6e8' : '#40546c';
+    var border = isDark ? '#425774' : '#b6c9d7';
+    var palette = isDark ? ['#5eead4','#93c5fd','#fdba74','#d8b4fe'] : ['#00695c','#2254a2','#944400','#70409b'];
+    var ctx = document.createElement('canvas').getContext('2d');
+    function measure(value, size, weight) {
+      ctx.font = weight + ' ' + size + 'px system-ui, sans-serif';
+      return Math.ceil(ctx.measureText(String(value)).width);
+    }
+    function keyText(col) {
+      return Array.isArray(col.key) ? col.key.join('/') : String(col.key || '');
+    }
+    var keyW = 0, nameW = 0, typeW = 0, tableW = 162;
+    entities.forEach(function (table) {
+      tableW = Math.max(tableW, measure(table.name, 14, 700) + 28);
+      table.cols.forEach(function (col) {
+        keyW = Math.max(keyW, measure(keyText(col), 10, 700));
+        nameW = Math.max(nameW, measure(col.name, 13, 500));
+        typeW = Math.max(typeW, measure(col.type || '', 12, 500));
+      });
+    });
+    tableW = Math.max(tableW, keyW + nameW + typeW + 44);
+    var head = 28, row = 23, left = 12;
+    var corridor = links.length ? 38 + 15 * links.length : 12;
+    // The Studio may render a 1080px iframe scaled down to a 360px phone.
+    // Compute the layout in presentation units, then scale the assembled SVG.
+    var unitScale = Math.max(1, window.innerWidth / (isPortrait() ? 300 : 760));
+    var available = (host.clientWidth || 640) / unitScale;
+    var stackedTypes = tableW + corridor + left > available;
+    if (stackedTypes) {
+      row = 38;
+      tableW = keyW + Math.max(nameW,typeW) + 26;
+      entities.forEach(function (table) { tableW = Math.max(tableW, measure(table.name,14,700)+20); });
+    }
+    var diagramW = left + tableW + corridor;
+    var split = links.length > 0 && available >= diagramW + 250;
+    var width = Math.max(diagramW, available);
+    var legendX = split ? diagramW + 8 : left;
+    var svg = mk('svg', { role: 'img', 'data-erd-schema':'', 'aria-label': opts.title || 'Sơ đồ thực thể và quan hệ',
+      style: 'display:block;font-family:system-ui,sans-serif;background:' + bg });
+    function put(parent, tag, attrs, value) {
+      var node = mk(tag, attrs, value);
+      parent.appendChild(node);
+      return node;
+    }
+    function label(parent, x, y, value, size, weight, color, extra) {
+      return put(parent, 'text', Object.assign({ x: x, y: y, fill: color, 'font-size': size, 'font-weight': weight }, extra), value);
+    }
+    function wrap(value, max, size, weight) {
+      var lines = [''];
+      String(value).split(/\s+/).forEach(function (word) {
+        var last = lines.length - 1;
+        var line = lines[last] ? lines[last] + ' ' + word : word;
+        if (lines[last] && measure(line, size, weight) > max) lines.push(word);
+        else lines[last] = line;
+      });
+      return lines;
+    }
+    var y = 22;
+    wrap(opts.title || 'Sơ đồ thực thể và quan hệ', width - 24, 16, 700).forEach(function (line) {
+      label(svg, left, y, line, 16, 700, ink);
+      width = Math.max(width, left * 2 + measure(line, 16, 700));
+      y += 20;
+    });
+    var start = y + 4;
+    var edgeLayer = put(svg, 'g', {});
+    entities.forEach(function (table) {
+      table.y = y;
+      var h = head + row * table.cols.length;
+      var g = put(svg, 'g', { 'data-erd-table': table.id });
+      table.element = g;
+      put(g, 'rect', { x:left, y:y, width:tableW, height:h, rx:5, fill:surface, stroke:border });
+      table.element = g;
+      put(g, 'rect', { x:left, y:y, width:tableW, height:head, rx:5, fill:isDark?'#244562':'#203d56' });
+      label(g,left+9,y+19,table.name,14,700,'#ffffff');
+      table.cols.forEach(function (col, i) {
+        var cy = y + head + row * (i + 0.5);
+        if (i) put(g,'line',{x1:left+7,x2:left+tableW-7,y1:cy-row/2,y2:cy-row/2,stroke:border,'stroke-width':0.5});
+        var baseline = cy + 4 - (stackedTypes ? 6 : 0);
+        if (keyText(col)) label(g,left+8,baseline,keyText(col),10,700,palette[0]);
+        label(g,left+keyW+16,baseline,col.name,13,500,ink,{'data-erd-column':col.name});
+        label(g,stackedTypes ? left+keyW+16 : left+tableW-8,stackedTypes ? baseline+15 : baseline,col.type || '',12,500,muted,{'text-anchor':stackedTypes?'start':'end'});
+      });
+      y += h + 16;
+    });
+    var legendY = split ? start + 4 : y + 7;
+    function anchor(end) {
+      return end.entity.y + (end.index === -1 ? head / 2 : head + row * (end.index + 0.5) - (stackedTypes ? 6 : 0));
+    }
+    function endpointLabel(end) {
+      return end.entity.name + (end.index === -1 ? '' : '.' + end.entity.cols[end.index].name);
+    }
+    function marker(g, x, cy, code, color) {
+      if (!/^(1|N|M|\*)$/i.test(code)) return;
+      var mark = put(g,'g',{'data-erd-marker':code,stroke:color,'stroke-width':1.7});
+      if (code === '1') put(mark,'line',{x1:x+7,x2:x+7,y1:cy-5,y2:cy+5});
+      else [-5,5].forEach(function (dy) {
+        put(mark,'line',{x1:x+11,x2:x,y1:cy,y2:cy+dy});
+      });
+    }
+    links.forEach(function (rel, i) {
+      var x = left + tableW, lane = x + 25 + 15 * i;
+      var a = anchor(rel.from), b = anchor(rel.to);
+      if (a === b) { a -= 4; b += 4; }
+      var color = palette[i % palette.length];
+      var g = put(edgeLayer,'g',{'data-erd-edge':i});
+      var path = 'M ' + x + ' ' + a + ' H ' + lane + ' V ' + b + ' H ' + x;
+      put(g,'path',{d:path,stroke:color,fill:'none','stroke-width':1.7});
+      // Unknown or optional cardinalities remain visible verbatim in the key.
+      var sides = rel.card.split(/\s*[:\-–]\s*/);
+      if (sides.length === 2) {
+        marker(g,x,a,sides[0],color);
+        marker(g,x,b,sides[1],color);
+      }
+      var mid = (a+b)/2;
+      put(g,'circle',{cx:lane,cy:mid,r:7.5,fill:color});
+      label(g,lane,mid+3.3,i+1,9,700,bg,{'text-anchor':'middle'});
+      label(svg,legendX,legendY,i+1,12,700,color);
+      var lines = [endpointLabel(rel.from) + ' → ' + endpointLabel(rel.to)];
+      if (rel.label) lines.push(rel.label);
+      if (rel.card) lines.push(rel.card);
+      lines.forEach(function (line) {
+        wrap(line, width-legendX-34, 12, 500).forEach(function (part) {
+          label(svg,legendX+20,legendY,part,12,500,ink,rel.card && line === rel.card ? {'data-erd-card':i} : {});
+          width=Math.max(width,legendX+32+measure(part,12,500));
+          legendY += 17;
+        });
+      });
+      legendY += 9;
+    });
+    var height = Math.max(y, legendY) + 8;
+    var frame = document.createElement('div');
+    frame.setAttribute('data-vendor-viz','erd');
+    frame.style.cssText = 'width:100%;min-width:0;max-width:100%;height:100%;overflow:auto!important;contain:layout paint;background:'+bg;
+    // The slide shell can give its content an auto height in portrait. Cap the
+    // scrolling viewport there so the entire stage is not scaled to the tall SVG.
+    frame.style.setProperty('max-height', Math.round((window.innerHeight || 540)*0.7)+'px', 'important');
+    svg.setAttribute('viewBox','0 0 '+width+' '+height);
+    // Keep text legible in a phone viewport. Playback visits the entire schema;
+    // scrolling also allows independent inspection while paused.
+    var fit = Math.min(available/width, (host.clientHeight || height)/(height*unitScale));
+    var scale = unitScale * Math.min(1, Math.max(0.86,fit));
+    svg.style.setProperty('max-width','none','important');
+    svg.style.setProperty('max-height','none','important');
+    svg.style.setProperty('width',Math.ceil(width*scale)+'px','important');
+    svg.style.setProperty('height',Math.ceil(height*scale)+'px','important');
+    svg.setAttribute('width',Math.ceil(width*scale));
+    svg.setAttribute('height',Math.ceil(height*scale));
+    frame.appendChild(svg);
+    host.replaceChildren(frame);
+    function setProgressE(value) {
+      var p = Math.max(0,Math.min(1,Number(value)||0));
+      var active = Math.min(entities.length - 1, Math.floor(p * entities.length));
+      entities.forEach(function (table, i) {
+        table.element.firstElementChild.setAttribute('stroke', i === active ? palette[0] : border);
+        table.element.firstElementChild.setAttribute('stroke-width', i === active ? 2 : 1);
+      });
+      frame.scrollTop = p * Math.max(0,frame.scrollHeight-frame.clientHeight);
+    }
+    setProgressE(0);
+    return { svg:svg, setProgress:setProgressE, update:setProgressE };
   }
 
   global.FlowLayout = {

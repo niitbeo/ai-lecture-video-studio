@@ -251,49 +251,55 @@
     },
   };
 
+  var aliases = {
+    'tim': 'heart', 'trái tim': 'heart',
+    'lung': 'lungs', 'phổi': 'lungs', 'phoi': 'lungs',
+    'adn': 'dna',
+    'tế bào': 'cell', 'te bao': 'cell', 'tebao': 'cell',
+    'vi rút': 'virus',
+    'viên thuốc': 'pill',
+    'ống nghe': 'stethoscope',
+    'kính hiển vi': 'microscope',
+    'điện tâm đồ': 'ecg',
+    'bệnh viện': 'hospital',
+    'ngân hàng': 'bank', 'ngan hang': 'bank', 'nganhang': 'bank',
+    'money': 'coin', 'đồng xu': 'coin',
+    'sổ cái': 'ledger', 'sổ kế toán': 'ledger', 'kế toán': 'ledger', 'ketoan': 'ledger',
+    'loss': 'chart-down', 'suy giảm': 'chart-down',
+    'growth': 'chart-up', 'tăng trưởng': 'chart-up',
+    'ví tiền': 'wallet',
+    'cặp tài liệu': 'briefcase',
+    'mục tiêu': 'target', 'kpi': 'target',
+    'airplane': 'plane', 'flight': 'plane', 'máy bay': 'plane',
+    'la bàn': 'compass',
+    'khách sạn': 'hotel', 'resort': 'hotel',
+    'pin': 'map-pin', 'địa điểm': 'map-pin',
+    'hoa sen': 'lotus',
+    'scale': 'scales', 'justice': 'scales', 'cán cân': 'scales',
+    'búa thẩm phán': 'gavel',
+    'hợp đồng': 'contract',
+    'bảng màu': 'palette',
+    'cầu': 'bridge', 'cầu đường': 'bridge',
+    'tòa nhà': 'building', 'toà nhà': 'building',
+    'leaf': 'leaf-eco', 'lá cây': 'leaf-eco',
+    'water': 'water-drop', 'giọt nước': 'water-drop',
+  };
+
   function resolveKey(name) {
-    var k = String(name || 'ledger').toLowerCase().trim();
-    if (ICONS[k]) return k;
-    if (k.indexOf('heart') !== -1 || k.indexOf('tim') !== -1) return 'heart';
-    if (k.indexOf('lung') !== -1 || k.indexOf('phoi') !== -1) return 'lungs';
-    if (k.indexOf('dna') !== -1 || k.indexOf('adn') !== -1 || k.indexOf('gen') !== -1) return 'dna';
-    if (k.indexOf('cell') !== -1 || k.indexOf('tebao') !== -1) return 'cell';
-    if (k.indexOf('virus') !== -1 || k.indexOf('bact') !== -1) return 'virus';
-    if (k.indexOf('pill') !== -1 || k.indexOf('drug') !== -1 || k.indexOf('thuoc') !== -1) return 'pill';
-    if (k.indexOf('steth') !== -1 || k.indexOf('doctor') !== -1) return 'stethoscope';
-    if (k.indexOf('micro') !== -1 || k.indexOf('lab') !== -1) return 'microscope';
-    if (k.indexOf('ecg') !== -1 || k.indexOf('pulse') !== -1) return 'ecg';
-    if (k.indexOf('hosp') !== -1 || k.indexOf('clinic') !== -1) return 'hospital';
-    if (k.indexOf('bank') !== -1 || k.indexOf('nganhang') !== -1) return 'bank';
-    if (k.indexOf('coin') !== -1 || k.indexOf('money') !== -1 || k.indexOf('tien') !== -1) return 'coin';
-    if (k.indexOf('ledger') !== -1 || k.indexOf('account') !== -1 || k.indexOf('ketoan') !== -1) return 'ledger';
-    if (k.indexOf('down') !== -1 || k.indexOf('loss') !== -1) return 'chart-down';
-    if (k.indexOf('chart') !== -1 || k.indexOf('grow') !== -1 || k.indexOf('profit') !== -1) return 'chart-up';
-    if (k.indexOf('wallet') !== -1 || k.indexOf('cash') !== -1) return 'wallet';
-    if (k.indexOf('brief') !== -1 || k.indexOf('biz') !== -1) return 'briefcase';
-    if (k.indexOf('target') !== -1 || k.indexOf('kpi') !== -1) return 'target';
-    if (k.indexOf('plane') !== -1 || k.indexOf('flight') !== -1 || k.indexOf('tour') !== -1) return 'plane';
-    if (k.indexOf('compass') !== -1 || k.indexOf('nav') !== -1) return 'compass';
-    if (k.indexOf('hotel') !== -1 || k.indexOf('resort') !== -1) return 'hotel';
-    if (k.indexOf('pin') !== -1 || k.indexOf('map') !== -1) return 'map-pin';
-    if (k.indexOf('lotus') !== -1 || k.indexOf('herit') !== -1) return 'lotus';
-    if (k.indexOf('scale') !== -1 || k.indexOf('law') !== -1 || k.indexOf('just') !== -1) return 'scales';
-    if (k.indexOf('gavel') !== -1 || k.indexOf('court') !== -1) return 'gavel';
-    if (k.indexOf('contract') !== -1 || k.indexOf('doc') !== -1) return 'contract';
-    if (k.indexOf('palett') !== -1 || k.indexOf('color') !== -1 || k.indexOf('design') !== -1) return 'palette';
-    if (k.indexOf('bridge') !== -1 || k.indexOf('cau') !== -1) return 'bridge';
-    if (k.indexOf('build') !== -1 || k.indexOf('arch') !== -1) return 'building';
-    if (k.indexOf('leaf') !== -1 || k.indexOf('eco') !== -1 || k.indexOf('green') !== -1) return 'leaf-eco';
-    if (k.indexOf('water') !== -1 || k.indexOf('drain') !== -1 || k.indexOf('flood') !== -1) return 'water-drop';
-    return 'ledger';
+    var key = String(name || '').normalize('NFC').toLowerCase().trim().replace(/[\s_]+/g, '-');
+    if (Object.prototype.hasOwnProperty.call(ICONS, key)) return key;
+    var phrase = key.replace(/-/g, ' ');
+    return Object.prototype.hasOwnProperty.call(aliases, phrase) ? aliases[phrase] : '';
   }
+
+  var unknownIcon = { vb: '0 0 64 64', markup: '' };
 
   function svgString(name, size) {
     var key = resolveKey(name);
-    var spec = ICONS[key];
+    var spec = ICONS[key] || unknownIcon;
     var s = Number(size) || 44;
     return (
-      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="' +
+      '<svg data-icon-key="' + key + '" xmlns="http://www.w3.org/2000/svg" viewBox="' +
       spec.vb +
       '" width="' +
       s +
@@ -307,7 +313,7 @@
 
   function mount(el, name, opts) {
     var target = typeof el === 'string' ? document.querySelector(el) : el;
-    if (!target) return null;
+    if (!target || (opts && opts.skipUnknown && !resolveKey(name))) return null;
     var size = (opts && opts.size) || 44;
     target.innerHTML = svgString(name, size);
     return target.firstChild;
@@ -317,14 +323,25 @@
     var parent = typeof svgParent === 'string' ? document.querySelector(svgParent) : svgParent;
     if (!parent) return null;
     var key = resolveKey(name);
-    var spec = ICONS[key];
+    if (!key && opts && opts.skipUnknown) return null;
+    var spec = ICONS[key] || unknownIcon;
     var size = (opts && opts.size) || 44;
     var x = opts && typeof opts.x === 'number' ? opts.x : 0;
     var y = opts && typeof opts.y === 'number' ? opts.y : 0;
-    var hasCoords = opts && (typeof opts.x === 'number' || typeof opts.y === 'number');
-    var centered = opts && typeof opts.centered === 'boolean' ? opts.centered : hasCoords;
+    var hasCenterCoords = opts && (typeof opts.cx === 'number' || typeof opts.cy === 'number');
+    if (hasCenterCoords) {
+      if (typeof opts.cx === 'number') x = opts.cx;
+      if (typeof opts.cy === 'number') y = opts.cy;
+    }
+    var centered =
+      opts && typeof opts.centered === 'boolean'
+        ? opts.centered
+        : hasCenterCoords
+          ? true
+          : false;
     var nested = document.createElementNS(SVG_NS, 'svg');
     nested.setAttribute('viewBox', spec.vb);
+    nested.setAttribute('data-icon-key', key);
     nested.setAttribute('width', String(size));
     nested.setAttribute('height', String(size));
     nested.setAttribute('x', String(centered ? x - size / 2 : x));

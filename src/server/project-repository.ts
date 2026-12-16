@@ -1,8 +1,14 @@
+import { canonicalLectureValue } from '@/core/lecture-review';
+import { verifyStoryboardGrounding, resolveEffectiveGroundingMode } from '@/core/source-grounding';
+import { lectureContentHash } from '@/server/lecture-preflight';
+import { stripProjectMediaTokens } from '@/server/studio-access';
+import { withFileLock } from '@/server/file-lock';
 import path from 'node:path';
 import fs from 'node:fs/promises';
 import crypto from 'node:crypto';
 import {
   createStarterReelProject,
+  narrationForVoice,
   type LectureVideoProject,
   type TokenUsageRecord,
 } from '@/core/video-dsl';
@@ -15,14 +21,19 @@ import {
 import {
   hasPostgresConfigured,
   pgCountProjects,
+  pgDeleteAllProjects,
   pgDeleteProject,
+  pgGetMeta,
   pgGetProjectById,
   pgListProjects,
   pgListProjectsSummary,
   pgSeedBulkProjects,
+  pgSetMeta,
   pgUpsertProject,
+  pgMutateProject,
 } from '@/server/postgres-db';
 import seedDemoProjects from '@/server/seed-demo-projects.json';
+import { unlinkProjectsFromAllSeries } from '@/server/series-repository';
 
 interface ProjectsStore {
   projects: LectureVideoProject[];
@@ -68,8 +79,13 @@ async function withProjectLock<T>(projectId: string, fn: () => Promise<T>): Prom
 async function ensurePgBootstrapped(): Promise<void> {
   if (!gRepo.__pgBootstrapped) {
     gRepo.__pgBootstrapped = (async () => {
+      const alreadyBootstrapped = await pgGetMeta('pg_bootstrapped');
+      if (alreadyBootstrapped === '1') return;
       const count = await pgCountProjects();
-      if (count > 0) return;
+      if (count > 0) {
+        await pgSetMeta('pg_bootstrapped', '1');
+        return;
+      }
       // One-time seamless auto-migration from legacy data/projects.json -> PostgreSQL!
       const legacy = await readJsonStorage<Partial<ProjectsStore>>(PROJECTS_PATH, 'projects-store');
       if (legacy && Array.isArray(legacy.projects) && legacy.projects.length > 0) {
@@ -77,9 +93,11 @@ async function ensurePgBootstrapped(): Promise<void> {
           legacy.projects,
           Array.isArray(legacy.tokenHistory) ? legacy.tokenHistory : [],
         );
+        await pgSetMeta('pg_bootstrapped', '1');
         return;
       }
       await pgSeedBulkProjects(getInitialProjects(), []);
+      await pgSetMeta('pg_bootstrapped', '1');
     })().catch((err) => {
       gRepo.__pgBootstrapped = undefined;
       throw err;
@@ -98,7 +116,7 @@ async function withRepoMutex<T>(fn: () => Promise<T>): Promise<T> {
   gRepo.__projectRepoMutex = tail;
   await prev.catch(() => {});
   try {
-    return await fn();
+    return await withFileLock('projects-store',fn);
   } finally {
     release();
     if (gRepo.__projectRepoMutex === tail) {
@@ -109,9 +127,9 @@ async function withRepoMutex<T>(fn: () => Promise<T>): Promise<T> {
 
 async function loadStore(): Promise<ProjectsStore> {
   const parsed = await readJsonStorage<Partial<ProjectsStore>>(PROJECTS_PATH, 'projects-store');
-  if (parsed && Array.isArray(parsed.projects) && parsed.projects.length > 0) {
+  if (parsed && Array.isArray(parsed.projects)) {
     return {
-      projects: parsed.projects,
+      projects: parsed.projects.map((p) => ({ ...p, revision: p.revision ?? 0 })),
       tokenHistory: Array.isArray(parsed.tokenHistory) ? parsed.tokenHistory : [],
     };
   }
@@ -166,13 +184,15 @@ export async function getProjectById(id: string): Promise<LectureVideoProject | 
 
 export async function createProject(
   partial: Partial<LectureVideoProject>,
+  stableId?: string,
 ): Promise<LectureVideoProject> {
   const buildNewProject = (): LectureVideoProject => {
     const base = createStarterReelProject();
+    const draft = stripProjectMediaTokens(partial);
     const safeTitle = partial.title?.trim() || 'Dự án Video Bài giảng mới';
     const defaultPlaceholderBeats =
-      Array.isArray(partial.beats) && partial.beats.length > 0
-        ? partial.beats
+      Array.isArray(draft.beats) && draft.beats.length > 0
+        ? draft.beats
         : [
             {
               id: 'beat_1',
@@ -194,8 +214,11 @@ export async function createProject(
           ];
     return {
       ...base,
-      ...partial,
-      id: `proj_${crypto.randomBytes(5).toString('hex')}`,
+      ...draft,
+      reviewedByTeacher: false,
+      teacherReview: undefined,
+      revision: 0,
+      id: stableId ?? `proj_${crypto.randomBytes(5).toString('hex')}`,
       title: safeTitle,
       beats: defaultPlaceholderBeats,
       updatedAt: new Date().toISOString(),
@@ -218,62 +241,131 @@ export async function createProject(
   });
 }
 
+export class ProjectConflictError extends Error {
+  constructor() { super('Dự án đã được cập nhật ở nơi khác. Hãy tải lại trước khi lưu để tránh mất thay đổi.'); }
+}
+
 export async function updateProject(
   id: string,
-  patch: Partial<LectureVideoProject>,
+  patchOrMutator: Partial<LectureVideoProject> | ((project: LectureVideoProject) => Partial<LectureVideoProject>),
   usageRecord?: TokenUsageRecord,
+  reviewHash?: string,
 ): Promise<LectureVideoProject | null> {
+  const merge = (existing: LectureVideoProject): LectureVideoProject => {
+    const patch = typeof patchOrMutator === 'function' ? patchOrMutator(existing) : patchOrMutator;
+    if (typeof patchOrMutator !== 'function' && (patch.beats || patch.assets) && patch.revision === undefined) throw new ProjectConflictError();
+    if (patch.revision !== undefined && patch.revision !== (existing.revision ?? 0)) throw new ProjectConflictError();
+    const mergedTokenHistory: TokenUsageRecord[] = [
+      ...(existing.tokenHistory ?? (existing.lastTokenUsage ? [existing.lastTokenUsage] : [])),
+    ];
+    if (Array.isArray(patch.tokenHistory) && patch.tokenHistory.length > 0) {
+      const seenKeys = new Set(
+        mergedTokenHistory.map(
+          (u) => u.eventId || `${u.createdAt ?? ''}|${u.stage}|${u.totalTokens}|${u.note ?? ''}`,
+        ),
+      );
+      for (const rec of patch.tokenHistory) {
+        if (!rec || typeof rec.totalTokens !== 'number') continue;
+        const key = rec.eventId || `${rec.createdAt ?? ''}|${rec.stage}|${rec.totalTokens}|${rec.note ?? ''}`;
+        if (!seenKeys.has(key)) {
+          seenKeys.add(key);
+          mergedTokenHistory.push(rec);
+        }
+      }
+    }
+    const trimmedHistory = mergedTokenHistory.slice(-50);
+    const updated = {
+      ...existing,
+      ...stripProjectMediaTokens(patch),
+      tokenHistory: trimmedHistory,
+      lastTokenUsage: trimmedHistory[trimmedHistory.length - 1] ?? existing.lastTokenUsage,
+      id,
+      revision: (existing.revision ?? 0) + 1,
+      updatedAt: new Date().toISOString(),
+    };
+    // A retained audio ID belongs to the old spoken script/voice; never approve it for edited speech.
+    // Subtitle-only translations (e.g. adding narrationEn/Ja/Zh while voiceId is Vietnamese) keep valid spoken audio intact.
+    const oldVoice = existing.voiceId ?? 'vi-VN-NamMinhNeural';
+    const nextVoice = updated.voiceId ?? 'vi-VN-NamMinhNeural';
+    updated.beats = (updated.beats ?? []).map(beat => {
+      const old = existing.beats?.find(b => b.id === beat.id);
+      const speechChanged = Boolean(
+        old &&
+          (narrationForVoice(old, oldVoice) !== narrationForVoice(beat, nextVoice) ||
+            oldVoice !== nextVoice ||
+            existing.speechRate !== updated.speechRate),
+      );
+      return speechChanged && beat.audioId === old!.audioId ? { ...beat, audioId: undefined, audioUrl: undefined } : beat;
+    });
+    const changed = lectureContentHash(existing) !== lectureContentHash(updated);
+    updated.teacherReview = changed || patch.reviewedByTeacher === false ? undefined : existing.teacherReview;
+    updated.reviewedByTeacher = Boolean(updated.teacherReview && updated.teacherReview.contentHash === lectureContentHash(updated));
+    if (changed) updated.groundingReport = verifyStoryboardGrounding({mode:resolveEffectiveGroundingMode({requestedMode:updated.groundingMode,hasTextDocs:updated.assets?.some(a => a.kind !== 'image') ?? false}), beats:updated.beats ?? [], assets:updated.assets ?? []});
+    if (reviewHash) {
+      if (reviewHash !== lectureContentHash(updated)) throw new ProjectConflictError();
+      updated.teacherReview = {contentHash: reviewHash, reviewedAt: new Date().toISOString()};
+      updated.reviewedByTeacher = true;
+    }
+    if (usageRecord && (!usageRecord.eventId || !(existing.tokenHistory ?? []).some((u) => u.eventId === usageRecord.eventId))) {
+      updated.lastTokenUsage = usageRecord;
+      updated.tokenHistory = [...(existing.tokenHistory ?? (existing.lastTokenUsage ? [existing.lastTokenUsage] : [])), usageRecord].slice(-50);
+    }
+    return updated;
+  };
   if (hasPostgresConfigured()) {
     await ensurePgBootstrapped();
-    return withProjectLock(id, async () => {
-      const existing = await pgGetProjectById(id);
-      if (!existing) return null;
-      const updated: LectureVideoProject = {
-        ...existing,
-        ...patch,
-        id,
-        updatedAt: new Date().toISOString(),
-      };
-      if (usageRecord) {
-        updated.lastTokenUsage = usageRecord;
-        const prevProjHistory = Array.isArray(existing.tokenHistory)
-          ? existing.tokenHistory
-          : existing.lastTokenUsage
-            ? [existing.lastTokenUsage]
-            : [];
-        updated.tokenHistory = [...prevProjHistory, usageRecord].slice(-50);
-      }
-      await pgUpsertProject(updated, usageRecord);
-      return updated;
-    });
+    return pgMutateProject(id, merge, usageRecord);
   }
-
   return withRepoMutex(async () => {
     const store = await loadStore();
     const idx = store.projects.findIndex((p) => p.id === id);
     if (idx === -1) return null;
-
-    const updated: LectureVideoProject = {
-      ...store.projects[idx],
-      ...patch,
-      id,
-      updatedAt: new Date().toISOString(),
-    };
-    if (usageRecord) {
-      updated.lastTokenUsage = usageRecord;
-      const prevProjHistory = Array.isArray(store.projects[idx].tokenHistory)
-        ? store.projects[idx].tokenHistory!
-        : store.projects[idx].lastTokenUsage
-          ? [store.projects[idx].lastTokenUsage!]
-          : [];
-      updated.tokenHistory = [...prevProjHistory, usageRecord].slice(-50);
-      store.tokenHistory.unshift(usageRecord);
-      store.tokenHistory = store.tokenHistory.slice(0, 100);
-    }
+    const updated = merge(store.projects[idx]);
     store.projects[idx] = updated;
+    if (usageRecord && (!usageRecord.eventId || !store.tokenHistory.some((u) => u.eventId === usageRecord.eventId))) store.tokenHistory = [usageRecord, ...store.tokenHistory].slice(0, 100);
     await saveStore(store);
     return updated;
   });
+}
+
+/** Apply only changes relative to a known snapshot under the storage transaction. */
+export async function updateProjectFromSnapshot(
+  base: LectureVideoProject, patch: Partial<LectureVideoProject>, usage?: TokenUsageRecord,
+): Promise<LectureVideoProject | null> {
+  const equal = (a: unknown, b: unknown) => JSON.stringify(canonicalLectureValue(a)) === JSON.stringify(canonicalLectureValue(b));
+  return updateProject(base.id, current => {
+    const changes: Partial<LectureVideoProject> = {};
+    for (const key of Object.keys(patch) as (keyof LectureVideoProject)[]) {
+      if (key === 'revision' || key === 'teacherReview') continue;
+      const value = patch[key];
+      if (equal(base[key], value)) continue;
+      if (key === 'beats' || key === 'assets') {
+        const before = base[key] ?? [], proposed = (value ?? []) as typeof before, now = current[key] ?? [];
+        const removed = before.filter(b => !proposed.some(n => n.id === b.id));
+        const additions = proposed.filter(b => !before.some(n => n.id === b.id));
+        const changed = proposed.filter(b => {const old = before.find(n => n.id === b.id); return old && !equal(old,b);});
+        for (const old of [...removed, ...changed.map(b => before.find(n => n.id === b.id)!)]) {
+          const live = now.find(n => n.id === old.id), next = proposed.find(n => n.id === old.id);
+          if (!equal(live, old) && !equal(live, next)) throw new ProjectConflictError();
+        }
+        for (const added of additions) { const live = now.find(n => n.id === added.id); if (live && !equal(live, added)) throw new ProjectConflictError(); }
+        const orderChanged = !equal(before.filter(b => proposed.some(n => n.id === b.id)).map(b => b.id), proposed.filter(b => before.some(n => n.id === b.id)).map(b => b.id));
+        if (orderChanged && !equal(now.map(b => b.id), before.map(b => b.id)) && !equal(now.map(b => b.id), proposed.map(b => b.id))) throw new ProjectConflictError();
+        let merged = now.filter(b => !removed.some(n => n.id === b.id)).map(b => changed.find(n => n.id === b.id) ?? b);
+        merged = [...merged, ...additions.filter(b => !merged.some(n => n.id === b.id))];
+        if (orderChanged) merged.sort((a,b) => proposed.findIndex(n => n.id === a.id) - proposed.findIndex(n => n.id === b.id));
+        Object.assign(changes, {[key]:merged});
+      } else {
+        if (!equal(current[key], base[key]) && !equal(current[key], value)) throw new ProjectConflictError();
+        Object.assign(changes, {[key]:value});
+      }
+    }
+    return changes;
+  }, usage);
+}
+
+export async function approveProject(id: string, revision: number, contentHash: string): Promise<LectureVideoProject | null> {
+  return updateProject(id, {revision}, undefined, contentHash);
 }
 
 const MODELS_3D_DIR = path.join(process.cwd(), '.data', 'models-3d');
@@ -324,16 +416,34 @@ export async function deleteProject(id: string): Promise<boolean> {
       const store = await loadStore();
       const before = store.projects.length;
       store.projects = store.projects.filter((p) => p.id !== id);
-      if (store.projects.length === 0) {
-        store.projects.push(createStarterReelProject());
-      }
       await saveStore(store);
       return store.projects.length < before;
     });
   }
 
-  if (deleted && candidate3dIds.length > 0) {
-    await cleanupOrphan3dModels(candidate3dIds);
+  if (deleted) {
+    if (candidate3dIds.length > 0) {
+      await cleanupOrphan3dModels(candidate3dIds);
+    }
+    await unlinkProjectsFromAllSeries([id]).catch(() => {});
   }
   return deleted;
+}
+
+export async function clearAllProjects(): Promise<number> {
+  let deletedCount = 0;
+  if (hasPostgresConfigured()) {
+    gRepo.__pgBootstrapped = Promise.resolve();
+    deletedCount = await pgDeleteAllProjects();
+  } else {
+    deletedCount = await withRepoMutex(async () => {
+      const store = await loadStore();
+      const count = store.projects.length;
+      store.projects = [];
+      await saveStore(store);
+      return count;
+    });
+  }
+  await unlinkProjectsFromAllSeries().catch(() => {});
+  return deletedCount;
 }

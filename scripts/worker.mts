@@ -1,0 +1,10 @@
+import { createRequire } from 'node:module';
+const require = createRequire(import.meta.url);
+const {loadEnvConfig} = require(require.resolve('@next/env',{paths:[require.resolve('next/package.json')]}));
+loadEnvConfig(process.cwd());
+process.env.DISABLE_EMBEDDED_WORKERS = '0';
+const {startPublicJobWorker} = await import('../src/server/public-job-runner');
+const {ensureMp4BullWorkerRegistered} = await import('../src/server/playwright-mp4-renderer');
+const {startTtsWorker} = await import('../src/server/tts-ffmpeg');
+ensureMp4BullWorkerRegistered(); startTtsWorker(); startPublicJobWorker(true);
+console.log('Studio durable worker đang chạy.');

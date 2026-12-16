@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getProjectById, updateProject } from '@/server/project-repository';
+import { getProjectById, updateProjectFromSnapshot } from '@/server/project-repository';
 import { readStudioSettings } from '@/server/studio-settings';
 import {
   resolvePhotoWaterfall,
@@ -144,7 +144,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const saved = await updateProject(project.id, {
+    const saved = await updateProjectFromSnapshot(project, {
       assets: nextAssets,
       beats: nextBeats,
     });
@@ -214,7 +214,7 @@ export async function POST(req: NextRequest) {
     });
   }
 
-  const saved = await updateProject(project.id, {
+  const saved = await updateProjectFromSnapshot(project, {
     assets: nextAssets,
     beats: nextBeats,
   });

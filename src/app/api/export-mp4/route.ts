@@ -1,7 +1,7 @@
+import { assertLectureReady, LectureNotReadyError } from '@/server/lecture-preflight';
 import { NextRequest, NextResponse } from 'next/server';
 import { getProjectById } from '@/server/project-repository';
 import { getExportJobProgressAsync, renderProjectWithPlaywrightMp4 } from '@/server/playwright-mp4-renderer';
-import { transcodeWebmToMp4 } from '@/server/tts-ffmpeg';
 import { isServerlessRuntime } from '@/server/cloud-storage';
 
 function sanitizeFileName(raw: string): string {
@@ -61,6 +61,7 @@ export async function POST(req: NextRequest) {
       if (!project) {
         return NextResponse.json({ error: 'Không tìm thấy dự án.' }, { status: 404 });
       }
+      await assertLectureReady(project);
 
       const origin = req.nextUrl.origin || 'http://127.0.0.1:3100';
       const mp4Buf = await renderProjectWithPlaywrightMp4({
@@ -80,29 +81,9 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    // Mode 2 (Fallback): Client-captured WebM -> FFmpeg MP4 transcode
-    const formData = await req.formData();
-    const file = formData.get('video');
-    const rawName = String(formData.get('filename') || 'ai-lecture-video');
-    if (!(file instanceof File)) {
-      return NextResponse.json({ error: 'Thiếu dữ liệu video để xuất MP4.' }, { status: 400 });
-    }
-
-    const inputBuf = Buffer.from(await file.arrayBuffer());
-    if (inputBuf.byteLength < 1024) {
-      return NextResponse.json({ error: 'Dữ liệu video quá nhỏ hoặc rỗng.' }, { status: 400 });
-    }
-
-    const mp4Buf = await transcodeWebmToMp4(inputBuf);
-    return new NextResponse(new Uint8Array(mp4Buf), {
-      status: 200,
-      headers: {
-        'Content-Type': 'video/mp4',
-        'Content-Disposition': `attachment; filename="${sanitizeFileName(rawName)}.mp4"`,
-        'Content-Length': String(mp4Buf.byteLength),
-      },
-    });
+    return NextResponse.json({error:'Xuất bài giảng cần projectId và phiên bản đã duyệt. Hãy dùng xuất MP4 từ dự án.',code:'PROJECT_REQUIRED'},{status:400});
   } catch (err) {
+    if (err instanceof LectureNotReadyError) return NextResponse.json({error:err.message,code:'LECTURE_NOT_READY',issues:err.issues},{status:422});
     const msg = err instanceof Error ? err.message : String(err);
     return NextResponse.json({ error: `Lỗi xuất MP4: ${msg}` }, { status: 500 });
   }

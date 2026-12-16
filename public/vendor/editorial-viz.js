@@ -491,7 +491,12 @@
     var edgeLayersByDepth = [];
     var layersByDepth = [];
 
+    var layoutNodes = [];
+    var layoutEdges = [];
+    var portraitMode;
     function renderNode(node) {
+      var entry = { node: node, words: [], row: layoutNodes.length };
+      layoutNodes.push(entry);
       var d = node._depth;
       var isInternal = Boolean(node.children && node.children.length);
       if (!edgeLayersByDepth[d]) {
@@ -509,10 +514,12 @@
       if (isInternal) {
         node.children.forEach(function (c) {
           var cy = padTop + c._depth * dy;
-          edgeLayersByDepth[d].appendChild(svgEl('path', {
+          var edge = svgEl('path', {
             d: 'M ' + node._x.toFixed(1) + ' ' + (ny + 15) + ' C ' + node._x.toFixed(1) + ' ' + ((ny + cy) / 2).toFixed(1) + ', ' + c._x.toFixed(1) + ' ' + ((ny + cy) / 2).toFixed(1) + ', ' + c._x.toFixed(1) + ' ' + (cy - 15),
             fill: 'none', stroke: edgeCol, 'stroke-width': 2.2,
-          }));
+          });
+          edgeLayersByDepth[d].appendChild(edge);
+          layoutEdges.push({edge: edge, parent: node, child: c, original: edge.getAttribute('d')});
           renderNode(c);
         });
       }
@@ -529,6 +536,7 @@
       var boxW = Math.max(isInternal ? 74 : 56, Math.min(maxPillW, pillLbl.length * 7.1 + 20));
 
       var nodeG = svgEl('g');
+      entry.group = nodeG;
       nodeG.appendChild(svgEl('rect', {
         x: (node._x - boxW / 2).toFixed(1), y: ny - 15, width: boxW.toFixed(1), height: 30, rx: 15,
         fill: cardBg, stroke: col, 'stroke-width': 2.2,
@@ -553,11 +561,13 @@
         }
         wordLines.forEach(function (wl, wi) {
           var wt = svgEl('text', {
+            'data-syntax-leaf': node._leafIdx,
             x: node._x.toFixed(1), y: ny + 33 + wi * 14.5, 'text-anchor': 'middle', fill: ink,
             'font-size': leaves.length >= 6 ? 11.8 : 12.6, 'font-weight': 800, 'font-family': 'Be Vietnam Pro, system-ui, sans-serif',
           });
           wt.textContent = wl;
           layersByDepth[d].appendChild(wt);
+          entry.words.push(wt);
         });
       }
     }
@@ -574,7 +584,53 @@
 
     host.appendChild(svg);
 
+    // Keep the same tree and reveal controller when a phone rotates or a player changes ratio.
+    // A vertical outline gives each constituent its own row and preserves leaf order.
+    function layoutForViewport() {
+      var portrait = window.innerHeight > window.innerWidth;
+      if (portrait === portraitMode) return;
+      portraitMode = portrait;
+      var top = hasHeader ? 48 : 26;
+      var rowYs = [];
+      var curY = top;
+      layoutNodes.forEach(function(entry) {
+        rowYs.push(curY);
+        var wc = entry.words.length;
+        curY += wc >= 2 ? 82 : wc === 1 ? 66 : 48;
+      });
+      var height = curY + (opts.ipa ? 40 : 12);
+      svg.setAttribute('viewBox', portrait ? '0 0 340 ' + height : '0 0 ' + W + ' ' + H);
+      svg.style.height = portrait ? 'auto' : '100%';
+      if (hasHeader) stTitle.setAttribute('x', portrait ? 170 : W / 2);
+      if (ipaEl) {
+        ipaEl.setAttribute('x', portrait ? 170 : W / 2);
+        ipaEl.setAttribute('y', portrait ? height - 14 : H - 16);
+      }
+      var positions = new Map();
+      layoutNodes.forEach(function(entry, idx) {
+        var n = entry.node;
+        var x = 104 + Math.min(n._depth, 4) * 28;
+        var y = rowYs[idx];
+        var anchorY = padTop + n._depth * dy;
+        positions.set(n, { x: x, y: y });
+        if (portrait) {
+          entry.group.setAttribute('transform', 'translate(' + x + ' ' + y + ') scale(1.12) translate(' + (-n._x) + ' ' + (-anchorY) + ')');
+        } else entry.group.removeAttribute('transform');
+        entry.words.forEach(function(word, line) {
+          word.setAttribute('x', portrait ? x : n._x.toFixed(1));
+          word.setAttribute('y', portrait ? y + 32 + line * 15 : anchorY + 33 + line * 14.5);
+        });
+      });
+      layoutEdges.forEach(function(link) {
+        var a = positions.get(link.parent), b = positions.get(link.child);
+        var elbow = a.x - 60;
+        link.edge.setAttribute('d', portrait ? 'M ' + a.x + ' ' + (a.y+17) +
+          ' H ' + elbow + ' V ' + b.y + ' H ' + b.x : link.original);
+      });
+    }
+
     function setProgress(p) {
+      layoutForViewport();
       var prog = clamp01(p);
       layersByDepth.forEach(function (g, idx) {
         var thr = idx / Math.max(1, layersByDepth.length);

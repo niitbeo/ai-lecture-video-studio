@@ -1,7 +1,13 @@
+import { resolveBeatSource, resolveEffectiveGroundingMode } from '@/core/source-grounding';
+import { findCandidateSvgRepeat } from '@/core/visual-composition';
+import type { LectureVideoProject, TokenUsageRecord } from '@/core/video-dsl';
+import { assertExportRevision, assertLectureReady } from '@/server/lecture-preflight';
+import { enqueueDurableTask, startDurableTaskWorker, type TaskContext } from '@/server/durable-tasks';
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {
+  narrationForVoice,
   resolveLectureDepthPlan,
   resolveSmartDefaultBackground,
   type AspectRatio,
@@ -15,12 +21,13 @@ import {
 import {
   extractUsedSimEngines,
   planEpisodeVisualVariety,
+  renderedTeachingMetadata,
   type BeatVarietyPlan,
 } from '@/core/episode-visual-variety';
 import { resolveChannelDna } from '@/core/channel-dna';
 import { readJsonStorage, writeJsonStorage } from '@/server/cloud-storage';
 import { aiGenerationQueue } from '@/server/concurrency-queue';
-import { generateH5SceneWithSettings } from '@/server/h5-generator';
+import { generateH5SceneWithSettings, type GenerateH5Result } from '@/server/h5-generator';
 import { generateStoryboardWithSettings } from '@/server/llm-storyboard-engine';
 import { MP4_EXPORTS_DIR } from '@/server/bullmq-runtime';
 import { renderProjectWithPlaywrightMp4 } from '@/server/playwright-mp4-renderer';
@@ -35,7 +42,7 @@ import {
   createProject,
   getProjectById,
   listProjectsSummary,
-  updateProject,
+  updateProjectFromSnapshot,
 } from '@/server/project-repository';
 import { hasConfiguredLiveAiProvider, readStudioSettings } from '@/server/studio-settings';
 import { synthesizeBeatSpeech } from '@/server/tts-ffmpeg';
@@ -118,58 +125,24 @@ async function readJobsJson(): Promise<PublicApiJobRecord[]> {
 async function saveJob(job: PublicApiJobRecord): Promise<PublicApiJobRecord> {
   job.updatedAt = new Date().toISOString();
   if (hasPostgresConfigured()) {
-    try {
-      const row = await pgUpsertApiJob({
-        id: job.id,
-        apiKeyId: job.apiKeyId,
-        type: job.type,
-        status: job.status,
-        pct: job.pct,
-        stageVi: job.stageVi,
-        projectId: job.projectId,
-        webhookUrl: job.webhookUrl,
-        webhookSecret: job.webhookSecret ?? null,
-        webhookStatus: job.webhookStatus,
-        resultJson: job.result,
-        errorMessage: job.errorMessage,
-      });
-      return rowToJob(row);
-    } catch {
-      // Fallback to JSON
-    }
+    return rowToJob(await pgUpsertApiJob({id:job.id,apiKeyId:job.apiKeyId,type:job.type,status:job.status,pct:job.pct,stageVi:job.stageVi,projectId:job.projectId,webhookUrl:job.webhookUrl,webhookSecret:job.webhookSecret,webhookStatus:job.webhookStatus,resultJson:job.result,errorMessage:job.errorMessage}));
   }
-  const all = await readJobsJson();
-  const idx = all.findIndex((j) => j.id === job.id);
-  if (idx === -1) all.unshift(job);
-  else all[idx] = job;
-  await writeJsonStorage(JOBS_JSON_PATH, 'api-jobs', all.slice(0, 100));
+  await writeJsonStorage(path.join(process.cwd(),'data','api-jobs',`${job.id}.json`),`api-job-${job.id}`,job);
   return job;
 }
-
 export async function getPublicApiJob(jobId: string): Promise<PublicApiJobRecord | null> {
-  if (hasPostgresConfigured()) {
-    try {
-      const row = await pgGetApiJob(jobId);
-      return row ? rowToJob(row) : null;
-    } catch {
-      // Fallback
-    }
-  }
-  const all = await readJobsJson();
-  return all.find((j) => j.id === jobId) ?? null;
+  if (!/^[a-zA-Z0-9_-]+$/.test(jobId)) return null;
+  if (hasPostgresConfigured()) {const row=await pgGetApiJob(jobId);return row?rowToJob(row):null;}
+  const stored=await readJsonStorage<PublicApiJobRecord>(path.join(process.cwd(),'data','api-jobs',`${jobId}.json`),`api-job-${jobId}`);
+  return stored ?? (await readJobsJson()).find((j)=>j.id===jobId) ?? null;
 }
-
 export async function listPublicApiJobs(limit = 20): Promise<PublicApiJobRecord[]> {
-  if (hasPostgresConfigured()) {
-    try {
-      const rows = await pgListApiJobs(limit);
-      return rows.map(rowToJob);
-    } catch {
-      // Fallback
-    }
-  }
-  const all = await readJobsJson();
-  return all.slice(0, limit);
+  if(hasPostgresConfigured()) return (await pgListApiJobs(limit)).map(rowToJob);
+  const names=await fs.readdir(path.join(process.cwd(),'data','api-jobs')).catch(()=>[] as string[]);
+  const fresh=await Promise.all(names.filter((n)=>n.endsWith('.json')).map((n)=>getPublicApiJob(n.slice(0,-5))));
+  const all=new Map((await readJobsJson()).map((j)=>[j.id,j]));
+  for(const j of fresh) if(j)all.set(j.id,j);
+  return [...all.values()].sort((a,b)=>b.createdAt.localeCompare(a.createdAt)).slice(0,limit);
 }
 
 export function signWebhookPayload(payloadStr: string, secret: string): string {
@@ -196,6 +169,7 @@ async function deliverWebhook(
     'User-Agent': 'AI-Lecture-Video-Studio-Webhook/1.0',
     'X-ALV-Event': eventName,
     'X-ALV-Job-Id': job.id,
+    'X-ALV-Event-Id': `${job.id}:${eventName}`,
   };
   if (job.webhookSecret?.trim()) {
     headers['X-ALV-Signature'] = signWebhookPayload(bodyStr, job.webhookSecret.trim());
@@ -256,9 +230,52 @@ export async function enqueueGenerateLectureJob(
   };
   await saveJob(initial);
 
-  // Run full pipeline asynchronously so external callers never hit HTTP timeout
-  void (async () => {
-    const job = { ...initial };
+  await enqueueDurableTask(jobId, {kind:'generate',input,initial});
+  startPublicJobWorker();
+
+
+  return initial;
+}
+
+export async function enqueueExportMp4Job(params: {
+  revision: number;
+  apiKeyId: string | null;
+  baseUrl: string;
+  projectId: string;
+  fps?: 24 | 30;
+  webhookUrl?: string;
+  webhookSecret?: string;
+}): Promise<PublicApiJobRecord> {
+  const jobId = `job_mp4_${crypto.randomBytes(6).toString('hex')}`;
+  const now = new Date().toISOString();
+  const initial: PublicApiJobRecord = {
+    id: jobId,
+    apiKeyId: params.apiKeyId,
+    type: 'export_mp4',
+    status: 'queued',
+    pct: 5,
+    stageVi: 'Đang chuẩn bị kết xuất Video MP4 1080p...',
+    projectId: params.projectId,
+    webhookUrl: params.webhookUrl?.trim() || null,
+    webhookSecret: params.webhookSecret?.trim() || null,
+    webhookStatus: null,
+    result: null,
+    errorMessage: null,
+    createdAt: now,
+    updatedAt: now,
+  };
+  await saveJob(initial);
+
+  await enqueueDurableTask(jobId, {kind:'mp4',input:params,initial});
+  startPublicJobWorker();
+
+
+  return initial;
+}
+
+async function runGenerateLecture(input: GenerateLectureJobInput, initial: PublicApiJobRecord, ctx: TaskContext): Promise<void> {
+    const job = await getPublicApiJob(initial.id) ?? { ...initial };
+    if (job.status === 'completed' || job.status === 'failed') return;
     try {
       const settings = await readStudioSettings();
       if (!hasConfiguredLiveAiProvider(settings)) {
@@ -289,7 +306,8 @@ export async function enqueueGenerateLectureJob(
       job.stageVi = 'Đang soạn kịch bản bài giảng bằng AI...';
       await saveJob(job);
 
-      const created = await createProject({
+      const stableProjectId = job.projectId || `proj_${job.id}`;
+      const created = await getProjectById(stableProjectId) ?? await createProject({
         title: input.prompt.slice(0, 72),
         domain,
         prompt: input.prompt,
@@ -304,10 +322,11 @@ export async function enqueueGenerateLectureJob(
         speechRate,
         targetDurationSec: depthPlan.effectiveDurationSec,
         assets,
-      });
+      }, stableProjectId);
       job.projectId = created.id;
+      await saveJob(job);
 
-      const storyboard = await aiGenerationQueue.enqueue(() =>
+      const storyboard = (ctx.checkpoint.storyboard as Awaited<ReturnType<typeof generateStoryboardWithSettings>> | undefined) ?? await aiGenerationQueue.enqueue(() =>
         generateStoryboardWithSettings(settings, {
           prompt: input.prompt,
           domain,
@@ -321,18 +340,31 @@ export async function enqueueGenerateLectureJob(
         }),
       );
 
-      let workingBeats: VideoBeat[] = [...storyboard.beats];
-      const workingAssets: IngestedAsset[] = [...assets];
+      if (!ctx.checkpoint.storyboard) await ctx.saveCheckpoint({...ctx.checkpoint,storyboard});
+      let workingBeats: VideoBeat[] = [...(ctx.checkpoint.storyboardApplied ? created.beats : storyboard.beats)];
+      const workingAssets: IngestedAsset[] = [...(ctx.checkpoint.storyboardApplied ? created.assets : assets)];
 
-      await updateProject(
+      const groundingMode = resolveEffectiveGroundingMode({requestedMode:storyboard.groundingMode, hasTextDocs:workingAssets.some(a => Boolean(a.extractedText?.trim()))});
+      let saveBase = structuredClone(created);
+      const persistProject = async (_id: string, patch: Partial<LectureVideoProject>, usage?: TokenUsageRecord) => {
+        const saved = await updateProjectFromSnapshot(saveBase, patch, usage);
+        if (!saved) throw new Error('Dự án đã bị xóa.');
+        saveBase = structuredClone(saved);
+        return saved;
+      };
+      await persistProject(
         created.id,
         {
           title: storyboard.title,
           beats: workingBeats,
           assets: workingAssets,
+          groundingMode,
+          groundingReport: storyboard.groundingReport,
         },
-        storyboard.usage,
+        {...storyboard.usage,eventId:`${job.id}:storyboard`},
       );
+
+      await ctx.saveCheckpoint({...ctx.checkpoint,storyboardApplied:true});
 
       // Step 2: Resolve Wikimedia/Openverse photos for image-focus beats (0 token)
       job.pct = 38;
@@ -404,6 +436,12 @@ export async function enqueueGenerateLectureJob(
           idx: number,
           varietyPlan?: BeatVarietyPlan,
         ) => {
+          const source = groundingMode === 'open-knowledge'
+            ? {sourceExcerpt:b.sourceExcerpt, fullSourceText:undefined, issues:[]}
+            : resolveBeatSource(workingAssets, b);
+          if (source.issues.length) throw new Error(source.issues.join(' '));
+          const cached = (ctx.checkpoint.h5 as Record<string, GenerateH5Result> | undefined)?.[b.id];
+          if (cached) return cached;
           let lastErr: unknown;
           for (let attempt = 0; attempt < 3; attempt++) {
             try {
@@ -414,7 +452,10 @@ export async function enqueueGenerateLectureJob(
                   aspectRatio,
                   themeId: created.themeId,
                   artStyleId: created.artStyleId,
-                  beat: b,
+                  beat: {...b, sourceExcerpt:source.sourceExcerpt},
+                  groundingMode,
+                  sourceExcerpt: source.sourceExcerpt,
+                  fullSourceText: source.fullSourceText,
                   hasUploadedImages: workingAssets.some((a) => a.kind === 'image'),
                   beatIndex: idx,
                   totalBeats: workingBeats.length,
@@ -426,7 +467,7 @@ export async function enqueueGenerateLectureJob(
             } catch (err) {
               lastErr = err;
               const msg = err instanceof Error ? err.message : String(err);
-              if (/\b401\b|\b403\b|api key|unauthorized/i.test(msg) || attempt === 2) break;
+              if (/\b401\b|\b403\b|api key|unauthorized/i.test(msg) || attempt === 2 || !/\b(?:429|500|502|503|504)\b|rate.?limit|overloaded|econnreset|etimedout|fetch failed|socket/i.test(msg)) break;
               await new Promise((r) => setTimeout(r, attempt === 0 ? 1200 : 2500));
             }
           }
@@ -437,6 +478,8 @@ export async function enqueueGenerateLectureJob(
           const slice = h5Targets.slice(i, i + batchSize);
           const wavePlans = planEpisodeVisualVariety(workingBeats, [], {
             forbidTechBoxes: jobDna.forbidTechBoxes,
+            domain: created.domain,
+            projectTitle: created.title,
             episodeOrdinal,
             priorEpisodeFamilies: priorEpisodeFamilies.length > 0 ? priorEpisodeFamilies : undefined,
             priorEpisodeEngines: priorEpisodeEngines.length > 0 ? priorEpisodeEngines : undefined,
@@ -444,19 +487,37 @@ export async function enqueueGenerateLectureJob(
           const settled = await Promise.allSettled(
             slice.map(({ b, idx }) => runOneWithRetry(b, idx, wavePlans[idx])),
           );
-          settled.forEach((outcome, offset) => {
+          const completedH5 = {...(ctx.checkpoint.h5 as Record<string, GenerateH5Result> || {})};
+          for (const [offset, outcome] of settled.entries()) {
             const targetIdx = slice[offset].idx;
             if (outcome.status === 'fulfilled') {
-              const res = outcome.value;
-              const pl = wavePlans[targetIdx];
+              let res = outcome.value;
+              const targetBeat = workingBeats[targetIdx];
+              if (findCandidateSvgRepeat(workingBeats,{...targetBeat,h5Html:res.h5Html})) {
+                await persistProject(created.id,{}, {...res.usage,eventId:`${job.id}:h5:${targetBeat.id}:repeat`});
+                try {
+                  const freshPlan = planEpisodeVisualVariety(workingBeats,[],{forbidTechBoxes:jobDna.forbidTechBoxes,domain:created.domain,projectTitle:created.title,episodeOrdinal,regenerateBeatIndex:targetIdx,priorEpisodeFamilies,priorEpisodeEngines})[targetIdx];
+                  res = await runOneWithRetry(targetBeat,targetIdx,freshPlan);
+                  if (findCandidateSvgRepeat(workingBeats,{...targetBeat,h5Html:res.h5Html})) {
+                    await persistProject(created.id,{}, {...res.usage,eventId:`${job.id}:h5:${targetBeat.id}:repeat-rejected`});
+                    throw new Error('Hình SVG vẫn lặp sau một lượt sửa; cần duyệt lại.');
+                  }
+                } catch (error) {
+                  const message=String(error);failedH5Beats.push({title:targetBeat.title,error:message});
+                  workingBeats[targetIdx]={...targetBeat,h5TemplateId:`error:${message.slice(0,180)}`};
+                  delete completedH5[targetBeat.id];continue;
+                }
+              }
+              completedH5[targetBeat.id] = res;
               workingBeats[targetIdx] = {
                 ...workingBeats[targetIdx],
+                sourceExcerpt: groundingMode === 'open-knowledge' ? targetBeat.sourceExcerpt : resolveBeatSource(workingAssets,targetBeat).sourceExcerpt,
                 visualMode: 'h5-scene',
                 h5Html: res.h5Html,
                 h5TemplateId: res.compiledFromDsl ? `dsl:${res.compiledFromDsl}` : 'ai-generated',
-                simulationFamily: workingBeats[targetIdx].simulationFamily ?? pl?.simulationFamily,
-                stageShell: workingBeats[targetIdx].stageShell ?? pl?.stageShell,
+                ...renderedTeachingMetadata(res.h5Html,res.compiledFromDsl ? `dsl:${res.compiledFromDsl}` : 'ai-generated'),
               };
+              await persistProject(created.id, {beats:workingBeats,assets:workingAssets}, {...res.usage,eventId:`${job.id}:h5:${slice[offset].b.id}`});
             } else {
               const errMsg = outcome.reason instanceof Error ? outcome.reason.message : String(outcome.reason);
               failedH5Beats.push({ title: workingBeats[targetIdx].title, error: errMsg });
@@ -465,7 +526,9 @@ export async function enqueueGenerateLectureJob(
                 h5TemplateId: `error:${errMsg.slice(0, 180)}`,
               };
             }
-          });
+          }
+          await ctx.saveCheckpoint({...ctx.checkpoint,h5:completedH5});
+          await persistProject(created.id, {beats:workingBeats,assets:workingAssets});
           const progressRatio = (i + slice.length) / Math.max(1, h5Targets.length);
           job.pct = Math.min(75, Math.round(40 + progressRatio * 35));
           job.stageVi = `Đang vẽ hoạt hình H5 (${Math.min(i + slice.length, h5Targets.length)}/${h5Targets.length} cảnh)...`;
@@ -473,7 +536,7 @@ export async function enqueueGenerateLectureJob(
         }
 
         if (h5TargetTotal > 0 && failedH5Beats.length === h5TargetTotal) {
-          await updateProject(created.id, {
+          await persistProject(created.id, {
             title: storyboard.title,
             beats: workingBeats,
             assets: workingAssets,
@@ -495,11 +558,11 @@ export async function enqueueGenerateLectureJob(
           const slice = workingBeats.slice(i, i + 3);
           const ttsRes = await Promise.all(
             slice.map((b) =>
-              synthesizeBeatSpeech({
-                text: b.narration,
+              (b.audioId && b.audioUrl ? Promise.resolve({audioId:b.audioId,audioUrl:b.audioUrl,durationMs:b.durationMs}) : synthesizeBeatSpeech({
+                text: narrationForVoice(b, voiceId),
                 voiceId,
                 rate: speechRate,
-              }).catch(() => null),
+              })).catch(() => null),
             ),
           );
           ttsRes.forEach((res, offset) => {
@@ -513,27 +576,30 @@ export async function enqueueGenerateLectureJob(
               durationMs: res.durationMs,
             };
           });
+          await persistProject(created.id, {beats:workingBeats,assets:workingAssets});
           job.pct = Math.min(96, Math.round(78 + ((i + slice.length) / Math.max(1, workingBeats.length)) * 18));
           await saveJob(job);
         }
       }
 
-      const finalSaved = await updateProject(created.id, {
+      const finalSaved = await persistProject(created.id, {
         title: storyboard.title,
         beats: workingBeats,
         assets: workingAssets,
       });
 
       const totalDurationMs = workingBeats.reduce((sum, b) => sum + (b.durationMs || 5000), 0);
+      await enqueueDurableTask(`${job.id}_webhook`, {kind:'webhook',jobId:job.id,baseUrl:input.baseUrl});
       job.status = 'completed';
       job.pct = 100;
       if (failedH5Beats.length > 0) {
         job.errorMessage = `Có ${failedH5Beats.length} cảnh lỗi AI chưa vẽ H5 (${failedH5Beats.map((f) => f.title).join(', ')}): ${failedH5Beats[0].error}`;
         job.stageVi = `Hoàn tất một phần — còn ${failedH5Beats.length} cảnh lỗi AI cần vẽ lại (${workingBeats.length} cảnh · ${audioReadyCount}/${workingBeats.length} âm thanh)`;
       } else {
-        job.stageVi = `Hoàn tất bài giảng (${workingBeats.length} cảnh · ${audioReadyCount}/${workingBeats.length} âm thanh)`;
+        job.stageVi = `Đã tạo bản nháp, chờ giảng viên duyệt (${workingBeats.length} cảnh · ${audioReadyCount}/${workingBeats.length} âm thanh)`;
       }
       job.result = {
+        readiness: 'needs-review',
         projectId: finalSaved?.id ?? created.id,
         title: storyboard.title,
         beatCount: workingBeats.length,
@@ -543,60 +609,25 @@ export async function enqueueGenerateLectureJob(
       };
       await saveJob(job);
 
-      const whStatus = await deliverWebhook(job, 'lecture.generated', input.baseUrl);
-      if (whStatus) {
-        job.webhookStatus = whStatus;
-        await saveJob(job);
-      }
+
     } catch (err) {
       job.status = 'failed';
       job.errorMessage = err instanceof Error ? err.message : String(err);
       job.stageVi = `Thất bại: ${job.errorMessage}`;
       await saveJob(job);
-      const whStatus = await deliverWebhook(job, 'lecture.failed', input.baseUrl);
-      if (whStatus) {
-        job.webhookStatus = whStatus;
-        await saveJob(job);
-      }
+      await enqueueDurableTask(`${job.id}_webhook`, {kind:'webhook',jobId:job.id,baseUrl:input.baseUrl});
     }
-  })();
-
-  return initial;
 }
 
-export async function enqueueExportMp4Job(params: {
-  apiKeyId: string | null;
-  baseUrl: string;
-  projectId: string;
-  fps?: 24 | 30;
-  webhookUrl?: string;
-  webhookSecret?: string;
-}): Promise<PublicApiJobRecord> {
-  const jobId = `job_mp4_${crypto.randomBytes(6).toString('hex')}`;
-  const now = new Date().toISOString();
-  const initial: PublicApiJobRecord = {
-    id: jobId,
-    apiKeyId: params.apiKeyId,
-    type: 'export_mp4',
-    status: 'queued',
-    pct: 5,
-    stageVi: 'Đang chuẩn bị kết xuất Video MP4 1080p...',
-    projectId: params.projectId,
-    webhookUrl: params.webhookUrl?.trim() || null,
-    webhookSecret: params.webhookSecret?.trim() || null,
-    webhookStatus: null,
-    result: null,
-    errorMessage: null,
-    createdAt: now,
-    updatedAt: now,
-  };
-  await saveJob(initial);
-
-  void (async () => {
-    const job = { ...initial };
+async function runExportMp4(params: Parameters<typeof enqueueExportMp4Job>[0], initial: PublicApiJobRecord): Promise<void> {
+  const jobId = initial.id;
+    const job = await getPublicApiJob(initial.id) ?? { ...initial };
+    if (job.status === 'completed' || job.status === 'failed') return;
     try {
       const project = await getProjectById(params.projectId);
       if (!project) throw new Error('Không tìm thấy bài giảng.');
+      assertExportRevision(project,params.revision);
+      await assertLectureReady(project);
       job.status = 'running';
       job.pct = 15;
       job.stageVi = 'Đang render từng khung hình bằng Playwright + FFmpeg...';
@@ -624,23 +655,32 @@ export async function enqueueExportMp4Job(params: {
       };
       await saveJob(job);
 
-      const whStatus = await deliverWebhook(job, 'mp4.exported', params.baseUrl);
-      if (whStatus) {
-        job.webhookStatus = whStatus;
-        await saveJob(job);
-      }
+      await enqueueDurableTask(`${job.id}_webhook`, {kind:'webhook',jobId:job.id,baseUrl:params.baseUrl});
     } catch (err) {
       job.status = 'failed';
       job.errorMessage = err instanceof Error ? err.message : String(err);
       job.stageVi = `Lỗi xuất MP4: ${job.errorMessage}`;
       await saveJob(job);
-      const whStatus = await deliverWebhook(job, 'mp4.failed', params.baseUrl);
-      if (whStatus) {
-        job.webhookStatus = whStatus;
-        await saveJob(job);
-      }
+      await enqueueDurableTask(`${job.id}_webhook`, {kind:'webhook',jobId:job.id,baseUrl:params.baseUrl});
     }
-  })();
-
-  return initial;
 }
+
+export async function executePublicTask(payload: Record<string, unknown>, ctx: TaskContext): Promise<void> {
+  if (payload.kind === 'generate' || payload.kind === 'mp4') {
+    const initial=payload.initial as PublicApiJobRecord;
+    await enqueueDurableTask(`${initial.id}_webhook`, {kind:'webhook',jobId:initial.id,baseUrl:(payload.input as {baseUrl:string}).baseUrl});
+  }
+  if (payload.kind === 'generate') return runGenerateLecture(payload.input as GenerateLectureJobInput, payload.initial as PublicApiJobRecord, ctx);
+  if (payload.kind === 'mp4') return runExportMp4(payload.input as Parameters<typeof enqueueExportMp4Job>[0], payload.initial as PublicApiJobRecord);
+  if (payload.kind === 'webhook') {
+    const job = await getPublicApiJob(String(payload.jobId));
+    if (!job) throw new Error('Job webhook chưa sẵn sàng.');
+    if (job.status !== 'completed' && job.status !== 'failed') throw new Error('Job chưa hoàn tất.');
+    if (job.webhookStatus?.startsWith('delivered') || !job.webhookUrl) return;
+    const event = job.type === 'generate_lecture' ? (job.status === 'completed' ? 'lecture.generated' : 'lecture.failed') : (job.status === 'completed' ? 'mp4.exported' : 'mp4.failed');
+    const status = await deliverWebhook(job,event,String(payload.baseUrl));
+    job.webhookStatus = status; await saveJob(job);
+    if (status?.startsWith('failed')) throw new Error(status);
+  }
+}
+export function startPublicJobWorker(force = false): void { startDurableTaskWorker(executePublicTask,force); }

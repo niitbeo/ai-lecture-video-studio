@@ -65,7 +65,7 @@ export interface ChartWaterfallDsl extends SceneDslBase {
   chartTitle: string;
   badge?: string;
   labels: string[];
-  values: number[];
+  values: (number | null)[];
   isTotal?: boolean[];
   unit?: string;
   heroKpi?: SceneHeroKpi;
@@ -76,8 +76,9 @@ export interface ChartWaterfallDsl extends SceneDslBase {
 export interface ChartLineDsl extends SceneDslBase {
   template: 'chart-line';
   chartTitle: string;
+  unit?: string;
   labels: string[];
-  datasets: Array<{ label: string; data: number[]; color?: string; fill?: boolean }>;
+  datasets: Array<{ label: string; data: (number | null)[]; color?: string; fill?: boolean }>;
   heroKpi?: SceneHeroKpi;
   cards?: SceneCardItem[];
 }
@@ -86,7 +87,7 @@ export interface ChartBarDsl extends SceneDslBase {
   template: 'chart-bar';
   chartTitle: string;
   labels: string[];
-  datasets: Array<{ label: string; data: number[]; color?: string }>;
+  datasets: Array<{ label: string; data: (number | null)[]; color?: string }>;
   unit?: string;
   horizontal?: boolean;
   cards?: SceneCardItem[];
@@ -165,10 +166,18 @@ export interface TAccountLedgerDsl extends SceneDslBase {
 
 export interface GeoRouteDsl extends SceneDslBase {
   template: 'geo-route';
-  region: 'vietnam' | 'world';
+  region?: 'vietnam' | 'world';
   stops: Array<{
     id: string;
     label: string;
+    lat?: number;
+    latitude?: number;
+    lon?: number;
+    lng?: number;
+    longitude?: number;
+    x?: number;
+    y?: number;
+    hub?: string;
     title?: string;
     desc?: string;
     icon?: string;
@@ -591,6 +600,14 @@ export function shouldUseStructuredDsl(input: {
 /**
  * Validates and normalizes an LLM-returned Scene DSL JSON object before compilation.
  */
+// Accept finite numeric strings from older specs. An explicitly blank measurement is missing.
+function chartCells(raw: unknown, count: number, shares = false): (number | null)[] | undefined {
+  if (!Array.isArray(raw) || raw.length !== count) return;
+  const cells = raw.map(v => v === null || (typeof v === 'string' && !v.trim()) ? null :
+    typeof v === 'number' || typeof v === 'string' ? Number(v) : NaN);
+  if (cells.every(v => v === null ? !shares : Number.isFinite(v) && (!shares || v >= 0))) return cells;
+}
+
 export function parseAndValidateSceneDsl(rawText: string): { ok: true; spec: SceneDslSpec } | { ok: false; error: string } {
   const cleaned = rawText
     .replace(/^```(?:json)?\s*/i, '')
@@ -627,11 +644,22 @@ export function parseAndValidateSceneDsl(rawText: string): { ok: true; spec: Sce
     if (labels.length < 2 || values.length !== labels.length) {
       return { ok: false, error: 'chart-waterfall cần labels và values có cùng độ dài >= 2.' };
     }
+    const cells = chartCells(values, labels.length);
+    if (!cells || (obj.isTotal !== undefined && (!Array.isArray(obj.isTotal) ||
+        obj.isTotal.length !== labels.length || !obj.isTotal.every(flag => typeof flag === 'boolean')))) {
+      return {ok:false,error:'chart-waterfall cần số hữu hạn hoặc null và cờ tổng đúng từng mốc.'};
+    }
+    obj.values = cells;
   } else if (tpl === 'chart-line' || tpl === 'chart-bar') {
     const labels = Array.isArray(obj.labels) ? obj.labels : [];
     const datasets = Array.isArray(obj.datasets) ? obj.datasets : [];
     if (labels.length < 2 || datasets.length < 1) {
       return { ok: false, error: `${tpl} cần labels (>=2) và datasets (>=1).` };
+    }
+    for (const ds of datasets) {
+      const cells = chartCells(ds?.data, labels.length);
+      if (!cells) return {ok:false,error:tpl + ' cần mỗi nhãn có một số hữu hạn hoặc null cho ô thiếu.'};
+      ds.data = cells;
     }
   } else if (tpl === 'chart-donut') {
     const labels = Array.isArray(obj.labels) ? obj.labels : [];
@@ -639,6 +667,9 @@ export function parseAndValidateSceneDsl(rawText: string): { ok: true; spec: Sce
     if (labels.length < 2 || values.length !== labels.length) {
       return { ok: false, error: 'chart-donut cần labels và values khớp độ dài >= 2.' };
     }
+    const cells = chartCells(values, labels.length, true);
+    if (!cells) return {ok:false,error:'chart-donut cần giá trị hữu hạn không âm ở mỗi nhóm.'};
+    obj.values = cells;
   } else if (tpl === 'architecture-flow') {
     const nodes = Array.isArray(obj.nodes) ? obj.nodes : [];
     if (nodes.length < 2 || nodes.length > 6) {
@@ -674,6 +705,20 @@ export function parseAndValidateSceneDsl(rawText: string): { ok: true; spec: Sce
     const stops = Array.isArray(obj.stops) ? obj.stops : [];
     if (stops.length < 2) {
       return { ok: false, error: 'geo-route cần ít nhất 2 stops.' };
+    }
+    if (obj.region !== undefined && !['world','vietnam'].includes(String(obj.region))) {
+      return {ok:false,error:'geo-route cần region world hoặc vietnam.'};
+    }
+    for (const stop of stops) {
+      if (!stop || typeof stop.label !== 'string' || !stop.label.trim()) {
+        return {ok:false,error:'Mỗi điểm geo-route cần nhãn địa điểm.'};
+      }
+      const lat = stop.lat ?? stop.latitude;
+      const lon = stop.lon ?? stop.lng ?? stop.longitude;
+      if ((lat !== undefined || lon !== undefined) &&
+        (!Number.isFinite(lat) || Math.abs(lat)>90 || !Number.isFinite(lon) || Math.abs(lon)>180)) {
+        return {ok:false,error:'Vĩ độ và kinh độ phải là một cặp tọa độ hợp lệ.'};
+      }
     }
   } else if (tpl === 'comparison-vs') {
     if (!obj.left || !obj.right) {
@@ -836,18 +881,23 @@ export function resolveSceneSkin(opts: CompileSceneDslOptions & { template?: Sce
     };
   }
 
-  // 3. Language Studio / English (Modern Royal Indigo + Coral Studio)
+  // 3. Language Studio / English (Honor Cream Editorial warm paper when selected; otherwise Modern Royal Indigo)
   if (/ngôn ngữ|tiếng anh|ngoại ngữ|language|ielts|english/.test(dom)) {
+    const isCream = opts.themeId === 'cream-editorial';
     return {
       id: 'language-indigo',
       isDark: false,
-      bgCss: 'linear-gradient(155deg, #F3F4FF 0%, #F8F7FF 58%, #FFF2F6 100%)',
-      bgPatternCss: 'radial-gradient(rgba(79,70,229,0.11) 1px, transparent 1px)',
-      bgSizeCss: '22px 22px',
-      cardBg: '#FFFFFF',
-      cardBorder: '#E0E2F8',
-      ink: '#1E1B4B',
-      muted: '#4C4F78',
+      bgCss: isCream
+        ? 'linear-gradient(155deg, #F8F3E8 0%, #F2E9D8 58%, #EBE1D0 100%)'
+        : 'linear-gradient(155deg, #F3F4FF 0%, #F8F7FF 58%, #FFF2F6 100%)',
+      bgPatternCss: isCream
+        ? 'linear-gradient(rgba(15,23,42,0.035) 1px, transparent 1px), linear-gradient(90deg, rgba(15,23,42,0.035) 1px, transparent 1px)'
+        : 'radial-gradient(rgba(79,70,229,0.11) 1px, transparent 1px)',
+      bgSizeCss: isCream ? '34px 34px' : '22px 22px',
+      cardBg: isCream ? '#FFFDF9' : '#FFFFFF',
+      cardBorder: isCream ? '#E2D6C3' : '#E0E2F8',
+      ink: isCream ? '#0F172A' : '#1E1B4B',
+      muted: isCream ? '#475569' : '#4C4F78',
       topBarCss: 'linear-gradient(90deg, #4F46E5 0%, #7C3AED 55%, #F43F5E 100%)',
       kickerColor: '#4338CA',
       kickerPillBg: 'rgba(79, 70, 229, 0.12)',
@@ -1473,9 +1523,10 @@ function mountIconsSnippet(bodyHtml: string): string {
     var name = el.getAttribute('data-icon');
     var color = el.getAttribute('data-color') || '#0284C7';
     if (!name) return;
-    if (window.DomainIcons && typeof window.DomainIcons.mount === 'function') {
-      window.DomainIcons.mount(el, name, { size: 18, color: color });
-    }
+    var options = { size: 18, color: color, skipUnknown: true };
+    var mounted = (window.DomainIcons && window.DomainIcons.mount(el, name, options)) ||
+      (window.TechIcons && window.TechIcons.mount(el, name, options));
+    if (!mounted) el.style.display = 'none';
   });`;
 }
 
@@ -1545,7 +1596,7 @@ export function compileSceneDslToH5(spec: SceneDslSpec, opts: CompileSceneDslOpt
 
     const cfg = {
       labels: spec.labels,
-      values: spec.values.map((v) => Number(v) || 0),
+      values: spec.values,
       isTotal: spec.isTotal,
       unit: spec.unit ?? '',
       dark: isDark,
@@ -1583,10 +1634,11 @@ export function compileSceneDslToH5(spec: SceneDslSpec, opts: CompileSceneDslOpt
       labels: spec.labels,
       datasets: spec.datasets.map((ds) => ({
         label: ds.label,
-        data: (ds.data || []).map((n) => Number(n) || 0),
+        data: ds.data,
         color: ds.color,
         fill: Boolean(ds.fill),
       })),
+      unit: spec.unit,
       dark: isDark,
     };
 
@@ -1621,7 +1673,7 @@ export function compileSceneDslToH5(spec: SceneDslSpec, opts: CompileSceneDslOpt
       labels: spec.labels,
       datasets: spec.datasets.map((ds) => ({
         label: ds.label,
-        data: (ds.data || []).map((n) => Number(n) || 0),
+        data: ds.data,
         color: ds.color,
       })),
       unit: spec.unit ?? '',
@@ -1666,7 +1718,7 @@ export function compileSceneDslToH5(spec: SceneDslSpec, opts: CompileSceneDslOpt
 
     const cfg = {
       labels: spec.labels,
-      values: spec.values.map((v) => Number(v) || 0),
+      values: spec.values,
       centerText: spec.centerText,
       centerSub: spec.centerSub ?? '',
       dark: isDark,
@@ -1688,7 +1740,7 @@ export function compileSceneDslToH5(spec: SceneDslSpec, opts: CompileSceneDslOpt
   if (spec.template === 'architecture-flow') {
     const nodes = spec.nodes.slice(0, 5);
     const hasSideCards = Boolean(spec.cards && spec.cards.length > 0);
-    const useTech = spec.iconPack === 'tech' || isDark;
+    const useTech = spec.iconPack === 'tech';
     const vw = hasSideCards && layoutVariant !== 'bento-top' ? 620 : 900;
     const vh = layoutVariant === 'bento-top' ? 264 : 365;
 
@@ -1747,7 +1799,7 @@ export function compileSceneDslToH5(spec: SceneDslSpec, opts: CompileSceneDslOpt
       ? (maxPerCol >= 3 ? 62 : 76)
       : (maxPerCol >= 3 ? 74 : 86);
     const padX = 16;
-    const padY = 22;
+    const padY = 34;
     const colStep = numCols > 1 ? (vw - padX * 2 - nodeW) / (numCols - 1) : 0;
 
     const nodeCoords: Array<(typeof nodes)[number] & { x: number; y: number; cx: number; cy: number }> = [];
@@ -1795,8 +1847,9 @@ export function compileSceneDslToH5(spec: SceneDslSpec, opts: CompileSceneDslOpt
 
     // Compute vertical portrait coordinates too (for 9:16 mobile when numCols >= 3!)
     const portNodeW = 330;
-    const portNodeH = 66;
-    const portRowGap = 38;
+    // Use the vertical reading area when the diagram is the only panel.
+    const portNodeH = hasSideCards ? 66 : 78;
+    const portRowGap = hasSideCards ? 38 : Math.max(38, Math.min(110, (510 - nodes.length * portNodeH) / Math.max(1, nodes.length - 1)));
     const portVw = 420;
     const portNodesOrdered = nonEmptyCols.flatMap((col) => col);
     const portVh = Math.max(260, 28 + portNodesOrdered.length * portNodeH + Math.max(0, portNodesOrdered.length - 1) * portRowGap);
@@ -1822,7 +1875,7 @@ export function compileSceneDslToH5(spec: SceneDslSpec, opts: CompileSceneDslOpt
           id: n.id,
           label: n.label,
           sub: n.sub ?? '',
-          icon: n.icon ?? (useTech ? 'server' : 'briefcase'),
+          icon: n.icon,
           color: accentColor(n.accent, isDark),
           lx: Math.round(n.x),
           ly: Math.round(n.y),
@@ -1865,6 +1918,15 @@ export function compileSceneDslToH5(spec: SceneDslSpec, opts: CompileSceneDslOpt
         if (sp >= Math.floor(maxLen * 0.55)) return cut.slice(0, sp) + '…';
         return cut.slice(0, maxLen - 1) + '…';
       }
+      function mountNodeIcon(parent, node, size) {
+        var first = fp.useTech ? window.TechIcons : window.DomainIcons;
+        var second = fp.useTech ? window.DomainIcons : window.TechIcons;
+        var opts = { size: size, centered: false, localCoordinates: true, skipUnknown: true };
+        function mount(name) {
+          return name && ((first && first.mountSvg(parent, name, opts)) || (second && second.mountSvg(parent, name, opts)));
+        }
+        return mount(node.label) || mount(node.icon);
+      }
       function mountResponsiveFlow(force) {
         var isPort = Boolean(fp.usePortraitStack && window.innerHeight > window.innerWidth * 1.05);
         if (!force && isPort === lastPortraitState) return;
@@ -1882,6 +1944,7 @@ export function compileSceneDslToH5(spec: SceneDslSpec, opts: CompileSceneDslOpt
         if (labelsG) labelsG.innerHTML = '';
         nodeMap = {};
         packetPaths = [];
+        var placedPills = [];
 
         fp.nodes.forEach(function(rawN) {
           var n = {
@@ -1910,32 +1973,29 @@ export function compileSceneDslToH5(spec: SceneDslSpec, opts: CompileSceneDslOpt
           g.appendChild(rect);
 
           if (isPort) {
-            var iconSzP = 26;
+            var iconSzP = n.h >= 78 ? 36 : 26;
             var iconGP = document.createElementNS(svgNS, 'g');
             iconGP.setAttribute('transform', 'translate(' + (n.x + 18) + ',' + (n.y + (n.h - iconSzP) / 2) + ')');
-            if (fp.useTech && window.TechIcons && typeof window.TechIcons.mountSvg === 'function') {
-              window.TechIcons.mountSvg(iconGP, n.icon, { size: iconSzP, color: n.color });
-            } else if (window.DomainIcons && typeof window.DomainIcons.mountSvg === 'function') {
-              window.DomainIcons.mountSvg(iconGP, n.icon, { size: iconSzP, color: n.color });
-            }
-            g.appendChild(iconGP);
+            var portraitIcon = mountNodeIcon(iconGP, n, iconSzP);
+            if (portraitIcon) g.appendChild(iconGP);
 
             var lblP = document.createElementNS(svgNS, 'text');
-            lblP.setAttribute('x', String(n.x + 56));
-            lblP.setAttribute('y', String(n.y + (n.sub ? 28 : 38)));
+            lblP.setAttribute('x', String(n.x + (portraitIcon ? 56 : 18)));
+            lblP.setAttribute('y', String(n.y + n.h / 2 + (n.sub ? -5 : 6)));
             lblP.setAttribute('text-anchor', 'start');
-            lblP.setAttribute('font-size', '14.5');
+            lblP.setAttribute('font-size', '17');
             lblP.setAttribute('font-weight', '800');
             lblP.setAttribute('fill', fp.isDark ? '#F8FAFC' : '#0F172A');
             lblP.textContent = clipWordBoundary(n.label, 32);
+            g.setAttribute('aria-label', n.label + (n.sub ? ' · ' + n.sub : ''));
             g.appendChild(lblP);
 
             if (n.sub) {
               var subP = document.createElementNS(svgNS, 'text');
-              subP.setAttribute('x', String(n.x + 56));
-              subP.setAttribute('y', String(n.y + 48));
+              subP.setAttribute('x', String(n.x + (portraitIcon ? 56 : 18)));
+              subP.setAttribute('y', String(n.y + n.h / 2 + 15));
               subP.setAttribute('text-anchor', 'start');
-              subP.setAttribute('font-size', '12');
+              subP.setAttribute('font-size', '14');
               subP.setAttribute('fill', fp.isDark ? '#94A3B8' : '#475569');
               subP.textContent = clipWordBoundary(n.sub, 38);
               g.appendChild(subP);
@@ -1944,16 +2004,12 @@ export function compileSceneDslToH5(spec: SceneDslSpec, opts: CompileSceneDslOpt
             var iconSz = n.h <= 76 ? 22 : 26;
             var iconG = document.createElementNS(svgNS, 'g');
             iconG.setAttribute('transform', 'translate(' + (n.x + n.w / 2 - iconSz / 2) + ',' + (n.y + 8) + ')');
-            if (fp.useTech && window.TechIcons && typeof window.TechIcons.mountSvg === 'function') {
-              window.TechIcons.mountSvg(iconG, n.icon, { size: iconSz, color: n.color });
-            } else if (window.DomainIcons && typeof window.DomainIcons.mountSvg === 'function') {
-              window.DomainIcons.mountSvg(iconG, n.icon, { size: iconSz, color: n.color });
-            }
-            g.appendChild(iconG);
+            var wideIcon = mountNodeIcon(iconG, n, iconSz);
+            if (wideIcon) g.appendChild(iconG);
 
             var lbl = document.createElementNS(svgNS, 'text');
             lbl.setAttribute('x', String(n.x + n.w / 2));
-            lbl.setAttribute('y', String(n.y + (n.h <= 76 ? 46 : 53)));
+            lbl.setAttribute('y', String(n.y + (wideIcon ? (n.h <= 76 ? 46 : 53) : n.h / 2 + (n.sub ? -2 : 4))));
             lbl.setAttribute('text-anchor', 'middle');
             lbl.setAttribute('font-size', '11');
             lbl.setAttribute('font-weight', '800');
@@ -1965,7 +2021,7 @@ export function compileSceneDslToH5(spec: SceneDslSpec, opts: CompileSceneDslOpt
             if (n.sub) {
               var sub = document.createElementNS(svgNS, 'text');
               sub.setAttribute('x', String(n.x + n.w / 2));
-              sub.setAttribute('y', String(n.y + (n.h <= 76 ? 62 : 70)));
+              sub.setAttribute('y', String(n.y + (wideIcon ? (n.h <= 76 ? 62 : 70) : n.h / 2 + 14)));
               sub.setAttribute('text-anchor', 'middle');
               sub.setAttribute('font-size', '9.5');
               sub.setAttribute('fill', fp.isDark ? '#94A3B8' : '#475569');
@@ -2061,13 +2117,52 @@ export function compileSceneDslToH5(spec: SceneDslSpec, opts: CompileSceneDslOpt
           if (e.label) {
             var shortLbl = clipWordBoundary(e.label, 22);
             var pillW = Math.max(52, Math.round(shortLbl.length * 5.8 + 18));
-            var clampedMidY = Math.max(16, midY);
+            var pillH = 20;
             var clampedMidX = Math.max(pillW / 2 + 6, Math.min(curVw - pillW / 2 - 6, midX));
+            var baseMidY = (!isSameCol && !isBackEdge && (x2 - x1 < pillW + 10))
+              ? Math.max(16, Math.min(a.y, b.y) - 10)
+              : Math.max(16, midY);
+            var candidatesY = [
+              baseMidY,
+              Math.max(16, Math.min(a.y, b.y) - 10),
+              Math.min(curVh - 8, Math.max(a.y + a.h, b.y + b.h) + 20),
+              Math.max(16, Math.min(a.y, b.y) - 32),
+              Math.min(curVh - 8, Math.max(a.y + a.h, b.y + b.h) + 42)
+            ];
+            function pillCollides(cyTest) {
+              var px1 = clampedMidX - pillW / 2 - 3;
+              var py1 = cyTest - 13.5 - 3;
+              var px2 = clampedMidX + pillW / 2 + 3;
+              var py2 = cyTest - 13.5 + pillH + 3;
+              var nKeys = Object.keys(nodeMap);
+              for (var ni = 0; ni < nKeys.length; ni++) {
+                var nd = nodeMap[nKeys[ni]];
+                if (px1 < nd.x + nd.w && px2 > nd.x && py1 < nd.y + nd.h && py2 > nd.y) return true;
+              }
+              for (var pi = 0; pi < placedPills.length; pi++) {
+                var pp = placedPills[pi];
+                if (px1 < pp.x2 && px2 > pp.x1 && py1 < pp.y2 && py2 > pp.y1) return true;
+              }
+              return false;
+            }
+            var clampedMidY = baseMidY;
+            for (var ci = 0; ci < candidatesY.length; ci++) {
+              if (!pillCollides(candidatesY[ci])) {
+                clampedMidY = candidatesY[ci];
+                break;
+              }
+            }
+            placedPills.push({
+              x1: clampedMidX - pillW / 2,
+              y1: clampedMidY - 13.5,
+              x2: clampedMidX + pillW / 2,
+              y2: clampedMidY - 13.5 + pillH
+            });
             var bgRect = document.createElementNS(svgNS, 'rect');
             bgRect.setAttribute('x', String(clampedMidX - pillW / 2));
             bgRect.setAttribute('y', String(clampedMidY - 13.5));
             bgRect.setAttribute('width', String(pillW));
-            bgRect.setAttribute('height', '20');
+            bgRect.setAttribute('height', String(pillH));
             bgRect.setAttribute('rx', '10');
             bgRect.setAttribute('fill', fp.isDark ? '#0B1220' : '#FFFFFF');
             bgRect.setAttribute('stroke', e.color);
@@ -2296,7 +2391,7 @@ export function compileSceneDslToH5(spec: SceneDslSpec, opts: CompileSceneDslOpt
 
   if (spec.template === 'geo-route') {
     const stripNum = (s: string) => s.replace(/^\s*\d+[\.\)]\s*/, '').trim();
-    const stops = spec.stops.slice(0, 6);
+    const stops = spec.stops;
     const stopCards: SceneCardItem[] = stops.map((s, i) => ({
       title: `${i + 1}. ${stripNum(s.title || s.label)}`,
       body: s.desc || '',
@@ -2370,13 +2465,14 @@ export function compileSceneDslToH5(spec: SceneDslSpec, opts: CompileSceneDslOpt
           <div id="dsl-map" class="h5-chart-wrap"></div>
         </div>
         <div class="h5-side-stack dsl-side-pane${isDense ? ' geo-dense-stops' : ''}">
-          ${renderSideCards(stopCards, isDark, 6)}
+          ${renderSideCards(stopCards, isDark, stops.length)}
         </div>
       </div>`;
 
     const mapCfg = {
-      region: spec.region === 'world' ? 'world' : 'vietnam',
-      stops: stops.map((s) => ({ id: s.id, label: stripNum(s.label) })),
+      region: spec.region,
+      stops: stops.map(s => ({id:s.id, label:stripNum(s.label), hub:s.hub,
+        lat:s.lat ?? s.latitude, lon:s.lon ?? s.lng ?? s.longitude, x:s.x, y:s.y})),
       dark: isDark,
     };
 
@@ -2389,7 +2485,12 @@ export function compileSceneDslToH5(spec: SceneDslSpec, opts: CompileSceneDslOpt
       extraCss,
       scriptJs: standardSeekScript(
         `var map = window.GeoViz ? GeoViz.mount('#dsl-map', ${safeJson(mapCfg)}) : null;`,
-        `if (map && map.setProgress) map.setProgress(Math.min(1, clamped * 1.25));`,
+        `var mapProgress = Math.min(1, clamped * 1.25);
+         if (map && map.setProgress) map.setProgress(mapProgress);
+         ${stops.length > 6 ? `var current = Math.floor(Math.min(1,mapProgress / 0.72) * ${stops.length-1});
+         document.querySelectorAll('.dsl-side-pane .h5-card').forEach(function(card,index) {
+           card.style.display = Math.floor(index/6) === Math.floor(current/6) ? '' : 'none';
+         });` : ''}`,
       ),
     });
   }
@@ -3250,20 +3351,21 @@ export function buildSceneDslSystemPrompt(groundingMode?: SourceGroundingMode): 
   return [
     'Bạn là Kiến trúc sư Nội dung Bài giảng (Structured Scene DSL Compiler — kiểu OpenMAIC).',
     'Nhiệm vụ: Thay vì viết hàng trăm dòng HTML/CSS/SVG dễ lỗi tọa độ, bạn CHỈ xuất DUY NHẤT 1 đối tượng JSON chuẩn chọn 1 trong 16 template tối ưu nhất với nội dung cảnh giảng.',
-    'Trình biên dịch TypeScript của hệ thống sẽ tự chuyển JSON này thành hoạt hình H5 60fps (ChartViz / GeoViz / TechIcons / FlowLayout / GSAP) chuẩn 16:9 & 9:16 và 0% lỗi chồng hình/tràn chữ.',
+    'Trình biên dịch TypeScript của hệ thống sẽ tự chuyển JSON này thành hoạt hình H5 60fps (ChartViz / GeoViz / TechIcons / FlowLayout / GSAP) cho khung 16:9 và 9:16.',
     ...groundingBlock,
     '',
     '16 TEMPLATE HỢP LỆ (chọn đúng 1 template khớp bản chất sư phạm nhất & XOAY VÒNG tránh lặp khuôn):',
     '1. "chart-waterfall": Thác dòng tiền/lợi nhuận/NPV/chi phí -> { template:"chart-waterfall", kicker, title, chartTitle, badge?, labels[], values[], isTotal?[], unit?, heroKpi?:{label,value,desc,delta?,tone?}, summaryRows?:[{label,value,tone?,bold?}], cards?:[{title,body,badge?,accent?}] }',
-    '2. "chart-line": Tăng trưởng/chuỗi thời gian/dao động -> { template:"chart-line", kicker, title, chartTitle, labels[], datasets:[{label,data[],color?,fill?}], heroKpi?, cards? }',
+    'Ô thiếu trong chart-bar/chart-line/chart-waterfall dùng null; giữ đúng các ô có số 0. chart-donut chỉ dùng khi có đủ số liệu không âm cho các nhóm.',
+    '2. "chart-line": Tăng trưởng/chuỗi thời gian/dao động -> { template:"chart-line", kicker, title, chartTitle, labels[], datasets:[{label,data[],color?,fill?}], unit?, heroKpi?, cards? }',
     '3. "chart-bar": So sánh cột giữa các nhóm -> { template:"chart-bar", kicker, title, chartTitle, labels[], datasets:[{label,data[],color?}], unit?, horizontal?, cards? }',
     '4. "chart-donut": Cơ cấu tỷ trọng/phân bổ (%) -> { template:"chart-donut", kicker, title, chartTitle, labels[], values[], centerText, centerSub?, banner?:{title,subtitle?}, cards? }',
     '5. "architecture-flow": Sơ đồ hệ thống CNTT / chuỗi cung ứng / luồng dữ liệu -> { template:"architecture-flow", kicker, title, diagramTitle?, iconPack:"tech"|"domain", nodes:[{id,label,sub?,icon?,accent?}] (3-5 node), edges:[{from,to,label?,accent?,dashed?,blocked?}], cards? }',
-    '   • iconPack="tech": server, server-cluster, load-balancer, api-gateway, redis, cache, client, users, microservice, kubernetes, shield, circuit-breaker, queue, monitor, database, network',
-    '   • iconPack="domain": bank, coin, chart-up, ledger, briefcase, scales, compass, plane, pin, heart, dna, building, palette, book, target',
+    '   • iconPack="tech": server, server-cluster, load-balancer, api-gateway, redis, cache, client, users, microservice, kubernetes, shield, circuit-breaker, queue, monitor, database, network, router, network-switch',
+    '   • iconPack="domain": bank, coin, chart-up, ledger, briefcase, scales, compass, hotel, plane, map-pin, heart, dna, building, palette, contract, target',
     '6. "matrix-2x2": Ma trận 2×2 (Chi phí–Tốc độ, Rủi ro–Vốn, SWOT) -> { template:"matrix-2x2", kicker, title, xAxis:{label?,low,high}, yAxis:{low,high}, quadrants:[topLeft,topRight,bottomLeft,bottomRight] (mỗi ô {title,badge?,body,footer?,icon?,accent?,muted?}), footerKpi?:{label,value} }',
     '7. "t-account-ledger": Tài khoản chữ T kế toán (Nợ/Có) -> { template:"t-account-ledger", kicker, title, accounts:[{name,debitHeader?,creditHeader?,debits:[{label,amount}],credits:[{label,amount}],totalDebit?,totalCredit?}], equation?:{leftLabel,leftValue,rightLabel,rightValue,statusText?}, cards? }',
-    '8. "geo-route": Bản đồ Địa lý Việt Nam (có QĐ. Hoàng Sa & QĐ. Trường Sa, Biển Đông — BẮT BUỘC dùng cho mọi bài bản đồ tuyến điểm / hành trình du lịch vùng miền Việt Nam!) hoặc Thế giới -> { template:"geo-route", kicker, title, region:"vietnam"|"world", stops:[{id,label,title?,desc?,icon?}] }',
+    '8. "geo-route": Bản đồ Địa lý Việt Nam (có QĐ. Hoàng Sa & QĐ. Trường Sa, Biển Đông — BẮT BUỘC dùng cho mọi bài bản đồ tuyến điểm / hành trình du lịch vùng miền Việt Nam!) hoặc Thế giới -> { template:"geo-route", kicker, title, region:"vietnam"|"world", stops:[{id,label,lat?,lon?,title?,desc?,icon?}]. Giữ đủ thứ tự và tọa độ trong học liệu }',
     '   • Hub VN: hagiang, caobang, sapa, dienbien, mocchau, hanoi, haiphong, halong, ninhbinh, thanhhoa, vinh, phongnha, donghoi, quangtri, hue, danang, hoian, pleiku, quynhon, buonmathuot, dalat, nhatrang, muine, phanthiet, hcmc, chaudoc, mytho, vungtau, cantho, phuquoc, camau, condao',
     '   • Hub Thế giới: vietnam, hanoi, danang, hcmc, tokyo, seoul, beijing, shanghai, hongkong, taipei, bangkok, singapore, kualalumpur, manila, dubai, frankfurt, paris, london, rome, newyork, sanfrancisco, losangeles, sydney, melbourne',
     '9. "comparison-vs": Đối chiếu 2 cột SIÊU GỌN (tối đa 3 gạch đầu dòng/cột, mỗi ý <= 9 từ, KHÔNG lặp lại ý đó vào tableRows!) -> { template:"comparison-vs", kicker, title, left:{title,badge?,subtitle?,accent?,points[]}, right:{title,badge?,subtitle?,accent?,points[]}, tableRows?:[{criteria,leftVal,rightVal}] }',

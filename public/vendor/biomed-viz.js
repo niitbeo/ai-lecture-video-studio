@@ -129,7 +129,7 @@
     function setProgress(p) {
       var prog = Math.max(0.08, clamp01(p));
       waveLayer.innerHTML = '';
-      var steps = 160;
+      var steps = 480;
       var maxIdx = Math.max(3, Math.floor(steps * prog));
       var baseY = gy0 + gh * 0.68;
       var amp = gh * 0.56;
@@ -143,6 +143,30 @@
       waveLayer.appendChild(svgEl('path', {
         d: pts.join(' '), fill: 'none', stroke: '#34D399', 'stroke-width': 2.8, 'stroke-linejoin': 'round', 'stroke-linecap': 'round',
       }));
+      // Direct textbook wave annotations (P, QRS, T) on the first complete cardiac cycle
+      var curPhase = (maxIdx / steps) * cycles;
+      var waveMarks = [
+        { phase: 0.18, label: 'P', dy: -22, col: '#38BDF8', peak: 0.14 },
+        { phase: 0.34, label: 'QRS', dy: -12, col: '#FBBF24', peak: 1.00 },
+        { phase: 0.58, label: 'T', dy: -18, col: '#A78BFA', peak: 0.28 },
+      ];
+      waveMarks.forEach(function (mk) {
+        if (curPhase >= mk.phase + 0.02) {
+          var mx = gx0 + (mk.phase / cycles) * gw;
+          var my = Math.max(gy0 + 16, baseY - mk.peak * amp + mk.dy);
+          var badgeW = mk.label.length > 1 ? 34 : 20;
+          waveLayer.appendChild(svgEl('rect', {
+            x: (mx - badgeW / 2).toFixed(1), y: (my - 11).toFixed(1), width: badgeW, height: 16, rx: 8,
+            fill: 'rgba(7,22,27,0.88)', stroke: mk.col, 'stroke-width': 1.2,
+          }));
+          var txt = svgEl('text', {
+            x: mx.toFixed(1), y: (my + 0.5).toFixed(1), 'text-anchor': 'middle',
+            fill: mk.col, 'font-size': 10.5, 'font-weight': 900, 'font-family': 'ui-monospace,monospace',
+          });
+          txt.textContent = mk.label;
+          waveLayer.appendChild(txt);
+        }
+      });
       var lu = maxIdx / steps;
       var lx = gx0 + lu * gw;
       var ly = baseY - ecgSample(lu * cycles) * amp;

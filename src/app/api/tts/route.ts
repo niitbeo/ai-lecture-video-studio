@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getProjectById, updateProject } from '@/server/project-repository';
+import { getProjectById, updateProjectFromSnapshot } from '@/server/project-repository';
 import { synthesizeBeatSpeech } from '@/server/tts-ffmpeg';
-import { getVoiceOption, type VoiceId } from '@/core/video-dsl';
+import { getVoiceOption, narrationForVoice, type VoiceId } from '@/core/video-dsl';
 
 export async function POST(req: NextRequest) {
   try {
@@ -88,9 +88,6 @@ export async function POST(req: NextRequest) {
 
     const voiceId: VoiceId = body.voiceId ?? project.voiceId ?? 'vi-VN-NamMinhNeural';
     const speechRate = body.speechRate ?? project.speechRate ?? 1.0;
-    const isEnglishVoice = voiceId.startsWith('en-');
-    const isChineseVoice = voiceId.startsWith('zh-');
-
     let cachedCount = 0;
     const providerCounts: Record<string, number> = {};
     const updatedBeats = [...project.beats];
@@ -102,12 +99,7 @@ export async function POST(req: NextRequest) {
       const waveResults = await Promise.all(
         slice.map((beat) =>
           synthesizeBeatSpeech({
-            text:
-              isEnglishVoice && beat.narrationEn?.trim()
-                ? beat.narrationEn
-                : isChineseVoice && beat.narrationZh?.trim()
-                  ? beat.narrationZh
-                  : beat.narration,
+            text: narrationForVoice(beat, voiceId),
             voiceId,
             rate: speechRate,
           }),
@@ -126,7 +118,7 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    const saved = await updateProject(project.id, {
+    const saved = await updateProjectFromSnapshot(project, {
       voiceId,
       speechRate,
       beats: updatedBeats,

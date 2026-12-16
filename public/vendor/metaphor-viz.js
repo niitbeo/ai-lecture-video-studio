@@ -211,7 +211,7 @@
     var m = svgEl('marker', {
       id: id,
       viewBox: '0 0 10 10',
-      refX: 8.5,
+      refX: 9,
       refY: 5,
       markerWidth: 6.5,
       markerHeight: 6.5,
@@ -235,17 +235,148 @@
    * Uses 2-layer <g> (outer translate = static position, inner .mv-node-body = animations)
    * and exact box-edge port anchors so arrows NEVER float in mid-air or pierce text!
    */
+  function relationError(host, method, detail) {
+    var message = 'MetaphorViz.' + method + ': ' + detail;
+    host.textContent = message;
+    (global.__H5_CONTRACT_ERRORS__ || (global.__H5_CONTRACT_ERRORS__ = [])).push(message);
+    throw new RangeError(message);
+  }
+
+  // An omitted edge list is the legacy sequential pipeline. An explicit empty list has no links.
+  var relationLayouts = new WeakMap();
+  function responsiveRelation(host, draw) {
+    var media=global.matchMedia('(orientation: portrait)'), progress=0.85, seek, drawing;
+    var previous=relationLayouts.get(host);
+    if (previous) previous();
+    function rebuild() {
+      seek=draw(media.matches);
+      drawing=host.querySelector('svg');
+      seek(progress);
+    }
+    function onOrientation() {
+      if (host.isConnected && host.contains(drawing)) rebuild();
+      else dispose();
+    }
+    function dispose() {
+      media.removeEventListener('change',onOrientation);
+      relationLayouts.delete(host);
+    }
+    rebuild();
+    media.addEventListener('change',onOrientation);
+    relationLayouts.set(host,dispose);
+    return {setProgress:function(p){progress=clamp01(p);seek(progress);}};
+  }
+
+  function relationData(host, method, opts, limit) {
+    function fail(detail) { relationError(host, method, detail); }
+    if (!Array.isArray(opts.nodes) || !opts.nodes.length) fail('Thiếu đối tượng từ học liệu.');
+    if (opts.nodes.length > limit) fail('Bố cục hỗ trợ tối đa ' + limit + ' đối tượng. Cần chia cảnh để giữ đủ nội dung.');
+    var ids = new Set();
+    var nodes = Array.from(opts.nodes, function (node, i) {
+      if (!node || typeof node !== 'object') fail('Đối tượng thứ ' + (i + 1) + ' chưa có nhãn.');
+      var id = node.id == null ? 'n' + i : String(node.id);
+      var label = node.label ?? node.title ?? node.name ?? node.heading;
+      if (!id.trim() || ids.has(id)) fail('Mã đối tượng rỗng hoặc trùng: ' + id);
+      if (label == null || !String(label).trim()) fail('Thiếu nhãn của ' + id);
+      ids.add(id);
+      return Object.assign({}, node, {id:id,label:String(label)});
+    });
+    var edges = opts.edges === undefined ? nodes.slice(1).map(function (node, i) {
+      return {from:nodes[i].id,to:node.id};
+    }) : opts.edges;
+    if (!Array.isArray(edges)) fail('Danh sách cạnh phải là một mảng.');
+    for (var e of edges) {
+      if (!e || e.from == null || e.to == null || !ids.has(String(e.from)) || !ids.has(String(e.to)))
+        fail('Cạnh có đầu mút không thuộc danh sách đối tượng.');
+      if (String(e.from) === String(e.to)) fail('Bố cục này chưa hỗ trợ cạnh tự nối.');
+    }
+    if (opts.boundary && Array.isArray(opts.boundary.nodeIds) && opts.boundary.nodeIds.some(id=>!ids.has(String(id))))
+      fail('Vùng bao tham chiếu một đối tượng không có trong sơ đồ.');
+    return {nodes:nodes,edges:edges};
+  }
+
+  // Route links that skip a row, and the return side of a two-way link, outside the cards.
+  function outerColumnRoute(a,b,edges,edge,spacing) {
+    var y1=a.y+a.h/2, y2=b.y+b.h/2;
+    var skipsRow=Math.abs(y2-y1)>spacing+1;
+    var returns=y2<y1 && edges.some(e=>String(e.from)===String(edge.to) && String(e.to)===String(edge.from));
+    if (!skipsRow && !returns) return;
+    var left=y2<y1;
+    var x1=left?a.x:a.x+a.w, x2=left?b.x:b.x+b.w;
+    var lane=left?34:326;
+    var d='M '+x1+' '+y1+' C '+lane+' '+y1+', '+lane+' '+y2+', '+x2+' '+y2;
+    return {d:d,mx:(x1+x2)*0.125+lane*0.75,my:(y1+y2)/2,
+      outside:true,isHoriz:false,clearGap:0,topOfBoxes:Math.min(a.y,b.y)};
+  }
+
+  var relationFont = 'Be Vietnam Pro, system-ui, sans-serif';
+  function relationLines(text, width, size, weight) {
+    var ctx = document.createElement('canvas').getContext('2d');
+    ctx.font = weight + ' ' + size + 'px ' + relationFont;
+    var lines = [], line = '';
+    function fits(value) { return ctx.measureText(value).width <= width; }
+    for (var word of String(text ?? '').trim().split(/\s+/u)) {
+      if (!word) continue;
+      if (line && fits(line + ' ' + word)) { line += ' ' + word; continue; }
+      if (line) lines.push(line);
+      line = '';
+      for (var ch of word) {
+        if (line && !fits(line + ch)) { lines.push(line); line = ''; }
+        line += ch;
+      }
+    }
+    if (line) lines.push(line);
+    return lines;
+  }
+
+  function relationPill(group,x,y,text,color,background,width,host,method) {
+    var lines=relationLines(text,width-14,11,700);
+    var h=Math.max(22,lines.length*13+7);
+    if (h>72) relationError(host,method,'Nhãn cạnh quá dài cho bố cục này.');
+    group.appendChild(svgEl('rect',{x:x-width/2,y:y-h/2,width:width,height:h,rx:10,fill:background,stroke:color,'stroke-width':1.2}));
+    lines.forEach(function (line,i) {
+      group.appendChild(svgEl('text',{x:x,y:y+(i-(lines.length-1)/2)*13+4,
+        'data-relation-text':'edge','text-anchor':'middle',fill:color,'font-size':11,'font-weight':700,'font-family':relationFont},line));
+    });
+  }
+
+  function relationNodeText(group, cx, top, width, height, label, sub, tk, host, method) {
+    var title, detail, size, total;
+    for (size = 13; size >= 10; size--) {
+      title = relationLines(label,width,size,800);
+      detail = relationLines(sub,width,size-1,600);
+      total = title.length*(size+2) + detail.length*(size+1);
+      if (total<=height) break;
+    }
+    if (size<10) relationError(host,method,'Nhãn quá dài cho vùng vẽ. Cần thêm không gian hoặc chia cảnh.');
+    var y=top+(height-total)/2;
+    function add(lines, fontSize, weight, fill, role) {
+      for (var line of lines) {
+        y += fontSize+2;
+        group.appendChild(svgEl('text', {x:cx,y:y-2,'data-relation-text':role,'text-anchor':'middle',fill:fill,
+          'font-size':fontSize,'font-weight':weight,'font-family':relationFont},line));
+      }
+    }
+    add(title,size,800,tk.ink,'title');
+    add(detail,size-1,600,tk.muted,'detail');
+  }
+
   function flowGraph(target, opts) {
     var host = resolveEl(target);
     if (!host) return { setProgress: function () {} };
     opts = opts || {};
     var tk = tokens(opts);
-    var nodes = Array.isArray(opts.nodes) && opts.nodes.length ? opts.nodes.slice(0, 6) : [];
-    var edges = Array.isArray(opts.edges) ? opts.edges : [];
+    var graph = relationData(host, 'flowGraph', opts, 6);
+    return responsiveRelation(host,portrait=>drawFlowGraph(host,opts,tk,graph,portrait));
+  }
+
+  function drawFlowGraph(host,opts,tk,graph,portrait) {
+    var nodes = graph.nodes, edges = graph.edges;
     var layout = opts.layout || (nodes.length === 4 && edges.length >= 4 ? 'cycle' : nodes.length <= 4 ? 'horizontal' : 'grid');
 
-    var W = 860;
-    var H = layout === 'horizontal' ? 280 : 350;
+    var column = portrait && nodes.length>1;
+    var W = column ? 360 : 860;
+    var H = column ? nodes.length*150+18 : layout === 'horizontal' ? 280 : 350;
     host.innerHTML = '';
 
     var svg = svgEl('svg', {
@@ -277,11 +408,16 @@
     }
 
     // Compute deterministic, collision-free node boxes
-    var boxes = {};
+    var boxes = Object.create(null);
     var n = nodes.length;
     var availH = H - topOffset - 20;
 
-    if (layout === 'cycle' && n === 4) {
+    if (column) {
+      svg.setAttribute('data-studio-portrait-layout','1');
+      for (var row = 0; row < n; row++) {
+        boxes[nodes[row].id] = {node:nodes[row],x:82,y:topOffset+row*150,w:196,h:104,idx:row};
+      }
+    } else if (layout === 'cycle' && n === 4) {
       var cw = 250;
       var ch = 96;
       var gapX = 150;
@@ -371,16 +507,9 @@
       }
     }
 
-    // Auto-generate sequential edges if none provided
-    if (edges.length === 0 && n > 1) {
-      for (var ei = 0; ei < n - 1; ei++) {
-        edges.push({ from: nodes[ei].id || 'n' + ei, to: nodes[ei + 1].id || 'n' + (ei + 1) });
-      }
-    }
-
     // Exact box-edge anchor computation (OpenMAIC getEdgePoints upgraded with port selection)
     function computePortPath(a, b) {
-      var pad = 8;
+      var pad = 0;
       var acx = a.x + a.w / 2;
       var acy = a.y + a.h / 2;
       var bcx = b.x + b.w / 2;
@@ -480,17 +609,18 @@
 
     // Draw edges with labels on TOP layer — if a horizontal label is wider than the gap, float it cleanly ABOVE the node row!
     var renderedEdges = [];
+    var markerPrefix = "mv-arr-" + Math.random().toString(36).slice(2) + "-";
     for (var k = 0; k < edges.length; k++) {
       var e = edges[k];
       var ba = boxes[e.from];
       var bb = boxes[e.to];
       if (!ba || !bb) continue;
       var col = resolveColor(e.color || e.tone || ba.node.color || ba.node.tone, tk, k);
-      var mid = ensureMarker(svg, col, 'mv-arr-' + k + '-' + col.replace(/[^a-zA-Z0-9]/g, ''));
-      var geom = computePortPath(ba, bb);
+      var mid = ensureMarker(svg, col, markerPrefix + k + '-' + col.replace(/[^a-zA-Z0-9]/g, ''));
+      var geom = (column && outerColumnRoute(ba,bb,edges,e,150)) || computePortPath(ba, bb);
 
       var pEl = svgEl('path', {
-        d: geom.d,
+        'data-relation-edge':'', d: geom.d,
         fill: 'none',
         stroke: col,
         'stroke-width': 2.6,
@@ -502,7 +632,7 @@
 
       var len = 140;
       try {
-        len = Math.ceil(pEl.getTotalLength() + 4);
+        len = pEl.getTotalLength();
       } catch (_) {}
       if (!e.dashed) {
         pEl.setAttribute('stroke-dasharray', String(len));
@@ -518,10 +648,11 @@
       if (tipPoly) edgeLayer.appendChild(tipPoly);
 
       var lblGroup = null;
-      if (e.label) {
+      if (e.label != null && String(e.label).trim()) {
         lblGroup = svgEl('g', { style: 'opacity:0;' });
-        var txtStr = clipWords(e.label, 18);
-        var pillW = Math.max(48, txtStr.length * 6.4 + 16);
+        var txtStr = String(e.label);
+        var pillW = Math.min(212,Math.max(48, txtStr.length * 6.4 + 16));
+        if (geom.outside) pillW=Math.min(76,pillW);
         var needsLiftAboveNodes = geom.isHoriz && pillW > geom.clearGap - 8;
         var labelY = needsLiftAboveNodes
           ? Math.max(20, geom.topOfBoxes - 22)
@@ -542,33 +673,8 @@
             }),
           );
         }
-        lblGroup.appendChild(
-          svgEl('rect', {
-            x: (geom.mx - pillW / 2).toFixed(1),
-            y: (labelY - 11).toFixed(1),
-            width: pillW.toFixed(1),
-            height: 22,
-            rx: 11,
-            fill: tk.pillBg,
-            stroke: col,
-            'stroke-width': 1.2,
-          }),
-        );
-        lblGroup.appendChild(
-          svgEl(
-            'text',
-            {
-              x: geom.mx.toFixed(1),
-              y: (labelY + 3.5).toFixed(1),
-              'text-anchor': 'middle',
-              fill: col,
-              'font-size': 10.5,
-              'font-weight': 700,
-              'font-family': 'Be Vietnam Pro, system-ui, sans-serif',
-            },
-            txtStr,
-          ),
-        );
+        lblGroup.setAttribute('data-relation-label', k);
+        relationPill(lblGroup,geom.mx,labelY,txtStr,col,tk.pillBg,pillW,host,'flowGraph');
         labelLayer.appendChild(lblGroup);
       }
 
@@ -591,7 +697,7 @@
 
       // Outer <g>: POSITION ONLY (never scaled/rotated!)
       var outerG = svgEl('g', {
-        id: 'node-' + id,
+        id: 'node-' + id, 'data-relation-node':'',
         transform: 'translate(' + b.x.toFixed(1) + ', ' + b.y.toFixed(1) + ')',
       });
       // Inner <g>: ALL animation/opacity/highlight
@@ -621,13 +727,8 @@
         }),
       );
 
-      var maxTitleChars = Math.max(12, Math.floor((b.w - 28) / 7.8));
-      var maxSubChars = Math.max(14, Math.floor((b.w - 28) / 6.6));
-      var badgeTxt = b.node.badge ? clipWords(b.node.badge, 18) : '';
-      var titleLines = wrapLines(b.node.label || b.node.title || b.node.name || b.node.heading || '', maxTitleChars, 2);
-      var subLines = wrapLines(b.node.sub || b.node.sublabel || b.node.desc || b.node.note || b.node.detail || '', maxSubChars, 2);
+      var badgeTxt = b.node.badge == null ? '' : String(b.node.badge);
 
-      var curY = badgeTxt ? 24 : 30;
       if (badgeTxt) {
         var bw = Math.min(b.w - 24, Math.max(46, badgeTxt.length * 6.5 + 16));
         innerG.appendChild(
@@ -656,46 +757,12 @@
             badgeTxt,
           ),
         );
-        curY = 46;
+
       }
 
-      for (var tl = 0; tl < titleLines.length; tl++) {
-        innerG.appendChild(
-          svgEl(
-            'text',
-            {
-              x: (b.w / 2).toFixed(1),
-              y: (curY + tl * 17).toFixed(1),
-              'text-anchor': 'middle',
-              fill: tk.ink,
-              'font-size': 13,
-              'font-weight': 800,
-              'font-family': 'Be Vietnam Pro, system-ui, sans-serif',
-            },
-            titleLines[tl],
-          ),
-        );
-      }
-
-      var subStart = curY + titleLines.length * 17 + 4;
-      for (var sl = 0; sl < subLines.length && subStart + sl * 14 <= b.h - 10; sl++) {
-        innerG.appendChild(
-          svgEl(
-            'text',
-            {
-              x: (b.w / 2).toFixed(1),
-              y: (subStart + sl * 14).toFixed(1),
-              'text-anchor': 'middle',
-              fill: tk.muted,
-              'font-size': 11,
-              'font-weight': 600,
-              'font-family': 'Be Vietnam Pro, system-ui, sans-serif',
-            },
-            subLines[sl],
-          ),
-        );
-      }
-
+      var textTop = badgeTxt ? 32 : 7;
+      relationNodeText(innerG, b.w/2, textTop, b.w-16, b.h-textTop-4, b.node.label,
+        b.node.sub || b.node.sublabel || b.node.desc || b.node.note || b.node.detail, tk, host, 'flowGraph');
       outerG.appendChild(innerG);
       nodeLayer.appendChild(outerG);
       renderedNodes.push({ inner: innerG, idx: ni });
@@ -727,7 +794,7 @@
           if (!ed.dashed) {
             var drawn = ed.len * eloc;
             ed.path.setAttribute('stroke-dashoffset', String((ed.len - drawn).toFixed(1)));
-            if (eloc >= 0.96) {
+            if (eloc >= 0.999) {
               ed.path.style.markerEnd = '';
               if (ed.tip) ed.tip.style.display = 'none';
             } else {
@@ -753,8 +820,7 @@
       }
     }
 
-    setProgress(0.85);
-    return { setProgress: setProgress };
+    return setProgress;
   }
 
   /**
@@ -1250,7 +1316,7 @@
               { label: 'Tiêu chí 2', sub: 'Kiểm định chuẩn', color: 'amber' },
             ];
     var rejectedArr = Array.isArray(opts.rejected) ? opts.rejected : [];
-    var stages = rawPrismStages.slice(0, 3).map(function (st, idx) {
+    var stages = rawPrismStages.slice(0, 4).map(function (st, idx) {
       var obj = typeof st === 'string' ? { label: st } : Object.assign({}, st || {});
       if (!obj.label && obj.title) obj.label = obj.title;
       if (!obj.lossTag && rejectedArr[idx]) {
@@ -1276,9 +1342,9 @@
     var inX = 18, inW = 152, inH = 112;
     var outW = 166, outH = 112, outX = W - 18 - outW;
 
-    // Beam spine behind gates
-    var beamBg = svgEl('line', { x1: inX + inW, y1: beamY, x2: outX, y2: beamY, stroke: tk.border, 'stroke-width': 6, 'stroke-linecap': 'round' });
-    var beamFg = svgEl('line', { x1: inX + inW, y1: beamY, x2: inX + inW, y2: beamY, stroke: tk.accent, 'stroke-width': 6, 'stroke-linecap': 'round' });
+    // Beam spine behind gates — grows causally with beamFg (NEVER pre-drawn as a floating straight line before boxes appear!)
+    var beamBg = svgEl('line', { x1: inX + inW, y1: beamY, x2: inX + inW, y2: beamY, stroke: tk.border, 'stroke-width': 6, 'stroke-linecap': 'round', opacity: 0 });
+    var beamFg = svgEl('line', { x1: inX + inW, y1: beamY, x2: inX + inW, y2: beamY, stroke: tk.accent, 'stroke-width': 6, 'stroke-linecap': 'round', opacity: 0 });
     svg.appendChild(beamBg);
     svg.appendChild(beamFg);
 
@@ -1297,55 +1363,58 @@
     }
     svg.appendChild(inG);
 
-    // Filter gates spaced evenly in center
+    // Filter gates spaced evenly in center (supports 1..4 stages cleanly without clipping)
     var gateCount = Math.max(1, stages.length);
-    var spanStart = inX + inW + 34;
-    var spanEnd = outX - 34;
-    var gateW = Math.min(142, Math.floor((spanEnd - spanStart - (gateCount - 1) * 20) / gateCount));
-    var totalGatesW = gateCount * gateW + (gateCount - 1) * 20;
+    var gateGap = gateCount >= 4 ? 12 : 20;
+    var spanStart = inX + inW + (gateCount >= 4 ? 18 : 34);
+    var spanEnd = outX - (gateCount >= 4 ? 18 : 34);
+    var gateW = Math.min(142, Math.floor((spanEnd - spanStart - (gateCount - 1) * gateGap) / gateCount));
+    var totalGatesW = gateCount * gateW + (gateCount - 1) * gateGap;
     var gStartX = spanStart + (spanEnd - spanStart - totalGatesW) / 2;
 
     var gateItems = [];
     for (var i = 0; i < stages.length; i++) {
       var st = stages[i];
       var col = resolveColor(st.color, tk, i);
-      var gx = gStartX + i * (gateW + 20);
+      var gx = gStartX + i * (gateW + gateGap);
       var gCx = gx + gateW / 2;
       var gateH = 134;
 
       var gg = svgEl('g', { style: 'opacity:0;' });
       // Tapered prism/lens silhouette
       var polyPts =
-        (gx + 10) + ',' + (beamY - gateH / 2) + ' ' +
-        (gx + gateW - 10) + ',' + (beamY - gateH / 2 + 8) + ' ' +
+        (gx + 8) + ',' + (beamY - gateH / 2) + ' ' +
+        (gx + gateW - 8) + ',' + (beamY - gateH / 2 + 8) + ' ' +
         (gx + gateW) + ',' + (beamY + gateH / 2) + ' ' +
         gx + ',' + (beamY + gateH / 2);
       gg.appendChild(svgEl('polygon', { points: polyPts, fill: tk.cardBg, stroke: col, 'stroke-width': 2.2 }));
-      var gLines = wrapLines(st.label || '', 15, 2);
+      var gLines = wrapLines(st.label || '', gateCount >= 4 ? 13 : 15, 2);
       for (var gl = 0; gl < gLines.length; gl++) {
-        gg.appendChild(svgEl('text', { x: gCx, y: beamY - 14 + gl * 16, 'text-anchor': 'middle', fill: tk.ink, 'font-size': 11.8, 'font-weight': 800, 'font-family': 'Be Vietnam Pro, system-ui, sans-serif' }, gLines[gl]));
+        gg.appendChild(svgEl('text', { x: gCx, y: beamY - 14 + gl * 16, 'text-anchor': 'middle', fill: tk.ink, 'font-size': gateCount >= 4 ? 11.2 : 11.8, 'font-weight': 800, 'font-family': 'Be Vietnam Pro, system-ui, sans-serif' }, gLines[gl]));
       }
       if (st.sub) {
-        var gsLines = wrapLines(st.sub, 17, 2);
+        var gsLines = wrapLines(st.sub, gateCount >= 4 ? 15 : 17, 2);
         for (var gsl = 0; gsl < gsLines.length; gsl++) {
-          gg.appendChild(svgEl('text', { x: gCx, y: beamY + 26 + gsl * 13, 'text-anchor': 'middle', fill: col, 'font-size': 9.8, 'font-weight': 700, 'font-family': 'Be Vietnam Pro, system-ui, sans-serif' }, gsLines[gsl]));
+          gg.appendChild(svgEl('text', { x: gCx, y: beamY + 26 + gsl * 13, 'text-anchor': 'middle', fill: col, 'font-size': gateCount >= 4 ? 9.4 : 9.8, 'font-weight': 700, 'font-family': 'Be Vietnam Pro, system-ui, sans-serif' }, gsLines[gsl]));
         }
       }
 
-      // Optional rejected/loss badge cleanly placed in reserved TOP margin (y=22..88)!
+      // Optional top tag badge cleanly placed in reserved TOP margin (y=22..88)!
       var ejectG = null;
       if (st.lossTag) {
         var cleanLoss = clipWords(st.lossTag, 22);
+        var isPositiveTag = /^\+/.test(cleanLoss) || st.tagTone === 'good';
+        var tagColor = isPositiveTag ? col : tk.bad;
         ejectG = svgEl('g', { style: 'opacity:0;' });
-        ejectG.appendChild(svgEl('path', { d: 'M ' + gCx + ' ' + (beamY - gateH / 2 - 4) + ' L ' + gCx + ' 72', stroke: tk.bad, 'stroke-width': 1.8, 'stroke-dasharray': '4 4' }));
-        var lw = Math.min(156, Math.max(82, cleanLoss.length * 6.5 + 16));
-        ejectG.appendChild(svgEl('rect', { x: gCx - lw / 2, y: 36, width: lw, height: 28, rx: 14, fill: tk.pillBg, stroke: tk.bad, 'stroke-width': 1.4 }));
-        ejectG.appendChild(svgEl('text', { x: gCx, y: 54, 'text-anchor': 'middle', fill: tk.bad, 'font-size': 10.5, 'font-weight': 700, 'font-family': 'Be Vietnam Pro, system-ui, sans-serif' }, cleanLoss));
+        ejectG.appendChild(svgEl('path', { d: 'M ' + gCx + ' ' + (beamY - gateH / 2 - 4) + ' L ' + gCx + ' 72', stroke: tagColor, 'stroke-width': 1.8, 'stroke-dasharray': '4 4' }));
+        var lw = Math.min(gateCount >= 4 ? gateW - 4 : 156, Math.max(72, cleanLoss.length * 6.5 + 16));
+        ejectG.appendChild(svgEl('rect', { x: gCx - lw / 2, y: 36, width: lw, height: 28, rx: 14, fill: tk.pillBg, stroke: tagColor, 'stroke-width': 1.4 }));
+        ejectG.appendChild(svgEl('text', { x: gCx, y: 54, 'text-anchor': 'middle', fill: tagColor, 'font-size': 10.5, 'font-weight': 700, 'font-family': 'Be Vietnam Pro, system-ui, sans-serif' }, cleanLoss));
         svg.appendChild(ejectG);
       }
 
       svg.appendChild(gg);
-      gateItems.push({ g: gg, eject: ejectG });
+      gateItems.push({ g: gg, eject: ejectG, gx: gx, gCx: gCx });
     }
 
     // Output Beacon
@@ -1366,20 +1435,30 @@
 
     function setProgress(p) {
       var clamped = clamp01(p);
+      // 1. Input box appears FIRST cleanly (0.00 -> 0.14) with zero floating horizontal line!
       inG.style.opacity = String(easeOutCubic(clamped / 0.14));
-      var beamFrac = easeOutCubic((clamped - 0.08) / 0.48);
+      // 2. Beam spine & colored flow grow together causally from input -> gates -> output (0.14 -> 0.62)
+      var beamFrac = easeOutCubic((clamped - 0.14) / 0.48);
       var bx2 = inX + inW + (outX - (inX + inW)) * beamFrac;
+      var beamOp = beamFrac > 0.01 ? '1' : '0';
+      beamBg.setAttribute('opacity', beamOp);
+      beamBg.setAttribute('x2', bx2.toFixed(1));
+      beamFg.setAttribute('opacity', beamOp);
       beamFg.setAttribute('x2', bx2.toFixed(1));
 
+      // 3. Each gate reveals right as the beam reaches its left edge, then its top badge pops up!
       for (var i = 0; i < gateItems.length; i++) {
-        var st = 0.14 + (i / Math.max(1, gateItems.length)) * 0.34;
-        var loc = easeOutCubic((clamped - st) / 0.16);
-        gateItems[i].g.style.opacity = String(loc);
-        if (gateItems[i].eject) {
-          gateItems[i].eject.style.opacity = String(clamp01((clamped - (st + 0.08)) / 0.14));
+        var gi = gateItems[i];
+        var gateReach = clamp01((bx2 - (gi.gx - 24)) / Math.max(36, gateW * 0.55));
+        gi.g.style.opacity = String(easeOutCubic(gateReach));
+        if (gi.eject) {
+          var badgeReach = clamp01((bx2 - (gi.gCx - 12)) / Math.max(28, gateW * 0.45));
+          gi.eject.style.opacity = String(easeOutCubic(badgeReach));
         }
       }
-      outG.style.opacity = String(easeOutCubic((clamped - 0.48) / 0.16));
+      // 4. Output beacon appears cleanly as the beam arrives at outX
+      var outReach = clamp01((bx2 - (outX - 24)) / 24);
+      outG.style.opacity = String(easeOutCubic(outReach));
     }
 
     setProgress(0.85);
@@ -1602,12 +1681,17 @@
     heart: '<path d="M12 20s-7.5-4.8-7.5-10A4.5 4.5 0 0 1 12 6.8 4.5 4.5 0 0 1 19.5 10c0 5.2-7.5 10-7.5 10z"/>',
     leaf: '<path d="M5 19c2-8 7-13 15-14-1 8-6 13-14 14z"/><path d="M5 19l7-7"/>',
     truck: '<rect x="2" y="7" width="12" height="9" rx="1"/><path d="M14 10h4l3 3v3h-7v-6z"/><circle cx="6.5" cy="17.5" r="2"/><circle cx="17.5" cy="17.5" r="2"/>',
+    review: '<circle cx="10" cy="10" r="6"/><path d="m15 15 6 6M7 10l2 2 4-5"/>',
+    print: '<path d="M7 8V3h10v5M7 17H4V8h16v9h-3M7 14h10v7H7z"/><circle cx="17" cy="11" r=".6"/>',
     spark: '<path d="M12 3l2.2 6.2L20 11.5l-5.8 2.3L12 20l-2.2-6.2L4 11.5l5.8-2.3L12 3z"/>',
   };
 
   function resolveGlyphKey(name) {
     var s = String(name || '').trim().toLowerCase();
-    if (GLYPH_PATHS[s]) return s;
+    if (Object.prototype.hasOwnProperty.call(GLYPH_PATHS,s)) return s;
+    if (/soát nguồn|đối chiếu nguồn|kiểm chứng nguồn/.test(s)) return 'review';
+    if (/bản nháp|bản thảo/.test(s)) return 'doc';
+    if (/bản in|máy in/.test(s)) return 'print';
     if (/ngân hàng|nhtw|central|bank|fed|ecb|nhnn/.test(s)) return 'bank';
     if (/tiền|coin|cash|cbdc|xu|currency|money/.test(s)) return 'coin';
     if (/ví|wallet|tài khoản|account|deposit|tiền gửi/.test(s)) return 'wallet';
@@ -1643,9 +1727,17 @@
   }
 
   function appendGlyphToSvg(parentSvg, iconName, cx, cy, color, size) {
-    var key = resolveGlyphKey(iconName);
     var sz = size || 22;
+    var opts = {x:cx,y:cy,size:sz,centered:true,localCoordinates:true,skipUnknown:true};
+    for (var library of [global.TechIcons,global.DomainIcons]) {
+      if (library && typeof library.mountSvg==='function') {
+        var mounted=library.mountSvg(parentSvg,iconName,opts);
+        if (mounted) return mounted;
+      }
+    }
+    var key = resolveGlyphKey(iconName);
     var g = svgEl('g', {
+      'data-glyph-key': key,
       transform: 'translate(' + (cx - sz / 2).toFixed(1) + ',' + (cy - sz / 2).toFixed(1) + ') scale(' + (sz / 24).toFixed(3) + ')',
       fill: 'none',
       stroke: color,
@@ -1853,15 +1945,30 @@
     opts = opts || {};
     var tk = tokens(opts);
 
-    var startVal = typeof opts.startValue === 'number' ? Math.max(4, Math.min(96, opts.startValue)) : 18;
-    var endVal = typeof opts.endValue === 'number' ? Math.max(4, Math.min(96, opts.endValue)) : 84;
-    var zones = Array.isArray(opts.zones) && opts.zones.length >= 2
-      ? opts.zones.slice(0, 3)
-      : [
-          { label: 'Ổn định / Nhanh', color: 'green' },
-          { label: 'Cảnh báo', color: 'amber' },
-          { label: 'Quá tải / Rủi ro', color: 'red' },
-        ];
+    var zones = Array.isArray(opts.zones) && opts.zones.length ? opts.zones : [{label:'',color:tk.accent}];
+    function position(value, label) {
+      if (typeof value === 'string') {
+        var parsedNum = parseFloat(value.replace(/%/g, '').trim());
+        if (Number.isFinite(parsedNum)) value = parsedNum;
+      }
+      if (value == null && label) {
+        var normLbl = String(label).trim().toLowerCase();
+        var index = zones.findIndex(function(z) {
+          var zl = String(z && z.label || '').trim().toLowerCase();
+          return zl && (zl === normLbl || zl.indexOf(normLbl) !== -1 || normLbl.indexOf(zl) !== -1);
+        });
+        if (index >= 0) return (index + 0.5) / zones.length * 100;
+      }
+      if (!Number.isFinite(value) || value < 0 || value > 100) {
+        var message = 'MetaphorViz.gaugeMeter: cần vị trí 0–100 hoặc tên vùng khớp với học liệu.';
+        (global.__H5_CONTRACT_ERRORS__ || (global.__H5_CONTRACT_ERRORS__ = [])).push(message);
+        throw new RangeError(message);
+      }
+      return value;
+    }
+    var rawEndVal = opts.endValue != null ? opts.endValue : opts.value;
+    var endVal = position(rawEndVal, opts.endLabel || opts.label);
+    var startVal = opts.startValue == null && !opts.startLabel ? (rawEndVal != null && opts.endValue == null ? Math.max(0, Math.min(20, endVal * 0.25)) : endVal) : position(opts.startValue, opts.startLabel);
 
     var W = 520, H = 340;
     var cx = W / 2, cy = 216, R = 136;
@@ -1913,18 +2020,18 @@
         fill: 'none', stroke: col, 'stroke-width': 24, 'stroke-linecap': 'butt', opacity: 0.78,
       });
       svg.appendChild(pEl);
-      zonePaths.push({ el: pEl, minVal: (i / zCount) * 100, maxVal: ((i + 1) / zCount) * 100, col: col, label: z.label || '' });
+      zonePaths.push({ el: pEl, minVal: (i / zCount) * 100, maxVal: ((i + 1) / zCount) * 100, col: col, label: z.label || '', sub: z.sub || '' });
 
-      // Outer zone label positioned cleanly around arc
+      // Outer zone label positioned cleanly around arc (untruncated up to 28 chars!)
       var midDeg = (a1 + a2) / 2;
       var lp = polar(midDeg, R + 32);
       var anchor = midDeg < 245 ? 'end' : midDeg > 295 ? 'start' : 'middle';
-      var lx = Math.max(16, Math.min(W - 16, lp.x + (anchor === 'end' ? 14 : anchor === 'start' ? -14 : 0)));
+      var lx = Math.max(12, Math.min(W - 12, lp.x + (anchor === 'end' ? 14 : anchor === 'start' ? -14 : 0)));
       var ly = Math.max(46, Math.min(cy - 6, lp.y));
       svg.appendChild(svgEl('text', {
         x: lx.toFixed(1), y: ly.toFixed(1), 'text-anchor': anchor, fill: col,
-        'font-size': 12.2, 'font-weight': 800, 'font-family': 'Be Vietnam Pro, system-ui, sans-serif',
-      }, clipWords(z.label || '', 18)));
+        'font-size': 11.8, 'font-weight': 800, 'font-family': 'Be Vietnam Pro, system-ui, sans-serif',
+      }, clipWords(z.label || '', 28)));
     }
 
     // Precision tick marks inside arc
@@ -1974,8 +2081,30 @@
 
     function setProgress(p) {
       var clamped = clamp01(p);
-      var sweep = easeOutCubic((clamped - 0.14) / 0.56);
-      var curVal = startVal + (endVal - startVal) * sweep;
+      var curVal;
+      var isMultiZoneStep = zCount >= 3 && Math.abs(endVal - startVal) >= 40;
+      if (isMultiZoneStep) {
+        // Step-by-step dwell cadence synced to narration:
+        // Zone 1 (0.00..0.34) -> glide to Zone 2 (0.34..0.44) -> hold Zone 2 (0.44..0.68) -> glide to Zone 3 (0.68..0.78) -> hold Zone 3
+        var zCenters = [];
+        for (var zi = 0; zi < zCount; zi++) {
+          zCenters.push(((zi + 0.5) / zCount) * 100);
+        }
+        var band = 1 / zCount;
+        var segIdx = Math.min(zCount - 1, Math.floor(clamped / band));
+        var segLocal = (clamped - segIdx * band) / band;
+        if (segIdx === 0) {
+          curVal = zCenters[0];
+        } else {
+          var prevCenter = zCenters[segIdx - 1];
+          var targetCenter = zCenters[segIdx];
+          var glide = easeOutCubic(Math.min(1, segLocal / 0.32));
+          curVal = prevCenter + (targetCenter - prevCenter) * glide;
+        }
+      } else {
+        var sweep = easeOutCubic((clamped - 0.14) / 0.56);
+        curVal = startVal + (endVal - startVal) * sweep;
+      }
       var deg = -90 + (curVal / 100) * 180;
       needleGroup.setAttribute('transform', 'rotate(' + deg.toFixed(1) + ' ' + cx + ' ' + cy + ')');
 
@@ -1993,16 +2122,26 @@
         readoutBox.setAttribute('stroke', activeZone.col);
       }
 
-      var showEnd = sweep >= 0.52;
-      var labelNow = showEnd
-        ? (opts.endLabel || (activeZone && activeZone.label) || '')
-        : (opts.startLabel || (activeZone && activeZone.label) || '');
-      mainReadout.textContent = clipWords(labelNow, 34);
-      if (opts.startLabel && opts.endLabel && !opts.statusText) {
-        subReadout.textContent = clipWords(
-          showEnd ? ('Chuyển từ: ' + opts.startLabel + ' → ' + opts.endLabel) : ('Trạng thái ban đầu: ' + opts.startLabel),
-          46
-        );
+      if (isMultiZoneStep && activeZone) {
+        mainReadout.textContent = clipWords(activeZone.label || '', 36);
+        if (!opts.statusText) {
+          subReadout.textContent = clipWords(
+            activeZone.sub || (opts.startLabel && opts.endLabel ? (opts.startLabel + ' → ' + opts.endLabel) : ''),
+            48
+          );
+        }
+      } else {
+        var showEnd = clamped >= 0.45;
+        var labelNow = showEnd
+          ? (opts.endLabel || (activeZone && activeZone.label) || '')
+          : (opts.startLabel || (activeZone && activeZone.label) || '');
+        mainReadout.textContent = clipWords(labelNow, 36);
+        if (opts.startLabel && opts.endLabel && !opts.statusText) {
+          subReadout.textContent = clipWords(
+            showEnd ? ('Chuyển từ: ' + opts.startLabel + ' → ' + opts.endLabel) : ('Trạng thái ban đầu: ' + opts.startLabel),
+            48
+          );
+        }
       }
     }
 
@@ -2151,37 +2290,12 @@
     opts = opts || {};
     var tk = tokens(opts);
 
-    var rawNodes = Array.isArray(opts.nodes) && opts.nodes.length
-      ? opts.nodes.slice(0, 4)
-      : [
-          { id: 'a', label: 'Chủ thể phát hành', icon: 'bank', color: 'blue' },
-          { id: 'b', label: 'Trung gian lưu thông', icon: 'building', color: 'amber' },
-          { id: 'c', label: 'Người sử dụng', icon: 'users', color: 'green' },
-        ];
-    var rawEdges = Array.isArray(opts.edges) && opts.edges.length ? opts.edges.slice(0, 5) : [];
-    var n = rawNodes.length;
-    if (!rawEdges.length && n >= 2) {
-      for (var ai = 0; ai < n - 1; ai++) {
-        rawEdges.push({
-          from: String(rawNodes[ai].id || ('n' + ai)),
-          to: String(rawNodes[ai + 1].id || ('n' + (ai + 1))),
-        });
-      }
-    }
+    var graph = relationData(host, 'entityFlow', opts, 4);
+    var rawNodes = graph.nodes, rawEdges = graph.edges, n = rawNodes.length;
     var requestedLayout = opts.layout || (n === 3 ? 'triangle' : n === 4 ? 'grid' : 'horizontal');
     host.style.width = host.style.width || '100%';
 
-    var lastP = 0.85;
-    var activeSetProgress = function () {};
-
-    function checkIsPortrait() {
-      try {
-        if (typeof global.innerWidth === 'number' && typeof global.innerHeight === 'number' && global.innerWidth > 0) {
-          return global.innerHeight > global.innerWidth;
-        }
-      } catch (_) {}
-      return false;
-    }
+    return responsiveRelation(host,buildDiagram);
 
     function buildDiagram(isPortrait) {
       // On 16:9 landscape, honor layout:'horizontal' even for 4 nodes (wide 1x4 pipeline);
@@ -2190,6 +2304,9 @@
       var isWideHoriz = layout === 'horizontal' && n >= 3;
       var W = layout === 'horizontal' && n === 4 ? 860 : isWideHoriz ? 700 : 560;
       var H = layout === 'horizontal' ? (opts.title ? 218 : 198) : 350;
+
+      var column = isPortrait && n>1;
+      if (column) { W=360; H=n*165+(opts.title?30:8)+(opts.boundary?28:0); }
 
       var capH = 0;
       try {
@@ -2226,6 +2343,7 @@
           maxHeightCss +
           ';display:block;flex:0 0 auto;margin:0 auto;',
       });
+      if (column) svg.setAttribute('data-studio-portrait-layout','1');
       host.appendChild(svg);
 
       var uid = 'ef_' + Math.random().toString(36).slice(2, 7);
@@ -2235,7 +2353,7 @@
       function ensureLocalMarker(col, idx) {
         var mid = uid + '_m' + idx;
         var m = svgEl('marker', {
-          id: mid, viewBox: '0 0 10 10', refX: 8.5, refY: 5,
+          id: mid, viewBox: '0 0 10 10', refX: 9, refY: 5,
           markerWidth: 6.5, markerHeight: 6.5, orient: 'auto-start-reverse',
         });
         m.appendChild(svgEl('path', { d: 'M 1 1.5 L 9 5 L 1 8.5 z', fill: col }));
@@ -2255,7 +2373,12 @@
       var cardH = layout === 'horizontal' ? 104 : n === 4 ? 96 : 102;
       var topOff = opts.title ? 16 : 0;
       var coords = [];
-      if (n === 2) {
+      if (column) {
+        cardW = 196; cardH = 108;
+        coords = rawNodes.map((node,i)=>({cx:W/2,cy:64+topOff+i*165}));
+      } else if (n === 1) {
+        coords = [{cx:W/2,cy:H/2+topOff/2}];
+      } else if (n === 2) {
         var cy2 = layout === 'horizontal' ? 104 + topOff * 0.6 : 176 + topOff * 0.5;
         coords = [
           { cx: 118, cy: cy2 },
@@ -2314,7 +2437,7 @@
             ];
       }
 
-      var nodeMap = {};
+      var nodeMap = Object.create(null);
       var nodeGeoms = [];
       for (var i = 0; i < n; i++) {
         var nd = rawNodes[i];
@@ -2355,7 +2478,7 @@
         }
         if (minX < Infinity) {
           var bCol = resolveColor(opts.boundary.color || opts.boundary.tone || 'amber', tk, 2);
-          var placeLabelBottom = minY > H * 0.38;
+          var placeLabelBottom = column ? (minY > 80) : (minY > H * 0.38);
           var bx = Math.max(8, minX - 14);
           var by = Math.max(topOff + 14, minY - (placeLabelBottom ? 12 : 24));
           var bw = Math.min(W - 16 - bx, (maxX - minX) + 28);
@@ -2388,20 +2511,12 @@
         var dx = tx - box.cx;
         var dy = ty - box.cy;
         if (Math.abs(dx) < 0.01 && Math.abs(dy) < 0.01) return { x: box.cx, y: box.cy };
-        var hw = box.w / 2 + 2;
-        var hh = box.h / 2 + 2;
+        var hw = box.w / 2;
+        var hh = box.h / 2;
         var sx = Math.abs(dx) > 0.01 ? hw / Math.abs(dx) : Infinity;
         var sy = Math.abs(dy) > 0.01 ? hh / Math.abs(dy) : Infinity;
         var s = Math.min(sx, sy);
         return { x: box.cx + dx * s, y: box.cy + dy * s };
-      }
-
-      function quadPt(p0, p1, p2, t) {
-        var mt = 1 - t;
-        return {
-          x: mt * mt * p0.x + 2 * mt * t * p1.x + t * t * p2.x,
-          y: mt * mt * p0.y + 2 * mt * t * p1.y + t * t * p2.y,
-        };
       }
 
       // Draw edges + flowing particles layer
@@ -2434,8 +2549,10 @@
         var pEnd = rectBorderPoint(b, ctrl.x, ctrl.y);
         var dStr = 'M ' + pStart.x.toFixed(1) + ' ' + pStart.y.toFixed(1) + ' Q ' + ctrl.x.toFixed(1) + ' ' + ctrl.y.toFixed(1) + ' ' + pEnd.x.toFixed(1) + ' ' + pEnd.y.toFixed(1);
 
+        var outside = column && outerColumnRoute(a,b,rawEdges,ed,165);
+        if (outside) dStr=outside.d;
         var pathEl = svgEl('path', {
-          d: dStr, fill: 'none', stroke: eCol, 'stroke-width': 2.6,
+          'data-relation-edge':'', d: dStr, fill: 'none', stroke: eCol, 'stroke-width': 2.6,
           'stroke-linecap': 'round', 'marker-end': 'url(#' + midId + ')',
         });
         if (ed.dashed) pathEl.setAttribute('stroke-dasharray', '6 5');
@@ -2468,10 +2585,11 @@
         // Edge label pill — lifts cleanly ABOVE horizontal gaps when wider than inter-card clearance!
         var lblGroup = null;
         var liftAboveCards = false;
-        if (ed.label) {
-          var mp = quadPt(pStart, ctrl, pEnd, 0.5);
-          var txt = clipWords(ed.label, 18);
-          var pw = Math.max(54, txt.length * 6.8 + 16);
+        if (ed.label != null && String(ed.label).trim()) {
+          var mp = pathEl.getPointAtLength(pathEl.getTotalLength()/2);
+          var txt = String(ed.label);
+          var pw = Math.min(212,Math.max(54, txt.length * 6.8 + 16));
+          if (outside) pw=Math.min(76,pw);
           var clearHorizGap = Math.abs(pEnd.x - pStart.x);
           liftAboveCards = isHorizPair && !hasReverse && pw > clearHorizGap - 10;
           var pillCy = liftAboveCards ? Math.max(18, Math.min(a.y, b.y) - 18) : mp.y;
@@ -2488,20 +2606,14 @@
               'stroke-opacity': 0.65,
             }));
           }
-          lblGroup.appendChild(svgEl('rect', {
-            x: (mp.x - pw / 2).toFixed(1), y: (pillCy - 11).toFixed(1), width: pw.toFixed(1), height: 22, rx: 11,
-            fill: tk.cardBg, stroke: eCol, 'stroke-width': 1.3,
-          }));
-          lblGroup.appendChild(svgEl('text', {
-            x: mp.x.toFixed(1), y: (pillCy + 3.8).toFixed(1), 'text-anchor': 'middle', fill: eCol,
-            'font-size': 10.8, 'font-weight': 800, 'font-family': 'Be Vietnam Pro, system-ui, sans-serif',
-          }, txt));
+          lblGroup.setAttribute('data-relation-label', ei);
+          relationPill(lblGroup,mp.x,pillCy,txt,eCol,tk.cardBg,pw,host,'entityFlow');
           edgeLabelLayer.appendChild(lblGroup);
         }
 
         edgeRecs.push({
           pathEl: pathEl, tipArrow: tipArrow, dashed: Boolean(ed.dashed), len: approxLen,
-          p0: pStart, p1: ctrl, p2: pEnd, dot1: dot1, dot2: dot2, lblGroup: lblGroup,
+          dot1: dot1, dot2: dot2, lblGroup: lblGroup,
           inlinePill: Boolean(ed.label && !liftAboveCards),
         });
       }
@@ -2510,7 +2622,7 @@
       var nodeGroups = [];
       for (var ni = 0; ni < nodeGeoms.length; ni++) {
         var gNode = nodeGeoms[ni];
-        var ng = svgEl('g', { style: 'opacity:0;transform-origin:' + gNode.cx + 'px ' + gNode.cy + 'px;' });
+        var ng = svgEl('g', { 'data-relation-node':'', style: 'opacity:0;transform-origin:' + gNode.cx + 'px ' + gNode.cy + 'px;' });
         ng.appendChild(svgEl('rect', {
           x: gNode.x, y: gNode.y, width: gNode.w, height: gNode.h, rx: 14,
           fill: tk.cardBg, stroke: gNode.col, 'stroke-width': 2.2,
@@ -2524,32 +2636,14 @@
         }));
         appendGlyphToSvg(ng, gNode.icon, gNode.cx, iconY, gNode.col, 18.5);
 
-        // Node title (1-2 clean lines)
-        var titleLines = wrapLines(gNode.label, 19, 2);
-        var ty = gNode.y + (titleLines.length === 1 && gNode.sub ? 61 : titleLines.length >= 2 && gNode.sub ? 56 : 63);
-        for (var tl = 0; tl < titleLines.length; tl++) {
-          ng.appendChild(svgEl('text', {
-            x: gNode.cx, y: ty + tl * 15, 'text-anchor': 'middle', fill: tk.ink,
-            'font-size': 12.8, 'font-weight': 800, 'font-family': 'Be Vietnam Pro, system-ui, sans-serif',
-          }, titleLines[tl]));
-        }
-        if (gNode.sub) {
-          var subY = ty + Math.max(1, titleLines.length) * 15 + 2.5;
-          if (subY <= gNode.y + gNode.h - 6) {
-            ng.appendChild(svgEl('text', {
-              x: gNode.cx, y: subY, 'text-anchor': 'middle', fill: tk.sub,
-              'font-size': 10.8, 'font-weight': 600, 'font-family': 'Be Vietnam Pro, system-ui, sans-serif',
-            }, clipWords(gNode.sub, 22)));
-          }
-        }
+        relationNodeText(ng,gNode.cx,gNode.y+43,gNode.w-14,gNode.h-47,gNode.label,gNode.sub,tk,host,'entityFlow');
         svg.appendChild(ng);
         nodeGroups.push(ng);
       }
       svg.appendChild(edgeLabelLayer);
 
-      activeSetProgress = function (p) {
+      return function (p) {
         var clamped = clamp01(p);
-        lastP = clamped;
         // 1. Entities appear first (0.04..0.28)
         for (var i = 0; i < nodeGroups.length; i++) {
           var a = easeOutCubic((clamped - (0.04 + i * 0.06)) / 0.18);
@@ -2563,7 +2657,7 @@
         // 3. Edges draw AFTER entities (0.26..0.54) with riding-tip arrowhead + flowing tokens (0.44..1.00)
         for (var ei = 0; ei < edgeRecs.length; ei++) {
           var er = edgeRecs[ei];
-          var eStart = 0.26 + ei * 0.07;
+          var eStart = 0.26 + ei * Math.min(0.07, 0.43 / edgeRecs.length);
           var draw = easeOutCubic((clamped - eStart) / 0.22);
           if (er.dashed) {
             er.pathEl.style.opacity = draw.toFixed(3);
@@ -2575,7 +2669,7 @@
           } else {
             er.pathEl.style.opacity = '1';
             er.pathEl.setAttribute('stroke-dashoffset', (er.len * (1 - draw)).toFixed(1));
-            if (draw >= 0.96) {
+            if (draw >= 0.999) {
               // Arrived at target border: seamless handoff to native marker-end
               er.pathEl.style.markerEnd = '';
               if (er.tipArrow) er.tipArrow.style.display = 'none';
@@ -2583,9 +2677,11 @@
               // Still drawing: keep native marker-end hidden & ride tip arrowhead right at the growing end!
               er.pathEl.style.markerEnd = 'none';
               if (er.tipArrow) {
-                var tipPt = quadPt(er.p0, er.p1, er.p2, draw);
-                var prevPt = quadPt(er.p0, er.p1, er.p2, Math.max(0, draw - 0.04));
-                var nextPt = quadPt(er.p0, er.p1, er.p2, Math.min(1, draw + 0.02));
+                var length = er.pathEl.getTotalLength();
+                var distance = length * draw;
+                var tipPt = er.pathEl.getPointAtLength(distance);
+                var prevPt = er.pathEl.getPointAtLength(Math.max(0, distance - 0.5));
+                var nextPt = er.pathEl.getPointAtLength(Math.min(length, distance + 0.5));
                 var ang = (Math.atan2(nextPt.y - prevPt.y, nextPt.x - prevPt.x) * 180) / Math.PI;
                 er.tipArrow.setAttribute('transform', 'translate(' + tipPt.x.toFixed(1) + ',' + tipPt.y.toFixed(1) + ') rotate(' + ang.toFixed(1) + ')');
                 er.tipArrow.style.display = '';
@@ -2599,8 +2695,8 @@
           if (flowPhase > 0) {
             var t1 = (flowPhase * 1.9) % 1;
             var t2 = (flowPhase * 1.9 + 0.5) % 1;
-            var q1 = quadPt(er.p0, er.p1, er.p2, t1);
-            var q2 = quadPt(er.p0, er.p1, er.p2, t2);
+            var q1 = er.pathEl.getPointAtLength(er.len*t1);
+            var q2 = er.pathEl.getPointAtLength(er.len*t2);
             var hide1 = er.inlinePill && Math.abs(t1 - 0.5) < 0.22;
             var hide2 = er.inlinePill && Math.abs(t2 - 0.5) < 0.22;
             er.dot1.setAttribute('cx', q1.x.toFixed(1));
@@ -2610,33 +2706,15 @@
             er.dot2.setAttribute('cy', q2.y.toFixed(1));
             er.dot2.setAttribute('opacity', hide2 ? '0' : String(Math.min(0.65, flowPhase * 4)));
           } else {
+            er.dot1.removeAttribute('cx'); er.dot1.removeAttribute('cy');
+            er.dot2.removeAttribute('cx'); er.dot2.removeAttribute('cy');
             er.dot1.setAttribute('opacity', '0');
             er.dot2.setAttribute('opacity', '0');
           }
         }
       };
 
-      activeSetProgress(lastP);
     }
-
-    var currentPortrait = checkIsPortrait();
-    buildDiagram(currentPortrait);
-
-    if (requestedLayout === 'horizontal' && n === 4 && typeof global.addEventListener === 'function') {
-      global.addEventListener('resize', function () {
-        var nextPortrait = checkIsPortrait();
-        if (nextPortrait !== currentPortrait) {
-          currentPortrait = nextPortrait;
-          buildDiagram(currentPortrait);
-        }
-      });
-    }
-
-    return {
-      setProgress: function (p) {
-        activeSetProgress(p);
-      },
-    };
   }
 
   function withCtrlAliases(fn) {
@@ -2648,6 +2726,8 @@
         res.animate = function (arg) {
           if (arg && typeof arg === 'object' && typeof arg.to === 'function') {
             var proxy = { p: 0 };
+            // A paused timeline at zero must show its first frame immediately.
+            sp(0);
             arg.to(
               proxy,
               {

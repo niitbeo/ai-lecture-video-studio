@@ -210,9 +210,9 @@ export const CHANNEL_DNA_SPECS: Record<ChannelDnaId, ChannelDnaSpec> = {
   },
   'language-studio': {
     id: 'language-studio',
-    nameVi: 'Phòng Ngôn ngữ — Tiếng Anh & Tiếng Trung Quốc',
-    shortLabelVi: 'Ngoại ngữ (Anh · Trung)',
-    inspiredBy: 'Duolingo · HelloChinese · English with Lucy · TED-Ed',
+    nameVi: 'Phòng Ngôn ngữ — Tiếng Anh · Tiếng Trung · Tiếng Nhật',
+    shortLabelVi: 'Ngoại ngữ (Anh · Trung · Nhật)',
+    inspiredBy: 'BBC Learning English · Duolingo · HelloChinese · OJAD/NHK',
     surfaceMode: 'clean-paper',
     headerStyle: 'language-friendly',
     defaultThemeId: 'cream-editorial',
@@ -229,12 +229,12 @@ export const CHANNEL_DNA_SPECS: Record<ChannelDnaId, ChannelDnaSpec> = {
     headingFont: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", "Lucida Grande", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif',
     bodyFont: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", "Lucida Grande", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif',
     shellAestheticVi:
-      'Phong cách Học Ngoại ngữ Hiện đại (Duolingo / HelloChinese / English with Lucy): nền giấy kem sáng mịn thân thiện (TUYỆT ĐỐI KHÔNG lưới kỹ thuật, KHÔNG hộp vuông neon & mũi tên sơ đồ khối IT!). Chữ gốc (chữ Hán + Pinyin hoặc Tiếng Anh + IPA) thật to thoáng, dùng bong bóng hội thoại, khối ghép câu màu Lego, ô Điền tự cách 田字格, đường cao độ 4 thanh điệu, bảng ❌ Sai vs ✅ Chuẩn bản xứ.',
+      'Phong cách Học Ngoại ngữ Hiện đại (BBC Learning English / Duolingo / HelloChinese / OJAD): nền sáng mịn hoặc tối tinh gọn (TUYỆT ĐỐI KHÔNG khung cửa sổ Terminal 3 chấm tròn, KHÔNG lạm dụng hộp vuông nối mũi tên kiểu IT!). Thao tác trực tiếp trên CÂU THẬT CHỮ TO bằng LangViz: Phẫu thuật & sửa câu trực tiếp (sentenceSurgery), Khối từ Lego trượt đổi trật tự S-V-O/S-O-V (legoSentence), Hội thoại 2 nhân vật (dialogueStage), Bậc thang cao độ tiếng Nhật (jpPitchSkyline), Tách bộ thủ Kanji/Hán tự (radicalBreakdown), Trục thời gian thì (tenseTimeline), Ô Điền tự 田字格 & 4 thanh điệu (HanziViz), Ngữ điệu IPA (EditorialViz.englishIntonation).',
     h5QuickChips: [
-      { label: '+ Hội thoại 2 người', prompt: 'Tạo khung tin nhắn hội thoại 2 nhân vật (A & B) xuất hiện lần lượt, có chữ gốc, phiên âm Pinyin/IPA và nghĩa Việt gọn.' },
-      { label: '+ Ghép câu Lego', prompt: 'Tách câu ngữ pháp thành các khối thẻ màu ngang (Chủ ngữ / Phủ định / Động từ / Trợ từ) trượt ghép trực quan, KHÔNG dùng hộp mũi tên IT.' },
-      { label: '+ Sai vs Chuẩn', prompt: 'Chia 2 cột so sánh rõ ràng lỗi dịch word-by-word hay mắc (đỏ) với cách nói tự nhiên chuẩn bản xứ (xanh).' },
-      { label: '+ Ô Chữ Hán / Thanh điệu', prompt: 'Hiển thị ô tập viết Điền tự cách 田字格 nét đỏ cùng biểu đồ cao độ 4 thanh điệu (hoặc trọng âm IPA) thật to rõ.' },
+      { label: '+ Phẫu thuật câu (Sửa lỗi)', prompt: 'Dùng LangViz.sentenceSurgery để đặt câu gốc thật to giữa sân khấu, gạch đỏ cụm sai/cụm giới từ cần lọc rồi trượt phần sửa xanh vào đúng vị trí câu chuẩn.' },
+      { label: '+ Ghép & Đảo câu Lego', prompt: 'Dùng LangViz.legoSentence tách câu thành các khối từ loại màu Lego (Chủ ngữ / Động từ / Tân ngữ / Trợ từ) và biểu diễn đổi trật tự câu trực quan, KHÔNG vẽ sơ đồ hộp mũi tên IT.' },
+      { label: '+ Hội thoại 2 nhân vật', prompt: 'Dùng LangViz.dialogueStage tạo khung hội thoại 2 vai (A & B) xuất hiện từng lượt với chữ gốc to, phiên âm IPA/Pinyin/Furigana, tô sáng từ khóa và nghĩa Việt.' },
+      { label: '+ Cao độ Nhật / Chữ Hán – Kanji', prompt: 'Dùng LangViz.jpPitchSkyline (bậc thang Cao–Thấp tiếng Nhật), LangViz.radicalBreakdown (tách bộ thủ Kanji/Hán tự) hoặc HanziViz (ô Điền tự 田字格 & 4 thanh điệu Tiếng Trung).' },
     ],
   },
   'tech-canvas': {
@@ -393,7 +393,7 @@ function matchChannelDnaFromText(hay: string): ChannelDnaSpec | null {
   // 5. IT, Software/System Architecture, Electronics, Embedded/IoT, Math, Physics, Automation
   // Checked BEFORE civil-architecture so "Kiến trúc Hệ thống / Phần mềm / Máy tính" routes to tech-canvas!
   if (
-    /\bit\b|cntt|công nghệ thông tin|tin học|kiến trúc hệ thống|kiến trúc phần mềm|kiến trúc máy tính|microservices|load balancer|redis|api gateway|kubernetes|devops|cloud|backend|frontend|lập trình|điện tử|vi mạch|bán dẫn|mạch điện|tự động hóa|iot|nhúng|vi điều khiển|viễn thông|oscilloscope|rlc|transistor|robot|vật lý|toán|đạo hàm|tích phân|hình học|ma trận|python|rust|node\.?js|javascript|typescript|sql|database|csdl|\bai\b|\bllm\b|machine learning|deep learning|causal|an ninh mạng|blockchain|bitcoin|docker|react|excel|algorithm|electronics|circuit|github|\bgit\b|commit|prompt|notebooklm|mã nguồn|\brag\b|\bagent\b/.test(
+    /\bit\b|cntt|công nghệ thông tin|tin học|kiến trúc hệ thống|kiến trúc phần mềm|kiến trúc máy tính|mạng máy tính|mạng con|\bcidr\b|subnet|ipv4|ipv6|firewall|tường lửa|router|switch|\bdns\b|\bdhcp\b|\btcp\b|\budp\b|\bosi\b|\bhttp\b|\bhttps\b|\btls\b|\bssl\b|\bvpn\b|proxy|\bcdn\b|gói tin|định tuyến|đệ quy|call stack|\bstack\b|\bheap\b|con trỏ|bộ nhớ|cấu trúc dữ liệu|giải thuật|thuật toán|sắp xếp|quicksort|mergesort|big-?o|hệ điều hành|deadlock|b-?tree|transaction|\bacid\b|nhị phân|mã hóa|transformer|attention|embedding|vector|neural|nơ-?ron|backprop|heuristic|\bbfs\b|\bdfs\b|cơ sở dữ liệu|máy chủ|server|microservices|load balancer|redis|api gateway|kubernetes|devops|cloud|backend|frontend|lập trình|điện tử|vi mạch|bán dẫn|mạch điện|tự động hóa|iot|nhúng|vi điều khiển|viễn thông|oscilloscope|rlc|transistor|robot|vật lý|toán|đạo hàm|tích phân|hình học|ma trận|python|rust|java|golang|c\+\+|node\.?js|javascript|typescript|sql|database|csdl|\bai\b|\bllm\b|machine learning|deep learning|causal|an ninh mạng|blockchain|bitcoin|docker|react|excel|algorithm|electronics|circuit|github|\bgit\b|commit|prompt|notebooklm|mã nguồn|\brag\b|\bagent\b/.test(
       hay,
     )
   ) {

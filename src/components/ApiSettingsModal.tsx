@@ -69,6 +69,15 @@ export function ApiSettingsModal({ open, onClose, settings, onSaved }: Props) {
     setProbeMsg(null);
   }, [open, settings]);
 
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [open, onClose]);
+
   if (!open) return null;
 
   const activePreset =
@@ -181,36 +190,39 @@ export function ApiSettingsModal({ open, onClose, settings, onSaved }: Props) {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4"
       style={{ background: 'rgba(10, 12, 18, 0.65)', backdropFilter: 'blur(4px)' }}
+      onClick={onClose}
       role="dialog"
       aria-modal="true"
       aria-label="Cài đặt API và Model Localhost"
     >
       <div
-        className="w-full max-w-4xl max-h-[90vh] overflow-y-auto rounded-2xl border p-6"
+        className="w-full max-w-4xl max-h-[90vh] overflow-y-auto rounded-2xl border p-4 sm:p-6"
         style={{
           background: 'var(--bg-surface)',
           borderColor: 'var(--border-strong)',
           boxShadow: 'var(--shadow-md)',
         }}
+        onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-start justify-between gap-4 border-b pb-4" style={{ borderColor: 'var(--border-subtle)' }}>
-          <div>
-            <h2 className="text-lg font-bold flex items-center gap-2" style={{ color: 'var(--ink-primary)' }}>
-              <KeyRound className="w-5 h-5" style={{ color: 'var(--accent)' }} />
-              Kết nối AI: Cloud API, Antigravity CLI hoặc Localhost
+        <div className="flex items-start justify-between gap-3 border-b pb-3.5 sm:pb-4" style={{ borderColor: 'var(--border-subtle)' }}>
+          <div className="min-w-0">
+            <h2 className="text-base sm:text-lg font-bold flex items-start gap-2 leading-snug" style={{ color: 'var(--ink-primary)' }}>
+              <KeyRound className="w-5 h-5 shrink-0 mt-0.5" style={{ color: 'var(--accent)' }} />
+              <span>Kết nối AI: Cloud API, Antigravity CLI hoặc Localhost</span>
             </h2>
-            <p className="text-xs mt-1" style={{ color: 'var(--ink-muted)' }}>
+            <p className="text-xs mt-1 leading-relaxed" style={{ color: 'var(--ink-muted)' }}>
               Chọn dùng trực tiếp Antigravity CLI (`agy`) đã đăng nhập trên máy, gắn API Key (Gemini / DeepSeek / OpenAI) hoặc trỏ về Ollama / LM Studio.
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg p-1.5 border"
+            className="rounded-lg p-2 border shrink-0 hover:opacity-80"
             style={{ borderColor: 'var(--border-subtle)', color: 'var(--ink-secondary)' }}
             aria-label="Đóng"
+            title="Đóng (Esc)"
           >
             <X className="w-4 h-4" />
           </button>
@@ -369,7 +381,7 @@ export function ApiSettingsModal({ open, onClose, settings, onSaved }: Props) {
                     key={m}
                     type="button"
                     onClick={() => setModel(m)}
-                    className="text-[11px] font-mono px-2 py-0.5 rounded border"
+                    className="text-[11px] font-mono px-2.5 py-1.5 sm:py-1 rounded-md border"
                     style={{
                       background: model === m ? 'var(--accent-soft)' : 'var(--bg-surface)',
                       borderColor: model === m ? 'var(--accent)' : 'var(--border-subtle)',
@@ -543,10 +555,10 @@ export function ApiSettingsModal({ open, onClose, settings, onSaved }: Props) {
                   <button
                     type="button"
                     onClick={() => copyCommand(item.pullCommand)}
-                    className="inline-flex items-center gap-1 text-[10px] font-mono px-1.5 py-0.5 rounded border"
+                    className="inline-flex items-center gap-1 text-[10.5px] font-mono px-2 py-1.5 sm:py-1 rounded-md border"
                     style={{ borderColor: 'var(--border-strong)', color: 'var(--ink-primary)' }}
                   >
-                    <Copy className="w-3 h-3" />
+                    <Copy className="w-3 h-3 shrink-0" />
                     {copiedCmd === item.pullCommand ? 'Đã chép' : item.pullCommand}
                   </button>
                 </div>

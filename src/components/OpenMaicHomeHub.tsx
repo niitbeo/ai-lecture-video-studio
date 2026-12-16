@@ -1,25 +1,22 @@
 'use client';
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bookmark,
   BookOpen,
   Brain,
   Check,
+  ChevronDown,
   FileText,
-  Film,
   Languages,
   Loader2,
   Lock,
   Palette,
   Paperclip,
-  Pencil,
   Play,
   Plus,
-  Search,
   Settings2,
   Sparkles,
-  Trash2,
   Volume2,
   X,
 } from 'lucide-react';
@@ -28,6 +25,7 @@ import {
   VIDEO_THEMES,
   VOICE_OPTIONS,
   getVideoTheme,
+  isSceneVisualPending,
   getVisualArtStyle,
   getVoiceOption,
   type AspectRatio,
@@ -44,6 +42,7 @@ import {
   type VisualMixMode,
   type VoiceId,
 } from '@/core/video-dsl';
+import { resolveAutomaticAppearance } from '@/core/automatic-appearance';
 import { DOMAIN_PACKS, resolveDomainPack } from '@/core/domain-packs';
 import { StylePalettePicker } from '@/components/StylePalettePicker';
 import { compressImageInBrowser } from '@/components/ExplainerCanvasRenderer';
@@ -51,7 +50,7 @@ import {
   GenerationPipelineStage,
   type LivePipelineProgress,
 } from '@/components/GenerationPipelineStage';
-import { VideoCardThumbnail } from '@/components/VideoCardThumbnail';
+import { HomeVideoLibrary } from '@/components/HomeVideoLibrary';
 import { DurationDepthDropdown } from '@/components/DurationDepthDropdown';
 import {
   TextbookSeriesDrawer,
@@ -117,9 +116,435 @@ const MULTIDISCIPLINE_PROMPT_TEMPLATES: ReadonlyArray<{
   {
     id: 'language-dialogue',
     label: 'Ngoại ngữ · Từ vựng & Hội thoại',
-    hintVi: 'Dạy từ vựng, cấu trúc câu, phiên âm và hội thoại tình huống tự nhiên',
+    hintVi: 'Chọn nhanh 9 mẫu bài giảng Tiếng Anh, Tiếng Trung Quốc & Tiếng Nhật',
     template:
       'Bài giảng ngoại ngữ thực hành về [Chủ đề của bạn]: giới thiệu từ vựng trọng tâm kèm phiên âm, phân tích cấu trúc ngữ pháp ghép câu trực quan, đối chiếu lỗi thường gặp với câu chuẩn bản xứ và hội thoại mẫu.',
+  },
+  {
+    id: 'it-computing',
+    label: 'Công nghệ thông tin · Mạng · Lập trình · AI',
+    hintVi: 'Chọn nhanh mẫu bài giảng Mạng máy tính, Lập trình/CSDL, AI & bài giảng CNTT theo chương',
+    template:
+      'Bài giảng Công nghệ thông tin trực quan về [Chủ đề của bạn]: minh họa luồng dữ liệu, trạng thái bộ nhớ/gói tin hoặc kiến trúc hệ thống bằng sơ đồ động từng bước (2D/3D đúng bản chất CNTT), kèm ví dụ thực tế và tổng kết nguyên lý cốt lõi.',
+  },
+  {
+    id: 'econ-business',
+    label: 'Kinh tế · Kế toán · QTKD · Tài chính · Logistics',
+    hintVi: 'Chọn nhanh 12 mẫu bài giảng Kế toán, Quản trị Kinh doanh, Tài chính – Ngân hàng, Logistics & Chuỗi cung ứng + giáo trình theo chương',
+    template:
+      'Bài giảng Khối ngành Kinh tế trực quan về [Chủ đề của bạn]: trực quan hóa dòng tiền, tài khoản Nợ–Có, biểu đồ chỉ số tài chính hoặc luồng chuỗi cung ứng bằng sơ đồ & biểu đồ động sắc nét, gắn với số liệu/tình huống doanh nghiệp thực tế và tổng kết nguyên lý cốt lõi.',
+  },
+];
+
+interface EconPresetGroup {
+  groupId: 'accounting' | 'business' | 'finance' | 'logistics';
+  badge: string;
+  labelVi: string;
+  accentHex: string;
+  presets: ReadonlyArray<{
+    id: string;
+    title: string;
+    subtitle: string;
+    prompt: string;
+  }>;
+}
+
+const ECON_PROMPT_GROUPS: readonly EconPresetGroup[] = [
+  {
+    groupId: 'accounting',
+    badge: 'KT',
+    labelVi: 'Kế toán (3 mẫu)',
+    accentHex: '#0D9488',
+    presets: [
+      {
+        id: 'econ-kt-balance-taccount',
+        title: 'Bảng cân đối kế toán & Định khoản Nợ – Có',
+        subtitle: 'Tài sản = Nợ + VCSH · Tài khoản chữ T · Bút toán kép',
+        prompt:
+          'Bài giảng Nguyên lý Kế toán: Phương trình kế toán cơ bản (Tài sản = Nợ phải trả + Vốn chủ sở hữu) và nguyên tắc ghi sổ kép Nợ – Có trên tài khoản chữ T. Mô phỏng trực quan cách 4 nghiệp vụ kinh tế phát sinh (góp vốn, vay ngân hàng, mua hàng hóa, thu tiền bán hàng) tác động lên hai vế cán cân kế toán luôn cân bằng và cách định khoản chuẩn xác.',
+      },
+      {
+        id: 'econ-kt-cashflow-bep',
+        title: 'Lưu chuyển tiền tệ & Phân tích Điểm hòa vốn',
+        subtitle: '3 dòng tiền KD/ĐT/TC · Chi phí cố định & biến đổi · BEP',
+        prompt:
+          'Bài giảng Kế toán Quản trị & Tài chính: Phân biệt Lợi nhuận kế toán với Dòng tiền thực trên Báo cáo Lưu chuyển tiền tệ (3 hoạt động: Kinh doanh, Đầu tư, Tài chính) kết hợp mô phỏng đồ thị Điểm hòa vốn (Break-Even Point). Minh họa trực quan đường Doanh thu, Chi phí cố định, Chi phí biến đổi và vùng Lãi/Lỗ khi thay đổi sản lượng bán.',
+      },
+      {
+        id: 'econ-kt-costing-depreciation',
+        title: 'Hạch toán Giá thành & Khấu hao Tài sản cố định',
+        subtitle: 'NVL, Nhân công, SXC · Khấu hao đường thẳng vs giảm dần',
+        prompt:
+          'Bài giảng Kế toán Tài chính doanh nghiệp: Quy trình tập hợp chi phí sản xuất (NVL trực tiếp, Nhân công trực tiếp, Sản xuất chung) để tính giá thành sản phẩm và đối chiếu trực quan phương pháp Khấu hao đường thẳng với Khấu hao theo số dư giảm dần có điều chỉnh qua biểu đồ giá trị còn lại theo từng năm.',
+      },
+    ],
+  },
+  {
+    groupId: 'business',
+    badge: 'QTKD',
+    labelVi: 'Quản trị Kinh doanh (3 mẫu)',
+    accentHex: '#D97706',
+    presets: [
+      {
+        id: 'econ-qtkd-porter-swot',
+        title: 'Mô hình 5 áp lực Porter & Ma trận SWOT',
+        subtitle: 'Phân tích cạnh tranh ngành · Nội lực & Môi trường · SO–WT',
+        prompt:
+          'Bài giảng Quản trị Chiến lược (QTKD): Phân tích cấu trúc cạnh tranh ngành bằng Mô hình 5 áp lực cạnh tranh của Michael Porter (Đối thủ hiện tại, Đối thủ tiềm ẩn, Sản phẩm thay thế, Quyền lực nhà cung cấp, Quyền lực khách hàng) và tổng hợp thành Ma trận chiến lược SWOT (SO, WO, ST, WT) gắn với một tình huống doanh nghiệp bán lẻ cụ thể.',
+      },
+      {
+        id: 'econ-qtkd-stp-4p-funnel',
+        title: 'Chiến lược Marketing STP, 4P & Phễu chuyển đổi',
+        subtitle: 'Phân khúc – Mục tiêu – Định vị · 4P · Tỷ lệ chuyển đổi',
+        prompt:
+          'Bài giảng Quản trị Marketing (QTKD): Quy trình xây dựng chiến lược STP (Phân khúc – Chọn thị trường mục tiêu – Định vị thương hiệu), phối thức Marketing Mix 4P (Product, Price, Place, Promotion) và trực quan hóa Phễu chuyển đổi khách hàng (Awareness → Consideration → Conversion → Retention) kèm chỉ số CAC và LTV.',
+      },
+      {
+        id: 'econ-qtkd-lean-bsc',
+        title: 'Quản trị Vận hành Lean & Thẻ điểm cân bằng BSC',
+        subtitle: 'Loại bỏ 7 lãng phí · Chuỗi giá trị · 4 góc nhìn KPI',
+        prompt:
+          'Bài giảng Quản trị Vận hành & Hiệu suất (QTKD): Nguyên lý tinh gọn Lean nhận diện và cắt giảm 7 loại lãng phí trong quy trình doanh nghiệp, kết hợp hệ thống Thẻ điểm cân bằng Balanced Scorecard (BSC) liên kết 4 góc nhìn: Tài chính, Khách hàng, Quy trình nội bộ và Học hỏi – Phát triển thành bộ chỉ số KPI cụ thể.',
+      },
+    ],
+  },
+  {
+    groupId: 'finance',
+    badge: 'TC-NH',
+    labelVi: 'Tài chính – Ngân hàng (3 mẫu)',
+    accentHex: '#2563EB',
+    presets: [
+      {
+        id: 'econ-tc-tvm-npv-irr',
+        title: 'Giá trị thời gian của tiền: NPV, IRR & WACC',
+        subtitle: 'Dòng tiền chiết khấu · Lãi kép · Tiêu chí chọn đầu tư',
+        prompt:
+          'Bài giảng Tài chính Doanh nghiệp: Giá trị thời gian của tiền (Time Value of Money), cơ chế lãi kép và phương pháp thẩm định hiệu quả đầu tư bằng Giá trị hiện tại ròng (NPV) và Tỷ suất hoàn vốn nội bộ (IRR). Mô phỏng trực quan trục dòng tiền qua các năm chiết khấu về hiện tại theo WACC, so sánh 2 phương án đầu tư và tiêu chí ra quyết định NPV > 0, IRR > WACC.',
+      },
+      {
+        id: 'econ-tc-monetary-policy',
+        title: 'Lãi suất, Lạm phát & Chính sách tiền tệ NHTW',
+        subtitle: 'Dự trữ bắt buộc · OMO · Truyền dẫn cung tiền & Tín dụng',
+        prompt:
+          'Bài giảng Tiền tệ – Ngân hàng: Cơ chế điều hành Chính sách tiền tệ của Ngân hàng Trung ương (NHTW) thông qua 3 công cụ cốt lõi: Tỷ lệ dự trữ bắt buộc, Lãi suất tái cấp vốn và Nghiệp vụ thị trường mở (OMO). Mô phỏng luồng truyền dẫn từ NHTW qua Ngân hàng thương mại đến cung tiền, lãi suất cho vay, đầu tư doanh nghiệp và lạm phát.',
+      },
+      {
+        id: 'econ-tc-risk-return-bond',
+        title: 'Rủi ro – Lợi suất danh mục & Định giá Trái phiếu',
+        subtitle: 'Đa dạng hóa · Quan hệ ngược Giá–Lãi suất · Đường biên hiệu quả',
+        prompt:
+          'Bài giảng Thị trường Tài chính & Đầu tư: Phân tích đánh đổi Rủi ro – Lợi suất (Risk–Return), tác dụng giảm rủi ro phi hệ thống khi đa dạng hóa danh mục đầu tư trên đường biên hiệu quả, và mô phỏng mối quan hệ nghịch biến giữa lãi suất thị trường với giá trái phiếu kèm dòng tiền coupon định kỳ.',
+      },
+    ],
+  },
+  {
+    groupId: 'logistics',
+    badge: 'LOG',
+    labelVi: 'Logistics & Chuỗi cung ứng (3 mẫu)',
+    accentHex: '#7C3AED',
+    presets: [
+      {
+        id: 'econ-log-incoterms-2020',
+        title: 'Điều kiện Thương mại Quốc tế Incoterms 2020',
+        subtitle: 'EXW, FOB, CIF, DDP · Điểm chuyển giao rủi ro & chi phí',
+        prompt:
+          'Bài giảng Logistics & Xuất nhập khẩu: Giải mã trực quan các điều kiện thương mại quốc tế Incoterms 2020 phổ biến nhất (EXW, FCA, FOB, CIF, DAP, DDP). Mô phỏng hành trình lô hàng xuất khẩu từ kho người bán → cảng bốc → vận tải biển → cảng dỡ → kho người mua, chỉ rõ điểm chuyển giao rủi ro, phân chia chi phí cước tàu, bảo hiểm và thủ tục hải quan.',
+      },
+      {
+        id: 'econ-log-bullwhip-eoq',
+        title: 'Hiệu ứng Roi da (Bullwhip) & Mô hình Tồn kho EOQ',
+        subtitle: 'Khuếch đại đơn hàng · Điểm đặt hàng ROP · Tồn kho an toàn',
+        prompt:
+          'Bài giảng Quản lý Chuỗi cung ứng (SCM): Cơ chế hình thành Hiệu ứng Roi da (Bullwhip Effect) khiến biến động nhỏ từ nhu cầu khách hàng khuếch đại thành sóng lớn qua Nhà bán lẻ → Nhà phân phối → Nhà máy → Nhà cung cấp, kết hợp đồ thị mô hình đặt hàng kinh tế EOQ cân bằng chi phí đặt hàng và chi phí lưu kho cùng điểm đặt hàng lại (ROP).',
+      },
+      {
+        id: 'econ-log-warehouse-multimodal',
+        title: 'Kho bãi Cross-docking & Vận tải đa phương thức',
+        subtitle: 'Luồng hàng SCM · Kho truyền thống vs Cross-docking · Tối ưu chi phí',
+        prompt:
+          'Bài giảng Quản trị Logistics: Thiết kế mạng lưới kho bãi và vận tải đa phương thức (đường bộ – đường biển – đường sắt – đường hàng không) trong chuỗi cung ứng hiện đại. So sánh trực quan quy trình kho lưu trữ truyền thống với mô hình trung chuyển nhanh Cross-docking giúp rút ngắn thời gian giao hàng (Lead Time) và giảm chi phí tồn kho.',
+      },
+    ],
+  },
+];
+
+const ECON_CHAPTER_PRESETS: ReadonlyArray<{
+  id: string;
+  chapterBadge: string;
+  title: string;
+  subtitle: string;
+  prompt: string;
+}> = [
+  {
+    id: 'econ-ch-accounting-1',
+    chapterBadge: 'Chương 1 · Nguyên lý Kế toán',
+    title: 'Phương trình Kế toán & Hệ thống Tài khoản Chữ T',
+    subtitle: 'Bản chất kế toán → Tài sản = Nợ + VCSH → Định khoản mẫu → Cầu nối Chương 2',
+    prompt:
+      'Soạn bài giảng đại học theo chương — Chương 1 (Nguyên lý Kế toán): Phương trình Kế toán và Hệ thống Tài khoản Chữ T. Bố cục chuẩn giáo trình: (1) Mục tiêu & vai trò thông tin kế toán trong doanh nghiệp, (2) Phương trình Tài sản = Nợ phải trả + Vốn chủ sở hữu, (3) Quy tắc ghi Nợ – Có và thực hành định khoản 4 nghiệp vụ mẫu trên tài khoản chữ T, (4) Bài tập kiểm tra nhanh & cầu nối sang Chương 2 (Chứng từ & Sổ kế toán).',
+  },
+  {
+    id: 'econ-ch-qtkd-2',
+    chapterBadge: 'Chương 2 · Quản trị Kinh doanh',
+    title: 'Phân tích Môi trường Kinh doanh (PESTEL & 5 Forces)',
+    subtitle: 'Môi trường vĩ mô → 5 áp lực ngành → Ma trận SWOT → Tổng kết chương',
+    prompt:
+      'Soạn bài giảng đại học theo chương — Chương 2 (Quản trị Chiến lược & Kinh doanh): Phân tích Môi trường Kinh doanh bằng PESTEL và 5 Áp lực cạnh tranh của Porter. Trình bày mạch lạc: (1) 6 nhân tố vĩ mô PESTEL tác động đến doanh nghiệp, (2) Phân tích 5 áp lực ngành Porter xác định mức hấp dẫn thị trường, (3) Tổng hợp cơ hội – thách thức vào Ma trận SWOT qua tình huống thực tế, (4) Tổng kết chương & cầu nối sang Chương 3 (Hoạch định chiến lược).',
+  },
+  {
+    id: 'econ-ch-finance-3',
+    chapterBadge: 'Chương 3 · Tài chính – Ngân hàng',
+    title: 'Giá trị Thời gian của Tiền (TVM, NPV & IRR)',
+    subtitle: 'Lãi đơn vs Lãi kép → Chiết khấu dòng tiền → Tính NPV/IRR → Cầu nối Chương 4',
+    prompt:
+      'Soạn bài giảng đại học theo chương — Chương 3 (Tài chính Doanh nghiệp & Ngân hàng): Giá trị Thời gian của Tiền (TVM), NPV và IRR. Trình bày tuần tự: (1) Vì sao 1 đồng hôm nay có giá trị hơn 1 đồng ngày mai và so sánh lãi đơn – lãi kép, (2) Công thức giá trị tương lai (FV) và giá trị hiện tại (PV) trên trục dòng tiền, (3) Thực hành từng bước tính NPV & IRR để chọn phương án đầu tư tối ưu, (4) Tổng kết chương & cầu nối sang Chương 4 (Định giá Trái phiếu & Cổ phiếu).',
+  },
+  {
+    id: 'econ-ch-logistics-4',
+    chapterBadge: 'Chương 4 · Logistics & SCM',
+    title: 'Quản trị Tồn kho (EOQ, ABC) & Incoterms 2020',
+    subtitle: 'Phân loại ABC → Công thức EOQ/ROP → So sánh FOB/CIF/DDP → Tổng kết',
+    prompt:
+      'Soạn bài giảng đại học theo chương — Chương 4 (Logistics & Quản lý Chuỗi cung ứng): Quản trị Tồn kho (ABC, EOQ) và Điều kiện Thương mại Quốc tế Incoterms 2020. Bố cục chuẩn: (1) Phân loại tồn kho theo nguyên lý Pareto 80/20 (nhóm A–B–C), (2) Mô hình lượng đặt hàng kinh tế EOQ và điểm đặt hàng lại ROP, (3) Đối chiếu trách nhiệm chi phí & rủi ro giữa EXW, FOB, CIF và DDP trong xuất nhập khẩu, (4) Tổng kết chương & cầu nối sang Chương 5 (Tối ưu Vận tải & Kho bãi).',
+  },
+];
+
+interface ItPresetGroup {
+  groupId: 'network' | 'programming' | 'ai';
+  badge: string;
+  labelVi: string;
+  accentHex: string;
+  presets: ReadonlyArray<{
+    id: string;
+    title: string;
+    subtitle: string;
+    prompt: string;
+  }>;
+}
+
+const IT_PROMPT_GROUPS: readonly ItPresetGroup[] = [
+  {
+    groupId: 'network',
+    badge: 'NET',
+    labelVi: 'Mạng máy tính & An ninh (3 mẫu)',
+    accentHex: '#0284C7',
+    presets: [
+      {
+        id: 'it-osi-tcp',
+        title: 'Mô hình OSI 7 tầng & TCP 3-Way Handshake',
+        subtitle: 'Đóng gói gói tin · SYN / SYN-ACK / ACK · Luồng dữ liệu',
+        prompt:
+          'Bài giảng Mạng máy tính: Mô hình OSI 7 tầng và cơ chế bắt tay 3 bước TCP (3-Way Handshake). Mô phỏng trực quan hành trình một yêu cầu HTTP đi xuống từng tầng đóng gói Header ở máy gửi, truyền qua mạng và mở gói ở máy nhận, kết hợp minh họa từng bước trao đổi gói tin SYN, SYN-ACK, ACK và ý nghĩa đảm bảo truyền tin cậy.',
+      },
+      {
+        id: 'it-dns-https',
+        title: 'DNS, HTTPS & Mã hóa kết nối TLS 1.3',
+        subtitle: 'Phân giải tên miền · Khóa công khai · Chống nghe lén',
+        prompt:
+          'Bài giảng An toàn Mạng máy tính: Điều gì xảy ra khi gõ một URL vào trình duyệt — từ phân giải tên miền DNS đệ quy (Resolver, Root, TLD, Authoritative) đến bắt tay bảo mật TLS 1.3 trong HTTPS. So sánh trực quan gói tin HTTP dễ bị nghe lén với kênh mã hóa khóa phiên đối xứng của HTTPS.',
+      },
+      {
+        id: 'it-subnet-firewall',
+        title: 'Chia mạng con Subnetting (CIDR) & Tường lửa',
+        subtitle: 'Mặt nạ /24 → /26 · Bảng định tuyến · Lọc gói tin',
+        prompt:
+          'Bài giảng Mạng máy tính thực hành: Chia mạng con IPv4 theo CIDR (/24 sang /26) và nguyên lý lọc gói tin của Tường lửa (Firewall). Hướng dẫn từng bước tính Network ID, Broadcast, dải Host khả dụng bằng biểu diễn nhị phân trực quan, kèm mô phỏng gói tin đi qua Router và tập luật Allow/Deny của Firewall.',
+      },
+    ],
+  },
+  {
+    groupId: 'programming',
+    badge: 'CODE',
+    labelVi: 'Lập trình, Thuật toán & CSDL (3 mẫu)',
+    accentHex: '#7C3AED',
+    presets: [
+      {
+        id: 'it-sorting-bigo',
+        title: 'Thuật toán Sắp xếp & Độ phức tạp Big-O',
+        subtitle: 'QuickSort vs MergeSort · Mô phỏng từng bước · O(n log n)',
+        prompt:
+          'Bài giảng Cấu trúc Dữ liệu & Giải thuật: So sánh trực quan QuickSort và MergeSort cùng độ phức tạp thuật toán Big-O. Mô phỏng động từng bước chọn chốt (pivot), phân hoạch mảng và trộn dãy đã sắp xếp, kèm biểu đồ tốc độ tăng trưởng O(n) vs O(n log n) vs O(n²) để hiểu vì sao chọn đúng thuật toán quyết định hiệu năng hệ thống.',
+      },
+      {
+        id: 'it-recursion-stack',
+        title: 'Đệ quy, Call Stack & Con trỏ Bộ nhớ',
+        subtitle: 'Stack Frame · Stack vs Heap · Lỗi Stack Overflow',
+        prompt:
+          'Bài giảng Lập trình cốt lõi: Cơ chế hoạt động của Đệ quy trên Call Stack và phân biệt vùng nhớ Stack với Heap. Mô phỏng trực quan từng khung gọi hàm (Stack Frame) được đẩy vào (push) và giải phóng (pop) khi tính giai thừa/Fibonacci, cách con trỏ tham chiếu địa chỉ bộ nhớ và nguyên nhân gây lỗi Stack Overflow.',
+      },
+      {
+        id: 'it-sql-deadlock-btree',
+        title: 'Deadlock SQL, ACID & Chỉ mục B-Tree',
+        subtitle: 'Khóa tài nguyên chéo · Transaction · Tăng tốc truy vấn',
+        prompt:
+          'Bài giảng Hệ Quản Trị Cơ Sở Dữ Liệu: Cơ chế xảy ra Deadlock giữa hai giao dịch (Transaction T1 & T2) tranh chấp khóa bản ghi, cách DBMS phát hiện chu trình chờ (Wait-For Graph) và rollback an toàn theo chuẩn ACID, kết hợp minh họa cây chỉ mục B-Tree giúp truy vấn rút ngắn từ quét toàn bảng O(n) xuống O(log n).',
+      },
+    ],
+  },
+  {
+    groupId: 'ai',
+    badge: 'AI',
+    labelVi: 'Trí tuệ Nhân tạo & Machine Learning (3 mẫu)',
+    accentHex: '#059669',
+    presets: [
+      {
+        id: 'it-nn-backprop',
+        title: 'Mạng Nơ-ron & Lan truyền ngược (Backpropagation)',
+        subtitle: 'Forward Pass · Hàm Loss · Gradient Descent cập nhật trọng số',
+        prompt:
+          'Bài giảng Trí tuệ Nhân tạo: Nguyên lý hoạt động của Mạng Nơ-ron nhân tạo (Neural Network) và thuật toán Lan truyền ngược (Backpropagation). Mô phỏng trực quan một nơ-ron tính tổng trọng số + hàm kích hoạt, tín hiệu đi xuôi tạo dự đoán, tính sai số Loss và truyền ngược đạo hàm theo Gradient Descent để tinh chỉnh trọng số qua từng epoch.',
+      },
+      {
+        id: 'it-transformer-attention',
+        title: 'Kiến trúc Transformer & Cơ chế Self-Attention',
+        subtitle: 'Token → Embedding · Ma trận Q-K-V · Ngữ cảnh LLM',
+        prompt:
+          'Bài giảng Deep Learning & LLM: Giải mã kiến trúc Transformer và cơ chế Self-Attention. Trình bày trực quan luồng biến đổi câu chữ thành Token và Vector Embedding, cách mỗi từ tính độ liên quan với mọi từ khác qua bộ ba Query – Key – Value (Q, K, V) để nắm bắt ngữ cảnh xa, và lý do Transformer vượt trội RNN trong xử lý song song.',
+      },
+      {
+        id: 'it-rag-agent',
+        title: 'Hệ thống RAG, Vector Database & AI Agent',
+        subtitle: 'Chunking · Tìm kiếm ngữ nghĩa · Chống ảo giác LLM',
+        prompt:
+          'Bài giảng Ứng dụng AI Thực chiến: Kiến trúc RAG (Retrieval-Augmented Generation) kết hợp Vector Database và AI Agent. Mô phỏng rõ 2 pha: pha nạp tài liệu (Chunking → Embedding → lưu Vector DB) và pha hỏi đáp thời gian thực (Truy vấn ngữ nghĩa Top-K → ghép ngữ cảnh vào Prompt → LLM sinh câu trả lời có trích nguồn, giảm ảo giác).',
+      },
+    ],
+  },
+];
+
+const IT_CHAPTER_PRESETS: ReadonlyArray<{
+  id: string;
+  chapterBadge: string;
+  title: string;
+  subtitle: string;
+  prompt: string;
+}> = [
+  {
+    id: 'it-ch-network-1',
+    chapterBadge: 'Chương 1 · Mạng MT',
+    title: 'Tổng quan Kiến trúc Mạng & Bộ giao thức TCP/IP',
+    subtitle: 'Mục tiêu chương → 4 tầng TCP/IP → Đóng gói thực tế → Câu hỏi ôn tập',
+    prompt:
+      'Soạn bài giảng đại học theo chương — Chương 1 (Mạng Máy Tính): Tổng quan Kiến trúc Mạng & Bộ giao thức TCP/IP. Bố cục chuẩn bài giảng theo chương: (1) Mục tiêu & vị trí Chương 1 trong môn học, (2) Phân loại LAN/WAN và mô hình Client–Server vs P2P, (3) Bóc tách 4 tầng TCP/IP (Application, Transport, Internet, Network Access) qua luồng gửi gói tin thực tế, (4) Bài tập vận dụng ngắn & cầu nối sang Chương 2 (Tầng Ứng dụng).',
+  },
+  {
+    id: 'it-ch-dsa-2',
+    chapterBadge: 'Chương 2 · CTDL & GT',
+    title: 'Ngăn xếp (Stack), Hàng đợi (Queue) & Ứng dụng',
+    subtitle: 'Định nghĩa ADT → Mô phỏng Push/Pop/Enqueue → Bài tập → Cầu nối Chương 3',
+    prompt:
+      'Soạn bài giảng đại học theo chương — Chương 2 (Cấu trúc Dữ liệu & Giải thuật): Ngăn xếp (Stack) và Hàng đợi (Queue). Trình bày tuần tự chuẩn giáo trình: (1) Khái niệm kiểu dữ liệu trừu tượng ADT và nguyên tắc LIFO vs FIFO, (2) Mô phỏng từng bước các thao tác push/pop trên Stack và enqueue/dequeue trên Queue vòng, (3) Ứng dụng thực tế (Undo/Redo, duyệt biểu thức, hàng đợi tác vụ CPU), (4) Bài tập thực hành & cầu nối sang Chương 3 (Cây & Đồ thị).',
+  },
+  {
+    id: 'it-ch-ai-3',
+    chapterBadge: 'Chương 3 · Nhập môn AI',
+    title: 'Tìm kiếm trong Không gian Trạng thái: BFS, DFS & A*',
+    subtitle: 'Bài toán trạng thái → So sánh mù vs Heuristic → Chạy tay A* → Tổng kết chương',
+    prompt:
+      'Soạn bài giảng đại học theo chương — Chương 3 (Nhập môn Trí tuệ Nhân tạo): Các chiến lược tìm kiếm trong không gian trạng thái (BFS, DFS và thuật toán A*). Trình bày bám sát mạch chương học: (1) Mô hình hóa bài toán trạng thái (Initial State, Actions, Goal Test), (2) Đối chiếu tìm kiếm mù BFS vs DFS về tính đầy đủ và bộ nhớ, (3) Mô phỏng từng bước thuật toán tìm kiếm Heuristic A* với công thức f(n) = g(n) + h(n) trên lưới/đồ thị cụ thể, (4) Tổng kết chương & cầu nối sang Chương 4 (Học máy).',
+  },
+];
+
+interface LanguagePresetGroup {
+  langId: 'en' | 'zh' | 'ja';
+  badge: string;
+  labelVi: string;
+  accentHex: string;
+  presets: ReadonlyArray<{
+    id: string;
+    title: string;
+    subtitle: string;
+    prompt: string;
+  }>;
+}
+
+const LANGUAGE_PROMPT_GROUPS: readonly LanguagePresetGroup[] = [
+  {
+    langId: 'en',
+    badge: 'EN',
+    labelVi: 'Tiếng Anh (3 mẫu)',
+    accentHex: '#2563EB',
+    presets: [
+      {
+        id: 'en-restaurant',
+        title: 'Gọi món & thanh toán tại nhà hàng',
+        subtitle: 'Từ vựng + IPA · Ghép câu lịch sự · Ngữ điệu',
+        prompt:
+          'Bài giảng Tiếng Anh giao tiếp thực hành: Gọi món và thanh toán tự nhiên tại nhà hàng. Giới thiệu từ vựng thực đơn trọng tâm kèm phiên âm IPA, ghép câu lịch sự với Could I have / I\'d like, đường cong ngữ điệu lên giọng nhẹ ở cuối câu, đối chiếu lỗi dịch thô với câu bản xứ và hội thoại mẫu.',
+      },
+      {
+        id: 'en-airport',
+        title: 'Giao tiếp sân bay & thủ tục nhập cảnh',
+        subtitle: 'Check-in · Cổng bay · Trả lời hải quan',
+        prompt:
+          'Bài giảng Tiếng Anh giao tiếp thực hành tại sân bay và quầy nhập cảnh: từ vựng boarding pass, luggage, gate, customs kèm phiên âm IPA; mẫu câu hỏi cổng bay và trả lời hải quan ngắn gọn tự nhiên; đối chiếu câu dễ hiểu nhầm với câu chuẩn bản xứ và hội thoại mẫu tại quầy check-in.',
+      },
+      {
+        id: 'en-interview',
+        title: 'Phỏng vấn xin việc bằng Tiếng Anh',
+        subtitle: 'Giới thiệu bản thân · Công thức STAR · Điểm mạnh',
+        prompt:
+          'Bài giảng Tiếng Anh phỏng vấn xin việc thực chiến: từ vựng năng lực chuyên môn kèm IPA, cấu trúc trả lời Tell me about yourself và kể thành tích theo mô hình STAR, đối chiếu cách trả lời chung chung với cách trả lời ấn tượng, trọng âm nhấn ý chính và hội thoại mẫu với nhà tuyển dụng.',
+      },
+    ],
+  },
+  {
+    langId: 'zh',
+    badge: '中文',
+    labelVi: 'Tiếng Trung Quốc (3 mẫu)',
+    accentHex: '#DC2626',
+    presets: [
+      {
+        id: 'zh-tones-hanzi',
+        title: '4 Thanh điệu & nét viết chữ Hán (HSK 1)',
+        subtitle: 'Đường cao độ 4 thanh · Ô Điền tự · Câu chào',
+        prompt:
+          'Bài giảng Tiếng Trung nhập môn (HSK 1): trực quan hóa đường cao độ 4 thanh điệu (ngang, lên, uốn, xuống) bằng ví dụ phân biệt nghĩa thực tế, hướng dẫn nhận diện và thứ tự nét chữ Hán cơ bản (你, 好, 谢, 学) trong ô Điền tự kèm Pinyin, lỗi đọc sai thanh điệu hay gặp và hội thoại chào hỏi ngắn.',
+      },
+      {
+        id: 'zh-shopping',
+        title: 'Mua sắm & mặc cả giá bằng Tiếng Trung',
+        subtitle: 'Hỏi giá 多少钱 · Lượng từ · Thương lượng',
+        prompt:
+          'Bài giảng Tiếng Trung giao tiếp thực hành: Mua sắm và hỏi giá tại cửa hàng. Giới thiệu từ vựng giá cả, tiền tệ và lượng từ thông dụng kèm chữ Hán & Pinyin; cấu trúc hỏi giá và trả giá lịch sự (这个多少钱？ / 可以便宜一点吗？); đối chiếu cách nói cứng nhắc với tự nhiên và hội thoại mẫu.',
+      },
+      {
+        id: 'zh-drink-order',
+        title: 'Gọi món & đặt trà sữa bằng Tiếng Trung',
+        subtitle: 'Chọn vị · Độ ngọt 半糖 · Lượng đá 少冰',
+        prompt:
+          'Bài giảng Tiếng Trung giao tiếp thực tế: Gọi món ăn và đặt trà sữa tại quán. Trình bày từ vựng đồ uống, độ ngọt và lượng đá (我要一杯… / 少冰 / 半糖 / 去冰) kèm chữ Hán & Pinyin; trật tự ghép câu gọi món chuẩn, phép lịch sự khi gọi phục vụ và 2 đoạn hội thoại mẫu tại quầy.',
+      },
+    ],
+  },
+  {
+    langId: 'ja',
+    badge: '日本語',
+    labelVi: 'Tiếng Nhật (3 mẫu)',
+    accentHex: '#0D9488',
+    presets: [
+      {
+        id: 'ja-intro',
+        title: 'Chào hỏi & giới thiệu bản thân (N5)',
+        subtitle: 'Jikoshoukai · Thể lịch sự Desu/Masu · Kính ngữ',
+        prompt:
+          'Bài giảng Tiếng Nhật giao tiếp nhập môn (N5): Chào hỏi và giới thiệu bản thân (Jikoshoukai). Trình bày mẫu câu chuẩn はじめまして / …と申します / よろしくお願いします kèm cách đọc Romaji, phân biệt thể lịch sự Desu/Masu và thể thân mật, lỗi lịch sự hay gặp và hội thoại ra mắt thực tế.',
+      },
+      {
+        id: 'ja-station',
+        title: 'Hỏi đường & đi tàu điện tại Nhật Bản',
+        subtitle: 'Nhà ga 駅 · Chuyển tuyến · Chỉ dẫn lối ra',
+        prompt:
+          'Bài giảng Tiếng Nhật thực hành (N5–N4): Hỏi đường và đi tàu điện ở Nhật Bản. Giới thiệu từ vựng nhà ga, chuyển tuyến, lối ra (駅 / 乗り換え / 出口) kèm cách đọc; cấu trúc hỏi đường lịch sự (すみません、…はどこですか), cách nghe hiểu chỉ dẫn rẽ trái/phải và hội thoại mẫu tại ga tàu.',
+      },
+      {
+        id: 'ja-restaurant',
+        title: 'Giao tiếp tại nhà hàng & konbini Nhật',
+        subtitle: 'Nghe câu chào · Gọi món ください · Tính tiền',
+        prompt:
+          'Bài giảng Tiếng Nhật giao tiếp thực tế tại nhà hàng và cửa hàng tiện lợi (Konbini): giải mã câu chào nhanh của nhân viên (いらっしゃいませ / お持ち帰りですか), mẫu câu gọi món, đếm số lượng và xin tính tiền (〜を一つください / お会計お願いします), đối chiếu lỗi hay gặp và hội thoại mẫu.',
+      },
+    ],
   },
 ];
 
@@ -191,6 +616,9 @@ export function OpenMaicHomeHub({
   const [savedTemplates, setSavedTemplates] = useState<SavedPromptTemplate[]>([]);
   const [savingTemplateOpen, setSavingTemplateOpen] = useState(false);
   const [newTemplateName, setNewTemplateName] = useState('');
+  const [showLanguagePresets, setShowLanguagePresets] = useState(false);
+  const [showItPresets, setShowItPresets] = useState(false);
+  const [showEconPresets, setShowEconPresets] = useState(false);
 
   useEffect(() => {
     try {
@@ -270,7 +698,28 @@ export function OpenMaicHomeHub({
   const [assets, setAssets] = useState<IngestedAsset[]>([]);
   const [ingesting, setIngesting] = useState(false);
   const [creating, setCreating] = useState(false);
-  const [searchQuery, setSearchQuery] = useState('');
+
+  // Ref-backed stable callbacks so typing in the composer NEVER invalidates HomeVideoLibrary's React.memo boundary!
+  const onOpenProjectRef = useRef(onOpenProject);
+  const onDeleteProjectRef = useRef(onDeleteProject);
+  const onRefreshProjectsRef = useRef(onRefreshProjects);
+  onOpenProjectRef.current = onOpenProject;
+  onDeleteProjectRef.current = onDeleteProject;
+  onRefreshProjectsRef.current = onRefreshProjects;
+
+  const stableOpenProject = useCallback((projectId: string, initialTab?: 1 | 2 | 3) => {
+    onOpenProjectRef.current(projectId, initialTab);
+  }, []);
+  const stableDeleteProject = useCallback((projectId: string) => {
+    onDeleteProjectRef.current(projectId);
+    window.setTimeout(() => {
+      void reloadSeriesList();
+    }, 350);
+  }, []);
+  const existingProjectIds = useMemo(() => new Set(projects.map((p) => p.id)), [projects]);
+  const stableRefreshProjects = useCallback(() => {
+    onRefreshProjectsRef.current?.();
+  }, []);
 
   // Multi-Chapter Textbook Series + Strict Source Grounding state (100% optional — zero interference with free-form prompting!)
   const [seriesList, setSeriesList] = useState<ClientTextbookSeries[]>([]);
@@ -328,7 +777,7 @@ export function OpenMaicHomeHub({
     if (vd.aspectRatio) setAspectRatio(vd.aspectRatio);
     if (vd.themeId) {
       setThemeId(vd.themeId);
-      setUserPickedTheme(false);
+      setUserPickedTheme(true);
     } else {
       setUserPickedTheme(false);
     }
@@ -408,15 +857,13 @@ export function OpenMaicHomeHub({
     }
   };
 
-  const openHtmlPreviewModal = async (proj: LectureVideoProject) => {
+  const openHtmlPreviewModal = useCallback(async (proj: LectureVideoProject) => {
     const reqId = ++previewReqIdRef.current;
     setPreviewProject(proj);
     setPreviewError(null);
     setPreviewFullscreen(false);
 
-    const isProjectFullyDrawn = !proj.beats.some(
-      (b) => b.visualMode === 'diagram-2d' || (b.visualMode === 'h5-scene' && !b.h5Html),
-    );
+    const isProjectFullyDrawn = !proj.beats.some(isSceneVisualPending);
     const origin = typeof window !== 'undefined' ? window.location.origin : '';
     const shareUrl = origin ? `${origin}/embed/${proj.id}` : '';
     const cacheKey = `${proj.id}:${proj.updatedAt}:${origin}`;
@@ -433,7 +880,7 @@ export function OpenMaicHomeHub({
       const res = await fetch('/api/export-html', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ projectId: proj.id, shareUrl }),
+        body: JSON.stringify({ projectId: proj.id, shareUrl, preview: true }),
       });
       if (!res.ok) {
         const errJson = (await res.json().catch(() => null)) as { error?: string } | null;
@@ -455,7 +902,7 @@ export function OpenMaicHomeHub({
         setPreviewLoading(false);
       }
     }
-  };
+  }, []);
 
   const closeHtmlPreviewModal = () => {
     previewReqIdRef.current += 1;
@@ -501,6 +948,15 @@ export function OpenMaicHomeHub({
   }, [previewProject, previewFullscreen]);
 
   const effectiveDomain = domain === '__custom__' ? (customDomain.trim() || 'Đa lĩnh vực Tổng hợp') : domain;
+
+  const automaticAppearance = resolveAutomaticAppearance({domain:effectiveDomain,title:episodeTitle,prompt});
+  useEffect(() => {
+    if (userPickedTheme) return;
+    setThemeId(automaticAppearance.themeId);
+    setArtStyleId(automaticAppearance.artStyleId);
+    setBrandPaletteId(automaticAppearance.brandPaletteId);
+    setSubtitlePreset(automaticAppearance.subtitlePreset);
+  }, [userPickedTheme, automaticAppearance.themeId, automaticAppearance.artStyleId, automaticAppearance.brandPaletteId, automaticAppearance.subtitlePreset]);
 
   const handleAttachFiles = async (fileList: FileList | null) => {
     if (!fileList || fileList.length === 0) return;
@@ -549,7 +1005,7 @@ export function OpenMaicHomeHub({
           setSeriesModalOpen(true);
           const totalSecs = created.chapters.reduce((n, c) => n + c.sections.length, 0);
           setSeriesToast(
-            `Đã tự tách "${created.title}" thành ${created.chapters.length} chương · ${totalSecs} tập video (0 token) và khóa bám sát 100% tài liệu!`,
+            `Đã tự tách "${created.title}" thành ${created.chapters.length} chương · ${totalSecs} tập video (0 token) và bật kiểm tra nguồn; cần giảng viên đối chiếu trước khi xuất.`,
           );
         } else if (Array.isArray(seriesData.assets)) {
           next.push(...seriesData.assets);
@@ -753,11 +1209,15 @@ export function OpenMaicHomeHub({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ mode: 'preview', voiceId }),
       });
-      const data = (await res.json()) as { audioUrl?: string };
-      if (data.audioUrl) {
-        const audio = new Audio(data.audioUrl);
-        await audio.play().catch(() => {});
+      const data = (await res.json().catch(() => ({}))) as { audioUrl?: string; error?: string };
+      if (!res.ok || !data.audioUrl) {
+        setSeriesToast(data.error || 'Không tạo được giọng đọc nghe thử — kiểm tra kết nối hoặc bật VieNeu-TTS cục bộ.');
+        return;
       }
+      const audio = new Audio(data.audioUrl);
+      await audio.play().catch(() => {});
+    } catch {
+      setSeriesToast('Không kết nối được máy chủ TTS để nghe thử giọng đọc.');
     } finally {
       setPreviewingVoice(false);
     }
@@ -830,41 +1290,6 @@ export function OpenMaicHomeHub({
     }
   };
 
-  // Hide any project that is actively generating (even across F5 page refreshes or second tabs!)
-  // so half-built cards NEVER appear in "Kho Video Bài giảng Đã Soạn" until 100% of scenes are drawn!
-  const isActivelyBuildingProject = (p: LectureVideoProject): boolean => {
-    if (creatingProjectId && p.id === creatingProjectId) return true;
-    const hasPendingBeats = p.beats.some(
-      (b) => b.visualMode === 'diagram-2d' || (b.visualMode === 'h5-scene' && !b.h5Html),
-    );
-    if (!hasPendingBeats) return false;
-    const updatedMs = Date.parse(p.updatedAt || '');
-    return Number.isFinite(updatedMs) && Date.now() - updatedMs < 4 * 60 * 1000;
-  };
-
-  const backgroundBuildingProjects = projects.filter(
-    (p) => p.id !== creatingProjectId && isActivelyBuildingProject(p),
-  );
-  const completedProjects = projects.filter((p) => !isActivelyBuildingProject(p));
-
-  useEffect(() => {
-    if (backgroundBuildingProjects.length === 0 || !onRefreshProjects) return;
-    const timer = window.setInterval(() => {
-      onRefreshProjects();
-    }, 4000);
-    return () => window.clearInterval(timer);
-  }, [backgroundBuildingProjects.length, onRefreshProjects]);
-
-  const filteredProjects = completedProjects.filter((p) => {
-    const q = searchQuery.trim().toLowerCase();
-    if (!q) return true;
-    return (
-      p.title.toLowerCase().includes(q) ||
-      p.domain.toLowerCase().includes(q) ||
-      p.prompt.toLowerCase().includes(q)
-    );
-  });
-
   const activeVoiceSpec = getVoiceOption(voiceId);
   const activeVoiceShort =
     activeVoiceSpec.engine === 'local-vieneu'
@@ -893,7 +1318,7 @@ export function OpenMaicHomeHub({
           Bạn muốn tạo video bài giảng về gì?
         </h1>
         <p className="text-xs sm:text-sm text-center mt-2 max-w-lg" style={{ color: 'var(--ink-muted)' }}>
-          Gõ tự do bất kỳ chủ đề/mô phỏng nào, hoặc đính kèm Giáo trình/Slide để tự tách nhiều tập và khóa bám sát 100% tài liệu.
+          Gõ tự do bất kỳ chủ đề/mô phỏng nào, hoặc đính kèm Giáo trình/Slide để tự tách nhiều tập và đối chứng số liệu trực tiếp.
         </p>
 
         {/* Minimalist Prompt Composer Card */}
@@ -955,14 +1380,14 @@ export function OpenMaicHomeHub({
                   }
                   title={
                     groundingMode === 'strict-source'
-                      ? 'Đang KHÓA bám sát 100% định nghĩa, bảng ví dụ & cú pháp trong tài liệu (chống AI bịa sai ý). Bấm để cho phép thêm 1 ví dụ liên hệ.'
-                      : 'Giữ nguyên lý thuyết trong sách + cho phép thêm ví dụ liên hệ đời thực. Bấm để quay về Khóa 100% tài liệu.'
+                      ? 'Yêu cầu AI chỉ dùng tài liệu đã chọn. Kiểm tra tự động không thay thế giảng viên đối chiếu. Bấm để cho phép thêm 1 ví dụ liên hệ.'
+                      : 'Giữ nguyên lý thuyết trong sách + cho phép thêm ví dụ liên hệ đời thực. Bấm để quay về chế độ chỉ dùng tài liệu.'
                   }
                 >
                   <Lock className="w-3 h-3 shrink-0" />
                   <span>
                     {groundingMode === 'strict-source'
-                      ? 'Bám sát 100% tài liệu'
+                      ? 'Chỉ dùng tài liệu · cần kiểm duyệt'
                       : 'Bám sát + Ví dụ liên hệ'}
                   </span>
                 </button>
@@ -1045,7 +1470,9 @@ export function OpenMaicHomeHub({
                     ) : (
                       <FileText className="w-3.5 h-3.5" style={{ color: 'var(--teal)' }} />
                     )}
-                    <span className="max-w-[150px] truncate">{a.name}</span>
+                    <span className="max-w-[220px] sm:max-w-[300px] truncate" title={a.name}>
+                      {a.name}
+                    </span>
                     {a.compressionStats && (
                       <span
                         className="text-[9.5px] font-bold px-1.5 py-0.5 rounded-full"
@@ -1084,12 +1511,12 @@ export function OpenMaicHomeHub({
                   borderColor: 'var(--border-subtle)',
                   color: 'var(--ink-primary)',
                 }}
-                title="Đính kèm Ảnh, Slide PPTX, PDF hoặc Word"
+                title="Đính kèm Ảnh, PDF, PPTX, Word hoặc Bảng số liệu thật (.csv, .xlsx)"
               >
                 <input
                   type="file"
                   multiple
-                  accept="image/*,.pdf,.pptx,.docx,.txt,.md"
+                  accept="image/*,.pdf,.pptx,.docx,.csv,.tsv,.xlsx,.txt,.md"
                   className="hidden"
                   onChange={(e) => {
                     void handleAttachFiles(e.target.files);
@@ -1122,6 +1549,7 @@ export function OpenMaicHomeHub({
               {/* Compact Settings Pill with Live Theme Color Dot */}
               <button
                 type="button"
+                data-testid="composer-video-settings-btn"
                 onClick={() => setShowAdvanced((v) => !v)}
                 className="inline-flex items-center gap-1 sm:gap-1.5 rounded-full border px-2 sm:px-2.5 py-1.5 text-xs font-medium transition-colors shrink-0"
                 style={{
@@ -1152,7 +1580,7 @@ export function OpenMaicHomeHub({
               type="button"
               onClick={() => void handleSubmit()}
               disabled={creating || (!prompt.trim() && assets.length === 0 && !activeSection)}
-              className="inline-flex items-center gap-1 sm:gap-1.5 rounded-full px-3 sm:px-5 py-1.5 sm:py-2 text-[11.5px] sm:text-xs font-bold text-white shrink-0 transition-opacity disabled:opacity-45"
+              className="inline-flex items-center gap-1 sm:gap-1.5 rounded-full px-2.5 sm:px-5 py-1.5 sm:py-2 text-[11px] sm:text-xs font-bold text-white shrink-0 transition-opacity disabled:opacity-45"
               style={{ background: 'var(--accent)' }}
             >
               {creating ? (
@@ -1180,6 +1608,9 @@ export function OpenMaicHomeHub({
               {/* Row 1: Appearance (7 Backgrounds + 12 Palettes) + Subtitle Style + 16:9/9:16 + Close (1 single row on Mobile & Desktop!) */}
               <StylePalettePicker
                 compact
+                appearanceMode={userPickedTheme ? 'manual' : 'auto'}
+                autoDescription={automaticAppearance.reason}
+                onSelectAutomatic={() => setUserPickedTheme(false)}
                 themeId={themeId}
                 artStyleId={artStyleId}
                 brandPaletteId={brandPaletteId}
@@ -1194,7 +1625,7 @@ export function OpenMaicHomeHub({
                   setThemeId(getVisualArtStyle(stId).defaultThemeId);
                   setUserPickedTheme(true);
                 }}
-                onSelectBrandPalette={setBrandPaletteId}
+                onSelectBrandPalette={(id) => { setBrandPaletteId(id); setUserPickedTheme(true); }}
                 onSelectSubtitlePreset={setSubtitlePreset}
                 extraRightSlot={
                   <>
@@ -1373,7 +1804,7 @@ export function OpenMaicHomeHub({
                           id: 'auto-hybrid' as const,
                           label: 'Tự động',
                           mobileLabel: 'Tự động',
-                          tip: 'Ưu tiên 100% hoạt hình & mô phỏng H5 sống động; tự kết hợp biểu đồ/ảnh gốc khi giáo viên tải tệp đính kèm',
+                          tip: 'Ưu tiên hoạt hình & mô phỏng H5 động; tự động xen 1–2 slide ảnh thật (1 bên chữ – 1 bên ảnh) khi ngữ cảnh có địa điểm/bối cảnh đời thực',
                         },
                         {
                           id: 'pure-h5' as const,
@@ -1506,6 +1937,7 @@ export function OpenMaicHomeHub({
             onUpdateSeriesMemory={handleUpdateSeriesMemory}
             onDeleteSeries={handleDeleteSeries}
             onOpenProject={(pid) => onOpenProject(pid, 1)}
+            existingProjectIds={existingProjectIds}
           />
         )}
 
@@ -1516,22 +1948,65 @@ export function OpenMaicHomeHub({
               <span className="text-[11px] font-semibold mr-0.5" style={{ color: 'var(--ink-muted)' }}>
                 Mẫu Prompt đa ngành:
               </span>
-              {MULTIDISCIPLINE_PROMPT_TEMPLATES.map((tpl) => (
-                <button
-                  key={tpl.id}
-                  type="button"
-                  onClick={() => applyPromptTemplateText(tpl.template)}
-                  title={tpl.hintVi}
-                  className="rounded-full border px-2.5 py-1 text-[11px] font-semibold transition hover:shadow-sm"
-                  style={{
-                    background: 'var(--bg-surface)',
-                    borderColor: 'var(--border-subtle)',
-                    color: 'var(--ink-primary)',
-                  }}
-                >
-                  {tpl.label}
-                </button>
-              ))}
+              {MULTIDISCIPLINE_PROMPT_TEMPLATES.map((tpl) => {
+                const isLangPill = tpl.id === 'language-dialogue';
+                const isItPill = tpl.id === 'it-computing';
+                const isEconPill = tpl.id === 'econ-business';
+                const isExpandablePill = isLangPill || isItPill || isEconPill;
+                const activeExpandablePill =
+                  (isLangPill && showLanguagePresets) ||
+                  (isItPill && showItPresets) ||
+                  (isEconPill && showEconPresets);
+                return (
+                  <button
+                    key={tpl.id}
+                    type="button"
+                    onClick={() => {
+                      if (isLangPill) {
+                        setShowItPresets(false);
+                        setShowEconPresets(false);
+                        setShowLanguagePresets((v) => !v);
+                      } else if (isItPill) {
+                        setShowLanguagePresets(false);
+                        setShowEconPresets(false);
+                        setShowItPresets((v) => !v);
+                      } else if (isEconPill) {
+                        setShowLanguagePresets(false);
+                        setShowItPresets(false);
+                        setShowEconPresets((v) => !v);
+                      } else {
+                        setShowLanguagePresets(false);
+                        setShowItPresets(false);
+                        setShowEconPresets(false);
+                        applyPromptTemplateText(tpl.template);
+                      }
+                    }}
+                    title={tpl.hintVi}
+                    aria-expanded={
+                      isLangPill
+                        ? showLanguagePresets
+                        : isItPill
+                          ? showItPresets
+                          : isEconPill
+                            ? showEconPresets
+                            : undefined
+                    }
+                    className="inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition hover:shadow-sm"
+                    style={{
+                      background: activeExpandablePill ? 'var(--accent-soft)' : 'var(--bg-surface)',
+                      borderColor: activeExpandablePill ? 'var(--accent)' : 'var(--border-subtle)',
+                      color: activeExpandablePill ? 'var(--accent)' : 'var(--ink-primary)',
+                    }}
+                  >
+                    <span>{tpl.label}</span>
+                    {isExpandablePill && (
+                      <ChevronDown
+                        className={`w-3 h-3 transition-transform ${activeExpandablePill ? 'rotate-180' : ''}`}
+                      />
+                    )}
+                  </button>
+                );
+              })}
 
               {savedTemplates.map((st) => (
                 <span
@@ -1583,9 +2058,597 @@ export function OpenMaicHomeHub({
               )}
             </div>
 
+            {/* 9 Curated Language Prompts Drawer (3 English · 3 Chinese · 3 Japanese) */}
+            {showLanguagePresets && (
+              <div
+                className="w-full rounded-2xl border p-3 shadow-sm text-left"
+                style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-strong)' }}
+                data-testid="language-presets-drawer"
+              >
+                <div
+                  className="flex flex-wrap items-center justify-between gap-2 pb-2 mb-2.5 border-b"
+                  style={{ borderColor: 'var(--border-subtle)' }}
+                >
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs font-bold" style={{ color: 'var(--ink-primary)' }}>
+                      Mẫu bài giảng Ngoại ngữ (3 Anh · 3 Trung · 3 Nhật)
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const langTpl = MULTIDISCIPLINE_PROMPT_TEMPLATES.find((t) => t.id === 'language-dialogue');
+                        if (langTpl) applyPromptTemplateText(langTpl.template);
+                        setShowLanguagePresets(false);
+                      }}
+                      className="rounded-full border px-2 py-0.5 text-[10px] font-semibold transition hover:opacity-85"
+                      style={{
+                        borderColor: 'var(--border-subtle)',
+                        color: 'var(--ink-secondary)',
+                        background: 'var(--bg-elevated)',
+                      }}
+                    >
+                      Dùng khung trống
+                    </button>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowLanguagePresets(false)}
+                    className="p-1 rounded-lg hover:opacity-75"
+                    style={{ color: 'var(--ink-muted)' }}
+                    aria-label="Đóng mẫu Ngoại ngữ"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+                  {LANGUAGE_PROMPT_GROUPS.map((group) => (
+                    <div
+                      key={group.langId}
+                      className="rounded-xl border p-2 flex flex-col gap-1.5"
+                      style={{ background: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
+                    >
+                      <div className="flex items-center gap-1.5 px-1 pb-1">
+                        <span
+                          className="rounded px-1.5 py-0.5 text-[9.5px] font-extrabold text-white shrink-0"
+                          style={{ background: group.accentHex }}
+                        >
+                          {group.badge}
+                        </span>
+                        <span className="text-[11px] font-bold" style={{ color: 'var(--ink-primary)' }}>
+                          {group.labelVi}
+                        </span>
+                      </div>
+                      {group.presets.map((item) => (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => {
+                            applyPromptTemplateText(item.prompt);
+                            setShowLanguagePresets(false);
+                          }}
+                          className="text-left rounded-lg border px-2.5 py-2 transition hover:shadow-xs"
+                          style={{
+                            background: 'var(--bg-surface)',
+                            borderColor: 'var(--border-subtle)',
+                          }}
+                          title={item.prompt}
+                        >
+                          <div className="text-[11px] font-bold leading-snug" style={{ color: 'var(--ink-primary)' }}>
+                            {item.title}
+                          </div>
+                          <div className="text-[10px] leading-snug mt-0.5" style={{ color: 'var(--ink-muted)' }}>
+                            {item.subtitle}
+                          </div>
+                        </button>
+                      ))}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Curated IT Prompt Drawer (Mạng · Lập trình/CSDL · AI + Bài giảng CNTT theo chương) */}
+            {showItPresets && (() => {
+              const itSeriesMatches = seriesList.filter((s) =>
+                /(cơ sở dữ liệu|csdl|sql|mạng máy tính|lập trình|cấu trúc dữ liệu|giải thuật|trí tuệ nhân tạo|hệ điều hành|an ninh mạng|cntt|computer|network|database|algorithm|python|java|machine learning|\bai\b)/i.test(
+                  s.title,
+                ),
+              );
+              return (
+                <div
+                  className="w-full rounded-2xl border p-3 shadow-sm text-left"
+                  style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-strong)' }}
+                  data-testid="it-presets-drawer"
+                >
+                  <div
+                    className="flex flex-wrap items-center justify-between gap-2 pb-2 mb-2.5 border-b"
+                    style={{ borderColor: 'var(--border-subtle)' }}
+                  >
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-xs font-bold" style={{ color: 'var(--ink-primary)' }}>
+                        Mẫu bài giảng Công nghệ thông tin (Mạng · Lập trình · AI & Theo chương)
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const itTpl = MULTIDISCIPLINE_PROMPT_TEMPLATES.find((t) => t.id === 'it-computing');
+                          if (itTpl) applyPromptTemplateText(itTpl.template);
+                          setShowItPresets(false);
+                        }}
+                        className="rounded-full border px-2 py-0.5 text-[10px] font-semibold transition hover:opacity-85"
+                        style={{
+                          borderColor: 'var(--border-subtle)',
+                          color: 'var(--ink-secondary)',
+                          background: 'var(--bg-elevated)',
+                        }}
+                      >
+                        Dùng khung trống
+                      </button>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setShowItPresets(false)}
+                      className="p-1 rounded-lg hover:opacity-75"
+                      style={{ color: 'var(--ink-muted)' }}
+                      aria-label="Đóng mẫu Công nghệ thông tin"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+
+                  {/* 3-Column IT Single-Topic Presets: Network · Programming/DB · AI */}
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+                    {IT_PROMPT_GROUPS.map((group) => (
+                      <div
+                        key={group.groupId}
+                        className="rounded-xl border p-2 flex flex-col gap-1.5"
+                        style={{ background: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
+                      >
+                        <div className="flex items-center gap-1.5 px-1 pb-1">
+                          <span
+                            className="rounded px-1.5 py-0.5 text-[9.5px] font-extrabold text-white shrink-0"
+                            style={{ background: group.accentHex }}
+                          >
+                            {group.badge}
+                          </span>
+                          <span className="text-[11px] font-bold" style={{ color: 'var(--ink-primary)' }}>
+                            {group.labelVi}
+                          </span>
+                        </div>
+                        {group.presets.map((item) => (
+                          <button
+                            key={item.id}
+                            type="button"
+                            onClick={() => {
+                              applyPromptTemplateText(item.prompt);
+                              setShowItPresets(false);
+                            }}
+                            className="text-left rounded-lg border px-2.5 py-2 transition hover:shadow-xs"
+                            style={{
+                              background: 'var(--bg-surface)',
+                              borderColor: 'var(--border-subtle)',
+                            }}
+                            title={item.prompt}
+                          >
+                            <div className="text-[11px] font-bold leading-snug" style={{ color: 'var(--ink-primary)' }}>
+                              {item.title}
+                            </div>
+                            <div className="text-[10px] leading-snug mt-0.5" style={{ color: 'var(--ink-muted)' }}>
+                              {item.subtitle}
+                            </div>
+                          </button>
+                        ))}
+                      </div>
+                    ))}
+                  </div>
+
+                  {/* IT Chapter-Based PDF Textbook Series (Real PDF Textbooks in PostgreSQL + Quick Upload) */}
+                  <div
+                    className="mt-2.5 pt-2.5 border-t flex flex-col gap-2"
+                    style={{ borderColor: 'var(--border-subtle)' }}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span
+                          className="rounded px-1.5 py-0.5 text-[9.5px] font-extrabold text-white shrink-0"
+                          style={{ background: '#D97706' }}
+                        >
+                          PDF THEO CHƯƠNG
+                        </span>
+                        <span className="text-[11px] font-bold" style={{ color: 'var(--ink-primary)' }}>
+                          Giáo trình PDF CNTT có sẵn ({itSeriesMatches.length} cuốn · bấm mở mục lục tách chương)
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSeriesModalOpen(true);
+                          setShowItPresets(false);
+                        }}
+                        className="inline-flex items-center gap-1 rounded-full border border-dashed px-2.5 py-0.5 text-[10.5px] font-semibold transition hover:opacity-85"
+                        style={{
+                          borderColor: 'var(--accent)',
+                          color: 'var(--accent)',
+                          background: 'var(--bg-elevated)',
+                        }}
+                        title="Tải lên PDF/Word giáo trình CNTT mới để tự động tách mục lục theo chương"
+                      >
+                        <Plus className="w-3 h-3" />
+                        <span>Nạp thêm PDF giáo trình CNTT</span>
+                      </button>
+                    </div>
+
+                    {itSeriesMatches.length > 0 ? (
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                        {itSeriesMatches.map((series) => {
+                          const totalSecs = series.chapters.reduce((acc, c) => acc + c.sections.length, 0);
+                          const doneSecs = series.chapters.reduce(
+                            (acc, c) => acc + c.sections.filter((sec) => sec.status === 'done').length,
+                            0,
+                          );
+                          const chapterPreview = series.chapters
+                            .slice(0, 3)
+                            .map((c) => c.title)
+                            .join(' · ');
+                          const badgeColor = /mạng|network/i.test(series.title)
+                            ? '#0284C7'
+                            : /cấu trúc dữ liệu|giải thuật|python|lập trình/i.test(series.title)
+                              ? '#7C3AED'
+                              : /trí tuệ nhân tạo|học máy|machine learning|\bai\b/i.test(series.title)
+                                ? '#059669'
+                                : '#D97706';
+                          const shortTag = /mạng|network/i.test(series.title)
+                            ? 'PDF · MẠNG MT'
+                            : /cấu trúc dữ liệu|giải thuật|python|lập trình/i.test(series.title)
+                              ? 'PDF · CTDL & PYTHON'
+                              : /trí tuệ nhân tạo|học máy|machine learning|\bai\b/i.test(series.title)
+                                ? 'PDF · AI & ML'
+                                : 'PDF · CSDL';
+                          return (
+                            <button
+                              key={series.id}
+                              type="button"
+                              onClick={() => {
+                                applySeriesSelection(series);
+                                setGroundingMode('strict-source');
+                                setSeriesModalOpen(true);
+                                setShowItPresets(false);
+                              }}
+                              className="text-left rounded-xl border px-3 py-2.5 transition hover:shadow-xs flex flex-col gap-1"
+                              style={{
+                                background: 'var(--bg-elevated)',
+                                borderColor: 'var(--border-subtle)',
+                              }}
+                              title="Bấm để chọn chương/tập và soạn bài giảng bám sát 100% giáo trình PDF gốc"
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <span
+                                  className="rounded px-1.5 py-0.5 text-[9px] font-extrabold text-white shrink-0"
+                                  style={{ background: badgeColor }}
+                                >
+                                  {shortTag}
+                                </span>
+                                <span
+                                  className="text-[10px] font-bold shrink-0"
+                                  style={{ color: '#0F766E' }}
+                                >
+                                  {series.chapters.length} chương · {doneSecs}/{totalSecs} tập
+                                </span>
+                              </div>
+                              <div
+                                className="text-[11.5px] font-bold leading-snug"
+                                style={{ color: 'var(--ink-primary)' }}
+                              >
+                                {series.title}
+                              </div>
+                              <div
+                                className="text-[10px] leading-snug line-clamp-1"
+                                style={{ color: 'var(--ink-muted)' }}
+                              >
+                                {chapterPreview}
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
+                        {IT_CHAPTER_PRESETS.map((ch) => (
+                          <button
+                            key={ch.id}
+                            type="button"
+                            onClick={() => {
+                              applyPromptTemplateText(ch.prompt);
+                              setShowItPresets(false);
+                            }}
+                            className="text-left rounded-lg border px-2.5 py-2 transition hover:shadow-xs"
+                            style={{
+                              background: 'var(--bg-elevated)',
+                              borderColor: 'var(--border-subtle)',
+                            }}
+                            title={ch.prompt}
+                          >
+                            <div className="flex items-center gap-1.5 mb-0.5">
+                              <span
+                                className="rounded px-1.5 py-0.5 text-[9px] font-bold"
+                                style={{
+                                  background: 'rgba(217, 119, 6, 0.14)',
+                                  color: '#B45309',
+                                }}
+                              >
+                                {ch.chapterBadge}
+                              </span>
+                            </div>
+                            <div className="text-[11px] font-bold leading-snug" style={{ color: 'var(--ink-primary)' }}>
+                              {ch.title}
+                            </div>
+                            <div className="text-[10px] leading-snug mt-0.5" style={{ color: 'var(--ink-muted)' }}>
+                              {ch.subtitle}
+                            </div>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              );
+            })()}
+
+            {/* Curated Economics & Business Prompt Drawer (Kế toán · QTKD · Tài chính – NH · Logistics + Theo chương) */}
+            {showEconPresets && (() => {
+              const econSeriesMatches = seriesList.filter(
+                (s) =>
+                  !/(tiếng anh|tiếng trung|tiếng nhật|english|chinese|japanese|ngoại ngữ)/i.test(s.title) &&
+                  /(kinh tế|kế toán|kiểm toán|quản trị kinh doanh|qtkd|tài chính|ngân hàng|tiền tệ|chứng khoán|marketing|logistics|chuỗi cung ứng|supply chain|incoterms|accounting|finance|economics|business)/i.test(
+                    s.title,
+                  ),
+              );
+              return (
+                <div
+                  className="w-full rounded-2xl border p-3 shadow-sm text-left"
+                  style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-strong)' }}
+                  data-testid="econ-presets-drawer"
+                >
+                  <div
+                    className="flex flex-wrap items-center justify-between gap-2 pb-2 mb-2.5 border-b"
+                    style={{ borderColor: 'var(--border-subtle)' }}
+                  >
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-xs font-bold" style={{ color: 'var(--ink-primary)' }}>
+                        Mẫu bài giảng Khối ngành Kinh tế (Kế toán · QTKD · Tài chính – NH · Logistics)
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const econTpl = MULTIDISCIPLINE_PROMPT_TEMPLATES.find((t) => t.id === 'econ-business');
+                          if (econTpl) applyPromptTemplateText(econTpl.template);
+                          setShowEconPresets(false);
+                        }}
+                        className="rounded-full border px-2 py-0.5 text-[10px] font-semibold transition hover:opacity-85"
+                        style={{
+                          borderColor: 'var(--border-subtle)',
+                          color: 'var(--ink-secondary)',
+                          background: 'var(--bg-elevated)',
+                        }}
+                      >
+                        Dùng khung trống
+                      </button>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setShowEconPresets(false)}
+                      className="p-1 rounded-lg hover:opacity-75"
+                      style={{ color: 'var(--ink-muted)' }}
+                      aria-label="Đóng mẫu Khối ngành Kinh tế"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+
+                  {/* 4-Column Economics Presets: Kế toán · QTKD · Tài chính – Ngân hàng · Logistics & SCM */}
+                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                    {ECON_PROMPT_GROUPS.map((group) => (
+                      <div
+                        key={group.groupId}
+                        className="rounded-xl border p-2 flex flex-col gap-1.5"
+                        style={{ background: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
+                      >
+                        <div className="flex items-center gap-1.5 px-1 pb-1">
+                          <span
+                            className="rounded px-1.5 py-0.5 text-[9.5px] font-extrabold text-white shrink-0"
+                            style={{ background: group.accentHex }}
+                          >
+                            {group.badge}
+                          </span>
+                          <span className="text-[11px] font-bold" style={{ color: 'var(--ink-primary)' }}>
+                            {group.labelVi}
+                          </span>
+                        </div>
+                        {group.presets.map((item) => (
+                          <button
+                            key={item.id}
+                            type="button"
+                            onClick={() => {
+                              applyPromptTemplateText(item.prompt);
+                              setShowEconPresets(false);
+                            }}
+                            className="text-left rounded-lg border px-2.5 py-2 transition hover:shadow-xs"
+                            style={{
+                              background: 'var(--bg-surface)',
+                              borderColor: 'var(--border-subtle)',
+                            }}
+                            title={item.prompt}
+                          >
+                            <div className="text-[11px] font-bold leading-snug" style={{ color: 'var(--ink-primary)' }}>
+                              {item.title}
+                            </div>
+                            <div className="text-[10px] leading-snug mt-0.5" style={{ color: 'var(--ink-muted)' }}>
+                              {item.subtitle}
+                            </div>
+                          </button>
+                        ))}
+                      </div>
+                    ))}
+                  </div>
+
+                  {/* Economics Chapter-Based PDF Textbook Series + Ready Chapter Prompts */}
+                  <div
+                    className="mt-2.5 pt-2.5 border-t flex flex-col gap-2"
+                    style={{ borderColor: 'var(--border-subtle)' }}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span
+                          className="rounded px-1.5 py-0.5 text-[9.5px] font-extrabold text-white shrink-0"
+                          style={{ background: '#0D9488' }}
+                        >
+                          THEO CHƯƠNG
+                        </span>
+                        <span className="text-[11px] font-bold" style={{ color: 'var(--ink-primary)' }}>
+                          {econSeriesMatches.length > 0
+                            ? `Giáo trình PDF Kinh tế có sẵn (${econSeriesMatches.length} cuốn · bấm mở mục lục tách chương)`
+                            : 'Bài giảng mẫu theo Chương giáo trình (4 chuyên ngành · hoặc nạp PDF giáo trình của trường)'}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSeriesModalOpen(true);
+                          setShowEconPresets(false);
+                        }}
+                        className="inline-flex items-center gap-1 rounded-full border border-dashed px-2.5 py-0.5 text-[10.5px] font-semibold transition hover:opacity-85"
+                        style={{
+                          borderColor: 'var(--accent)',
+                          color: 'var(--accent)',
+                          background: 'var(--bg-elevated)',
+                        }}
+                        title="Tải lên PDF/Word giáo trình Kế toán, QTKD, Tài chính – Ngân hàng hoặc Logistics để tự động tách mục lục theo chương"
+                      >
+                        <Plus className="w-3 h-3" />
+                        <span>Nạp PDF giáo trình Kinh tế</span>
+                      </button>
+                    </div>
+
+                    {econSeriesMatches.length > 0 ? (
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                        {econSeriesMatches.map((series) => {
+                          const totalSecs = series.chapters.reduce((acc, c) => acc + c.sections.length, 0);
+                          const doneSecs = series.chapters.reduce(
+                            (acc, c) => acc + c.sections.filter((sec) => sec.status === 'done').length,
+                            0,
+                          );
+                          const chapterPreview = series.chapters
+                            .slice(0, 3)
+                            .map((c) => c.title)
+                            .join(' · ');
+                          const badgeColor = /kế toán|kiểm toán|accounting/i.test(series.title)
+                            ? '#0D9488'
+                            : /quản trị kinh doanh|qtkd|marketing|business/i.test(series.title)
+                              ? '#D97706'
+                              : /logistics|chuỗi cung ứng|supply chain|incoterms/i.test(series.title)
+                                ? '#7C3AED'
+                                : '#2563EB';
+                          const shortTag = /kế toán|kiểm toán|accounting/i.test(series.title)
+                            ? 'PDF · KẾ TOÁN'
+                            : /quản trị kinh doanh|qtkd|marketing|business/i.test(series.title)
+                              ? 'PDF · QTKD'
+                              : /logistics|chuỗi cung ứng|supply chain|incoterms/i.test(series.title)
+                                ? 'PDF · LOGISTICS'
+                                : 'PDF · TÀI CHÍNH – NH';
+                          return (
+                            <button
+                              key={series.id}
+                              type="button"
+                              onClick={() => {
+                                applySeriesSelection(series);
+                                setGroundingMode('strict-source');
+                                setSeriesModalOpen(true);
+                                setShowEconPresets(false);
+                              }}
+                              className="text-left rounded-xl border px-3 py-2.5 transition hover:shadow-xs flex flex-col gap-1"
+                              style={{
+                                background: 'var(--bg-elevated)',
+                                borderColor: 'var(--border-subtle)',
+                              }}
+                              title="Bấm để chọn chương/tập và soạn bài giảng bám sát 100% giáo trình PDF gốc"
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <span
+                                  className="rounded px-1.5 py-0.5 text-[9px] font-extrabold text-white shrink-0"
+                                  style={{ background: badgeColor }}
+                                >
+                                  {shortTag}
+                                </span>
+                                <span
+                                  className="text-[10px] font-bold shrink-0"
+                                  style={{ color: '#0F766E' }}
+                                >
+                                  {series.chapters.length} chương · {doneSecs}/{totalSecs} tập
+                                </span>
+                              </div>
+                              <div
+                                className="text-[11.5px] font-bold leading-snug"
+                                style={{ color: 'var(--ink-primary)' }}
+                              >
+                                {series.title}
+                              </div>
+                              <div
+                                className="text-[10px] leading-snug line-clamp-1"
+                                style={{ color: 'var(--ink-muted)' }}
+                              >
+                                {chapterPreview}
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-2">
+                        {ECON_CHAPTER_PRESETS.map((ch) => (
+                          <button
+                            key={ch.id}
+                            type="button"
+                            onClick={() => {
+                              applyPromptTemplateText(ch.prompt);
+                              setShowEconPresets(false);
+                            }}
+                            className="text-left rounded-lg border px-2.5 py-2 transition hover:shadow-xs"
+                            style={{
+                              background: 'var(--bg-elevated)',
+                              borderColor: 'var(--border-subtle)',
+                            }}
+                            title={ch.prompt}
+                          >
+                            <div className="flex items-center gap-1.5 mb-0.5">
+                              <span
+                                className="rounded px-1.5 py-0.5 text-[9px] font-bold"
+                                style={{
+                                  background: 'rgba(13, 148, 136, 0.14)',
+                                  color: '#0F766E',
+                                }}
+                              >
+                                {ch.chapterBadge}
+                              </span>
+                            </div>
+                            <div className="text-[11px] font-bold leading-snug" style={{ color: 'var(--ink-primary)' }}>
+                              {ch.title}
+                            </div>
+                            <div className="text-[10px] leading-snug mt-0.5" style={{ color: 'var(--ink-muted)' }}>
+                              {ch.subtitle}
+                            </div>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              );
+            })()}
+
             {savingTemplateOpen && (
               <div
-                className="inline-flex flex-wrap items-center gap-1.5 rounded-2xl border px-3 py-1.5 shadow-sm"
+                className="flex flex-wrap items-center gap-1.5 rounded-2xl border px-3 py-1.5 shadow-sm w-full max-w-md"
                 style={{ background: 'var(--bg-surface)', borderColor: 'var(--accent)' }}
               >
                 <Bookmark className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--accent)' }} />
@@ -1602,7 +2665,7 @@ export function OpenMaicHomeHub({
                     }
                   }}
                   placeholder="Đặt tên mẫu (VD: Giảng chậm + Ví dụ thực tế)..."
-                  className="bg-transparent text-xs outline-none w-56"
+                  className="bg-transparent text-xs outline-none flex-1 min-w-[150px]"
                   style={{ color: 'var(--ink-primary)' }}
                   autoFocus
                 />
@@ -1643,205 +2706,18 @@ export function OpenMaicHomeHub({
             />
           </div>
         )}
-        {!creating && backgroundBuildingProjects.length > 0 && (
-          <div
-            className="w-full mt-3.5 rounded-2xl border px-4 py-2.5 flex items-center justify-between gap-3 text-xs font-medium"
-            style={{
-              background: 'var(--bg-surface)',
-              borderColor: 'var(--accent)',
-              color: 'var(--ink-primary)',
-            }}
-          >
-            <span className="inline-flex items-center gap-2 min-w-0 truncate">
-              <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" style={{ color: 'var(--accent)' }} />
-              <span className="truncate">
-                Đang hoàn thiện video <strong>{backgroundBuildingProjects[0].title}</strong> (
-                {
-                  backgroundBuildingProjects[0].beats.filter(
-                    (b) => b.visualMode === 'title-card' || b.visualMode === 'image-focus' || Boolean(b.h5Html),
-                  ).length
-                }
-                /{backgroundBuildingProjects[0].beats.length} cảnh) — sẽ tự hiện dưới Kho Video ngay khi đủ 100%...
-              </span>
-            </span>
-          </div>
-        )}
       </section>
 
-      {/* BOTTOM SECTION — TEACHER'S CREATED VIDEO LIBRARY */}
-      <section className="flex flex-col gap-4">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b pb-3" style={{ borderColor: 'var(--border-subtle)' }}>
-          <div className="flex items-center gap-2">
-            <Film className="w-4 h-4" style={{ color: 'var(--accent)' }} />
-            <h2 className="text-sm font-bold" style={{ color: 'var(--ink-primary)' }}>
-              Kho Video Bài giảng Đã Soạn ({completedProjects.length})
-            </h2>
-          </div>
-          <div className="relative w-full sm:w-64">
-            <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2" style={{ color: 'var(--ink-muted)' }} />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Tìm video theo tên, môn học..."
-              className="w-full rounded-lg border pl-8 pr-3 py-1.5 text-xs"
-              style={{
-                background: 'var(--bg-surface)',
-                borderColor: 'var(--border-subtle)',
-                color: 'var(--ink-primary)',
-              }}
-            />
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-          {filteredProjects.map((proj) => {
-            const theme = getVideoTheme(proj.themeId);
-            const voice = getVoiceOption(proj.voiceId);
-            const mp3Count = proj.beats.filter((b) => Boolean(b.audioUrl)).length;
-            const hasEn = proj.beats.some((b) => Boolean(b.narrationEn));
-
-            return (
-              <div
-                key={proj.id}
-                onClick={() => void openHtmlPreviewModal(proj)}
-                className="rounded-2xl border overflow-hidden flex flex-col transition-all hover:shadow-lg cursor-pointer group"
-                style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
-                title="Nhấn để xem nhanh Video bài giảng dạng HTML5"
-              >
-                {/* Live YouTube-Style Real Frame Thumbnail -> Card click opens HTML5 Video Popup */}
-                <VideoCardThumbnail
-                  project={proj}
-                  onClick={() => {}}
-                />
-
-                {/* YouTube-Style Video Info Footer */}
-                <div className="p-3.5 flex flex-col gap-2.5 flex-1">
-                  <div className="flex items-start gap-2.5">
-                    {/* Channel / Theme Avatar Dot */}
-                    <div
-                      className="w-8 h-8 rounded-full shrink-0 flex items-center justify-center text-[11px] font-extrabold border mt-0.5"
-                      style={{
-                        background: theme.bgMid,
-                        borderColor: theme.accent,
-                        color: theme.inkPrimary,
-                      }}
-                      title={proj.domain}
-                    >
-                      {proj.domain.slice(0, 2).toUpperCase()}
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <h3
-                        className="text-sm font-bold line-clamp-2 leading-snug group-hover:underline"
-                        style={{ color: 'var(--ink-primary)' }}
-                      >
-                        {proj.title}
-                      </h3>
-                      <div className="text-[11px] mt-0.5 truncate" style={{ color: 'var(--ink-muted)' }}>
-                        {proj.domain} • {proj.beats.length} cảnh • {voice.gender === 'female' ? 'Giọng Nữ' : 'Giọng Nam'}
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Compact Status Chips */}
-                  <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-semibold">
-                    <span
-                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full"
-                      style={{ background: 'var(--teal-soft)', color: 'var(--teal)' }}
-                    >
-                      <Volume2 className="w-3 h-3" /> {mp3Count}/{proj.beats.length} MP3
-                    </span>
-                    <span
-                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full"
-                      style={{ background: 'var(--bg-subtle)', color: 'var(--ink-secondary)' }}
-                    >
-                      <span
-                        className="w-2 h-2 rounded-full border border-black/15"
-                        style={{ background: theme.swatchHex }}
-                      />
-                      {theme.nameVi.split(' ').slice(0, 2).join(' ')}
-                    </span>
-                    {hasEn && (
-                      <span
-                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full"
-                        style={{ background: 'var(--accent-soft)', color: 'var(--accent)' }}
-                      >
-                        <Languages className="w-3 h-3" /> Song ngữ
-                      </span>
-                    )}
-                  </div>
-
-                  <div className="flex items-center justify-between gap-2 pt-2.5 mt-auto border-t" style={{ borderColor: 'var(--border-subtle)' }}>
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onOpenProject(proj.id, 2);
-                        }}
-                        className="inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-[11px] font-bold text-white hover:opacity-95"
-                        style={{ background: 'var(--accent)' }}
-                        title="Mở trình soạn thảo Studio để chỉnh sửa bài giảng"
-                      >
-                        <Pencil className="w-3 h-3" /> Mở dựng
-                      </button>
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onOpenProject(proj.id, 3);
-                        }}
-                        className="inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-[11px] font-bold"
-                        style={{ borderColor: 'var(--teal)', color: 'var(--teal)', background: 'var(--teal-soft)' }}
-                      >
-                        Xuất MP4
-                      </button>
-                    </div>
-                    {projects.length > 1 && (
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onDeleteProject(proj.id);
-                        }}
-                        className="p-1.5 rounded-lg border"
-                        style={{ borderColor: 'var(--border-subtle)', color: 'var(--ink-muted)' }}
-                        aria-label={`Xóa ${proj.title}`}
-                        title="Xóa dự án"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    )}
-                  </div>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-        {!creating && backgroundBuildingProjects.length > 0 && (
-          <div
-            className="w-full mt-3.5 rounded-2xl border px-4 py-2.5 flex items-center justify-between gap-3 text-xs font-medium"
-            style={{
-              background: 'var(--bg-surface)',
-              borderColor: 'var(--accent)',
-              color: 'var(--ink-primary)',
-            }}
-          >
-            <span className="inline-flex items-center gap-2 min-w-0 truncate">
-              <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" style={{ color: 'var(--accent)' }} />
-              <span className="truncate">
-                Đang hoàn thiện video <strong>{backgroundBuildingProjects[0].title}</strong> (
-                {
-                  backgroundBuildingProjects[0].beats.filter(
-                    (b) => b.visualMode === 'title-card' || b.visualMode === 'image-focus' || Boolean(b.h5Html),
-                  ).length
-                }
-                /{backgroundBuildingProjects[0].beats.length} cảnh) — sẽ tự hiện dưới Kho Video ngay khi đủ 100%...
-              </span>
-            </span>
-          </div>
-        )}
-      </section>
+      {/* BOTTOM SECTION — ISOLATED, PAGINATED (9/PAGE) TEACHER VIDEO LIBRARY (ZERO FLICKER WHILE TYPING!) */}
+      <HomeVideoLibrary
+        projects={projects}
+        creatingProjectId={creatingProjectId}
+        creating={creating}
+        onRefreshProjects={onRefreshProjects ? stableRefreshProjects : undefined}
+        onPreviewProject={openHtmlPreviewModal}
+        onOpenProject={stableOpenProject}
+        onDeleteProject={stableDeleteProject}
+      />
 
       {/* POPUP HTML5 VIDEO PLAYER MODAL — Centered Bottom Close + Share Link + True Edge-to-Edge Mobile Fullscreen */}
       {previewProject && (

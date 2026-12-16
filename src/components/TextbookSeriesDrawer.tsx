@@ -66,6 +66,8 @@ interface Props {
   onUpdateSeriesMemory: (seriesId: string, toneNote: string, runningSchemas: string[]) => Promise<void>;
   onDeleteSeries: (seriesId: string) => Promise<void>;
   onOpenProject: (projectId: string) => void;
+  /** Optional set of currently existing project IDs to guard against stale episode links */
+  existingProjectIds?: Set<string>;
 }
 
 function formatPages(sec: TextbookSection): string {
@@ -97,7 +99,17 @@ export function TextbookSeriesDrawer({
   onUpdateSeriesMemory,
   onDeleteSeries,
   onOpenProject,
+  existingProjectIds,
 }: Props) {
+  const isSectionEffectivelyDone = (sec: TextbookSection): boolean => {
+    if (sec.status !== 'done') return false;
+    if (sec.linkedProjectId && existingProjectIds && !existingProjectIds.has(sec.linkedProjectId)) {
+      return false;
+    }
+    return true;
+  };
+  const hasLiveLinkedProject = (sec: TextbookSection): boolean =>
+    Boolean(sec.linkedProjectId && (!existingProjectIds || existingProjectIds.has(sec.linkedProjectId)));
   const [activeChapterId, setActiveChapterId] = useState<string | null>(null);
   const [mergeSelectedIds, setMergeSelectedIds] = useState<string[]>([]);
   const [busyAction, setBusyAction] = useState<string | null>(null);
@@ -152,7 +164,7 @@ export function TextbookSeriesDrawer({
         </span>
         {seriesList.slice(0, 4).map((s) => {
           const allSecs = s.chapters.flatMap((c) => c.sections);
-          const doneCount = allSecs.filter((x) => x.status === 'done').length;
+          const doneCount = allSecs.filter(isSectionEffectivelyDone).length;
           return (
             <button
               key={s.id}
@@ -182,8 +194,8 @@ export function TextbookSeriesDrawer({
   }
 
   const allSections = activeSeries.chapters.flatMap((c) => c.sections);
-  const completedCount = allSections.filter((s) => s.status === 'done').length;
-  const nextRecommended = allSections.find((s) => s.status === 'todo') ?? allSections[0] ?? null;
+  const completedCount = allSections.filter(isSectionEffectivelyDone).length;
+  const nextRecommended = allSections.find((s) => !isSectionEffectivelyDone(s)) ?? allSections[0] ?? null;
   const currentIdx = allSections.findIndex((s) => s.id === selectedSectionId);
   const nextAfterCurrent =
     currentIdx >= 0 && currentIdx + 1 < allSections.length ? allSections[currentIdx + 1] : null;
@@ -480,7 +492,7 @@ export function TextbookSeriesDrawer({
                             onSelectSeries(e.target.value, true);
                           }}
                           aria-label="Chuyển đổi chuỗi giáo trình"
-                          className="rounded-xl border px-2.5 py-1 text-sm font-extrabold max-w-[320px] truncate"
+                          className="rounded-xl border px-2.5 py-1 text-sm font-extrabold w-full max-w-[210px] sm:max-w-[320px] truncate"
                           style={{
                             background: 'var(--bg-surface)',
                             borderColor: 'var(--border-subtle)',
@@ -684,7 +696,7 @@ export function TextbookSeriesDrawer({
             <div className="flex-1 min-h-0 grid grid-cols-1 md:grid-cols-[300px_1fr]">
               {/* LEFT SIDEBAR: All Chapters List + Cross-Episode AI Memory */}
               <aside
-                className="border-b md:border-b-0 md:border-r flex flex-col min-h-0 overflow-hidden"
+                className="border-b md:border-b-0 md:border-r flex flex-col min-h-0 max-h-[34vh] md:max-h-none overflow-hidden"
                 style={{ background: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
               >
                 <div className="px-4 py-2.5 border-b flex items-center justify-between" style={{ borderColor: 'var(--border-subtle)' }}>
@@ -696,7 +708,7 @@ export function TextbookSeriesDrawer({
                 <div className="flex-1 overflow-y-auto p-2.5 flex flex-col gap-1.5">
                   {activeSeries.chapters.map((ch) => {
                     const isChActive = activeChapter?.id === ch.id;
-                    const chDone = ch.sections.filter((s) => s.status === 'done').length;
+                    const chDone = ch.sections.filter(isSectionEffectivelyDone).length;
                     const pct = ch.sections.length > 0 ? Math.round((chDone / ch.sections.length) * 100) : 0;
                     const hasSelectedSec = selectedSectionId && ch.sections.some((s) => s.id === selectedSectionId);
                     return (
@@ -939,7 +951,8 @@ export function TextbookSeriesDrawer({
                       )}
                       {activeChapter.sections.map((sec) => {
                         const isSelected = sec.id === selectedSectionId;
-                        const isNext = nextRecommended?.id === sec.id && sec.status === 'todo';
+                        const isDone = isSectionEffectivelyDone(sec);
+                        const isNext = nextRecommended?.id === sec.id && !isDone;
                         const isChecked = mergeSelectedIds.includes(sec.id);
                         const isTooShort = sec.charCount < 500;
                         const isInspecting = inspectSectionId === sec.id;
@@ -977,7 +990,7 @@ export function TextbookSeriesDrawer({
                                 />
                                 <div className="min-w-0 flex-1">
                                   <div className="flex flex-wrap items-center gap-2">
-                                    {sec.status === 'done' ? (
+                                    {isDone ? (
                                       <span
                                         className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10.5px] font-bold"
                                         style={{ background: 'rgba(5, 150, 105, 0.14)', color: '#059669' }}
@@ -1092,7 +1105,7 @@ export function TextbookSeriesDrawer({
                                   </button>
                                 )}
 
-                                {sec.linkedProjectId && (
+                                {hasLiveLinkedProject(sec) && (
                                   <button
                                     type="button"
                                     onClick={() => {

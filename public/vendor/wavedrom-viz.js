@@ -29,27 +29,49 @@
     var host = elOf(target);
     if (!host) return { setProgress: function () {} };
     var isDark = detectDark(opts);
-    var signals = (opts && Array.isArray(opts.signals) && opts.signals.length)
-      ? opts.signals
-      : [
-          { name: 'CLK', wave: 'P.......' },
-          { name: 'CS_N', wave: '10.....1' },
-          { name: 'MOSI', wave: 'x.=..=.x', data: ['ADDR 0x48', 'DATA 0xA5'] },
-          { name: 'ACK', wave: '0....10.' },
-        ];
+    var signals = opts && (opts.signals ?? opts.signal);
+    if (signals == null || (Array.isArray(signals) && !signals.length)) {
+      host.textContent = 'Chưa có dữ liệu tín hiệu.';
+      return { setProgress: function () {}, update: function () {} };
+    }
+    if (!Array.isArray(signals)) throw new Error('WaveViz.timing: signals phải là một danh sách.');
+    signals.forEach(function (sig) {
+      if (!sig || typeof sig.wave !== 'string' || !/^[01xzZpPnN=2-9][01xzZpPnN=2-9.]*$/.test(sig.wave)) {
+        throw new Error('WaveViz.timing: thiếu dạng xung hoặc có ký hiệu chưa hỗ trợ.');
+      }
+      if (sig.period != null && !(Number.isFinite(sig.period) && sig.period > 0)) {
+        throw new Error('WaveViz.timing: chu kỳ phải lớn hơn 0.');
+      }
+      if (sig.phase != null && sig.phase !== 0) throw new Error('WaveViz.timing: chưa hỗ trợ dịch pha.');
+      var labels = busLabels(sig);
+      if (labels.length > (sig.wave.match(/[=2-9]/g) || []).length ||
+          labels.some(function (v) { return v != null && !['string','number','boolean'].includes(typeof v); })) {
+        throw new Error('WaveViz.timing: nhãn bus không khớp các đoạn dữ liệu.');
+      }
+    });
+    function busLabels(sig) {
+      if (sig.data == null) return [];
+      if (typeof sig.data === 'string') return sig.data.trim() ? sig.data.trim().split(/\s+/) : [];
+      if (!Array.isArray(sig.data)) throw new Error('WaveViz.timing: data phải là danh sách hoặc chuỗi.');
+      return sig.data;
+    }
 
-    var maxCycles = 1;
+    var maxCycles = 0;
     var maxSigNameLen = 4;
     signals.forEach(function (s) {
-      maxCycles = Math.max(maxCycles, String(s.wave || '').length);
+      maxCycles = Math.max(maxCycles, s.wave.length * (s.period || 1));
       maxSigNameLen = Math.max(maxSigNameLen, String(s.name || '').trim().length);
     });
 
-    var labelW = Math.max(92, Math.min(164, Math.round(maxSigNameLen * 7.4 + 22)));
+    maxCycles = Math.ceil(maxCycles);
+    var labelW = Math.max(92, Math.min(164, Math.round(maxSigNameLen * 9.6 + 22)));
     var rowH = 44;
     var topPad = 28;
     var botPad = 22;
-    var cellW = Math.max(34, Math.min(54, Math.floor(420 / Math.max(4, maxCycles))));
+    // Use the available width of a landscape panel. Keep logical cycle positions uniform.
+    var panelRatio = host.clientHeight > 0 ? host.clientWidth / host.clientHeight : 1;
+    var panelWidth = Math.max(360, panelRatio * (topPad + signals.length * rowH + botPad + 30));
+    var cellW = Math.max(42, Math.min(168, Math.floor((panelWidth-labelW-24)/maxCycles)));
     var vbW = labelW + maxCycles * cellW + 24;
     var vbH = topPad + signals.length * rowH + botPad;
 
@@ -79,21 +101,30 @@
       var gx = labelW + c * cellW;
       svg.appendChild(makeEl('line', { x1: gx, y1: topPad - 4, x2: gx, y2: vbH - botPad, stroke: gridStroke, 'stroke-width': '1', 'stroke-dasharray': '3 3' }));
       if (c < maxCycles) {
-        svg.appendChild(makeEl('text', { x: gx + cellW / 2, y: vbH - 7, 'text-anchor': 'middle', fill: muted, 'font-size': '9', 'font-weight': '700' }, 'T' + c));
+        svg.appendChild(makeEl('text', { x: gx + cellW / 2, y: vbH - 7, 'text-anchor': 'middle', fill: muted, 'font-size': '13', 'font-weight': '700' }, 'T' + c));
       }
     }
 
-    var rowGroups = [];
+    var legend = [];
+    function fitLabel(label, available, fontSize) {
+      var capacity = Math.max(2, Math.floor(available / (fontSize * .64)));
+      if (Array.from(label).length <= capacity) return label;
+      legend.push(label);
+      return '#' + legend.length;
+    }
     signals.forEach(function (sig, ri) {
       var yTop = topPad + ri * rowH + 8;
       var yBot = topPad + ri * rowH + rowH - 10;
       var yMid = (yTop + yBot) / 2;
-      var g = makeEl('g');
+      var g = makeEl('g', {'data-wave-lane':ri});
 
-      svg.appendChild(makeEl('text', { x: labelW - 10, y: yMid + 4, 'text-anchor': 'end', fill: ink, 'font-size': '11', 'font-weight': '800' }, sig.name || ('SIG' + ri)));
+      var name = String(sig.name || ('SIG' + ri));
+      var shortName = fitLabel(name, labelW-14, 15);
+      svg.appendChild(makeEl('text', { 'data-wave-name':ri, 'data-wave-ref':shortName === name ? '' : shortName, x: labelW - 10, y: yMid + 4, 'text-anchor': 'end', fill: ink, 'font-size': '15', 'font-weight': '800' }, shortName));
 
       var wave = String(sig.wave || '');
-      var dataArr = Array.isArray(sig.data) ? sig.data : [];
+      var dataArr = busLabels(sig);
+      var laneCell = cellW * (sig.period || 1);
       var dataIdx = 0;
       var prev = '';
       var i = 0;
@@ -101,21 +132,22 @@
         var ch = wave[i];
         var span = 1;
         while (i + span < wave.length && wave[i + span] === '.') span++;
-        var x0 = labelW + i * cellW;
-        var x1 = x0 + span * cellW;
+        var x0 = labelW + i * laneCell;
+        var x1 = x0 + span * laneCell;
 
         if (ch === 'p' || ch === 'P' || ch === 'n' || ch === 'N') {
           var riseFirst = (ch === 'p' || ch === 'P');
           for (var k = 0; k < span; k++) {
-            var cx0 = x0 + k * cellW;
-            var cxM = cx0 + cellW / 2;
-            var cx1 = cx0 + cellW;
+            var cx0 = x0 + k * laneCell;
+            var cxM = cx0 + laneCell / 2;
+            var cx1 = cx0 + laneCell;
             var dClk = riseFirst
               ? ('M ' + cx0 + ' ' + yBot + ' L ' + cx0 + ' ' + yTop + ' L ' + cxM + ' ' + yTop + ' L ' + cxM + ' ' + yBot + ' L ' + cx1 + ' ' + yBot)
               : ('M ' + cx0 + ' ' + yTop + ' L ' + cx0 + ' ' + yBot + ' L ' + cxM + ' ' + yBot + ' L ' + cxM + ' ' + yTop + ' L ' + cx1 + ' ' + yTop);
             g.appendChild(makeEl('path', { d: dClk, fill: 'none', stroke: clkColor, 'stroke-width': '2.2', 'stroke-linejoin': 'round' }));
-            if (ch === 'P') {
-              g.appendChild(makeEl('polygon', { points: cx0 + ',' + (yMid - 4) + ' ' + (cx0 - 3.5) + ',' + (yMid + 3) + ' ' + (cx0 + 3.5) + ',' + (yMid + 3), fill: clkColor }));
+            if (ch === 'P' || ch === 'N') {
+              var direction = riseFirst ? 1 : -1;
+              g.appendChild(makeEl('polygon', { points: cx0 + ',' + (yMid - 4 * direction) + ' ' + (cx0 - 3.5) + ',' + (yMid + 3 * direction) + ' ' + (cx0 + 3.5) + ',' + (yMid + 3 * direction), fill: clkColor }));
             }
           }
         } else if (ch === '0' || ch === '1') {
@@ -126,7 +158,7 @@
           g.appendChild(makeEl('line', { x1: x0, y1: yVal, x2: x1, y2: yVal, stroke: wireColor, 'stroke-width': '2.2' }));
         } else if (ch === 'z' || ch === 'Z') {
           g.appendChild(makeEl('line', { x1: x0, y1: yMid, x2: x1, y2: yMid, stroke: muted, 'stroke-width': '1.8', 'stroke-dasharray': '4 3' }));
-        } else if (ch === '=' || ch === '2' || ch === '3' || ch === '4' || ch === '5' || ch === 'x') {
+        } else if (/[=2-9x]/.test(ch)) {
           var bev = 5;
           var pts = [
             x0 + ',' + yMid,
@@ -138,27 +170,38 @@
           ].join(' ');
           var fill = ch === 'x' ? (isDark ? 'rgba(148,163,184,0.16)' : 'rgba(148,163,184,0.22)') : busFill;
           g.appendChild(makeEl('polygon', { points: pts, fill: fill, stroke: ch === 'x' ? muted : wireColor, 'stroke-width': '1.8' }));
-          if (ch !== 'x') {
-            var lbl = String(dataArr[dataIdx++] || '').trim();
-            if (lbl) {
-              var maxBusChars = Math.max(2, Math.floor((x1 - x0 - 10) / 6.3));
-              var fitLbl = lbl.length > maxBusChars
-                ? (maxBusChars <= 3 ? lbl.slice(0, maxBusChars) : (lbl.slice(0, maxBusChars - 1).trim() + '…'))
-                : lbl;
-              g.appendChild(makeEl('text', { x: (x0 + x1) / 2, y: yMid + 3.5, 'text-anchor': 'middle', fill: ink, 'font-size': '9.5', 'font-weight': '800' }, fitLbl));
-            }
+          var label = ch === 'x' ? 'X' : String(dataArr[dataIdx++] ?? '');
+          if (label) {
+            var shortLabel = fitLabel(label,x1-x0-8,15);
+            // Keep the time cursor visible above and below the bus label.
+            var labelWidth = Math.min(x1-x0-2, Array.from(shortLabel).length*9.6 + 5);
+            g.appendChild(makeEl('rect', {x:(x0+x1-labelWidth)/2, y:yMid-10, width:labelWidth, height:20, rx:2, fill:bg}));
+            var text = makeEl('text', { 'data-wave-ref':shortLabel === label ? '' : shortLabel, x: (x0 + x1) / 2, y: yMid + 5, 'text-anchor': 'middle', fill: ink, 'font-size': '15', 'font-weight': '800' }, shortLabel);
+            g.appendChild(text);
           }
         }
-        prev = ch;
+        prev = /[pP]/.test(ch) ? '0' : /[nN]/.test(ch) ? '1' : ch;
         i += span;
       }
       svg.appendChild(g);
-      rowGroups.push(g);
     });
 
+    var legendY = vbH;
+    var capacity = Math.max(10, Math.floor((vbW - 30) / 9));
+    legend.forEach(function (label, index) {
+      var chars = Array.from('#' + (index+1) + ' ' + label);
+      var item = makeEl('text', {x:12, fill:ink, 'font-size':14, 'data-wave-legend':index+1});
+      for (var n=0; n<chars.length; n+=capacity) {
+        legendY += 20;
+        item.appendChild(makeEl('tspan', {x:12, y:legendY}, chars.slice(n,n+capacity).join('')));
+      }
+      svg.appendChild(item);
+    });
+    if (legend.length) svg.setAttribute('viewBox','0 0 '+vbW+' '+(legendY+10));
+
     // Animated time scanline cursor synced to progress
-    var cursor = makeEl('line', { x1: labelW, y1: topPad - 6, x2: labelW, y2: vbH - botPad + 2, stroke: '#EF4444', 'stroke-width': '2', opacity: '0.85' });
-    svg.appendChild(cursor);
+    var cursor = makeEl('line', { 'data-wave-cursor':'', x1: labelW, y1: topPad - 6, x2: labelW, y2: vbH - botPad + 2, stroke: '#EF4444', 'stroke-width': '2', opacity: '0.85' });
+    svg.insertBefore(cursor,svg.querySelector('text[data-wave-name]'));
     host.appendChild(svg);
 
     function setProgress(p) {
@@ -166,12 +209,8 @@
       var curX = labelW + cl * (maxCycles * cellW);
       cursor.setAttribute('x1', curX.toFixed(1));
       cursor.setAttribute('x2', curX.toFixed(1));
-      rowGroups.forEach(function (g, idx) {
-        var v = Math.max(0.15, Math.min(1, (cl - idx * 0.05) / 0.25));
-        g.setAttribute('opacity', v.toFixed(2));
-      });
     }
-    setProgress(0.82);
+    setProgress(0);
     return { setProgress: setProgress, update: setProgress };
   }
 

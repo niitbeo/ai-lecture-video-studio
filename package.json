@@ -6,11 +6,13 @@
   "scripts": {
     "dev": "next dev --port 3100",
     "build": "rm -rf .next/server/route-cache && next build",
-    "start": "next start --port 3100",
+    "start": "rm -rf .next/server/route-cache && next start --port 3100",
     "tts:local": "cd local-tts && .venv/bin/python server.py",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "verify:visual": "H5_VISUAL_REGRESSION=1 vitest run src/server/browser-h5-verifier.visual.test.ts"
+    "verify:domains": "vitest run src/core/skill-packs/golden-domains.test.ts src/core/episode-visual-variety.test.ts src/core/source-validation-clauses.test.ts src/core/teaching-design.test.ts",
+    "verify:visual": "H5_VISUAL_REGRESSION=1 vitest run src/server/browser-h5-verifier.visual.test.ts",
+    "worker": "tsx scripts/worker.mts"
   },
   "dependencies": {
     "@netlify/blobs": "^11.1.12",
@@ -47,6 +49,7 @@
     "@types/ws": "^8.18.2",
     "tailwindcss": "^4.1.6",
     "topojson-client": "^3.1.0",
+    "tsx": "^4.23.15",
     "typescript": "^5.8.3",
     "vitest": "^3.1.2",
     "world-atlas": "^2.0.2"

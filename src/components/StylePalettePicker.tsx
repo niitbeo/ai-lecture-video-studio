@@ -1,14 +1,11 @@
 'use client';
 
-import React, { useState } from 'react';
-import { Check, Palette, Subtitles, Wand2, ChevronDown, X } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { Check, ChevronDown, Moon, Subtitles, Sun, Wand2, X } from 'lucide-react';
 import {
-  BRAND_COLOR_PALETTES,
   CORE_VISUAL_BACKGROUNDS,
   SUBTITLE_PRESET_OPTIONS,
-  getBrandPalette,
-  getVideoTheme,
-  getVisualArtStyle,
+  normalizeLectureTheme,
   type BrandPaletteId,
   type CoreVisualBackgroundSpec,
   type SubtitlePreset,
@@ -30,109 +27,143 @@ export interface StylePalettePickerProps {
   onSelectArtStyle: (id: VisualArtStyleId) => void;
   onSelectBrandPalette: (id: BrandPaletteId) => void;
   onSelectSubtitlePreset?: (id: SubtitlePreset) => void;
+  appearanceMode?: 'auto' | 'manual';
+  autoDescription?: string;
+  onSelectAutomatic?: () => void;
   compact?: boolean;
   extraRightSlot?: React.ReactNode;
 }
 
-function renderCoreBackgroundPreview(bg: CoreVisualBackgroundSpec) {
+const STREAMLINED_SUBTITLE_IDS: readonly SubtitlePreset[] = [
+  'light-box',
+  'classic',
+  'reel-beige',
+  'karaoke-gold',
+  'word-box',
+];
+
+function renderThemePreview(bg: CoreVisualBackgroundSpec) {
+  const isDark = bg.toneTagVi === 'Nền Tối';
   switch (bg.artStyleId) {
-    case 'editorial-flat-vector':
-      return (
-        <svg viewBox="0 0 160 88" className="w-full h-full block">
-          <rect width="160" height="88" fill="#F9F6F0" />
-          <rect x="14" y="12" width="76" height="6" rx="2" fill="#0F172A" />
-          <line x1="14" y1="23" x2="146" y2="23" stroke="#E2DDD2" strokeWidth="1.2" />
-          <rect x="14" y="30" width="78" height="46" rx="6" fill="#FFFFFF" stroke="#E2DDD2" strokeWidth="1.2" />
-          <circle cx="38" cy="53" r="13" fill="rgba(30,58,138,0.12)" stroke="#1E3A8A" strokeWidth="1.6" />
-          <path d="M51 53 H68" stroke="#D97706" strokeWidth="2" strokeLinecap="round" />
-          <circle cx="74" cy="53" r="6" fill="#D97706" />
-          <line x1="100" y1="34" x2="100" y2="48" stroke="#1E3A8A" strokeWidth="2.4" strokeLinecap="round" />
-          <rect x="106" y="36" width="36" height="4" rx="1.5" fill="#0F172A" />
-          <rect x="106" y="43" width="28" height="3" rx="1" fill="#64748B" />
-          <line x1="100" y1="56" x2="100" y2="70" stroke="#D97706" strokeWidth="2.4" strokeLinecap="round" />
-          <rect x="106" y="58" width="34" height="4" rx="1.5" fill="#0F172A" />
-          <rect x="106" y="65" width="24" height="3" rx="1" fill="#64748B" />
-        </svg>
-      );
-    case 'edu-whiteboard':
-      return (
-        <svg viewBox="0 0 160 88" className="w-full h-full block">
-          <rect width="160" height="88" fill="#F7F7F5" />
-          <line x1="16" y1="54" x2="144" y2="54" stroke="#27272A" strokeWidth="1.4" opacity="0.26" />
-          <path d="M 78 52 C 70 42 66 36 66 29 A 12 12 0 1 1 90 29 C 90 36 86 42 78 52 Z" fill="#D96B43" />
-          <circle cx="78" cy="29" r="4.5" fill="#FFFFFF" />
-          <rect x="20" y="62" width="120" height="16" rx="5" fill="#FFFFFF" stroke="#27272A" strokeWidth="1.3" />
-          <line x1="28" y1="70" x2="108" y2="70" stroke="#18181B" strokeWidth="2" strokeLinecap="round" />
-          <g transform="translate(114,40) rotate(35)">
-            <polygon points="0,0 5,-2 5,2" fill="#18181B" />
-            <rect x="5" y="-3.5" width="24" height="7" rx="2" fill="#FFFFFF" stroke="#18181B" strokeWidth="1.2" />
-            <rect x="10" y="-2.5" width="10" height="5" fill="#D96B43" />
-          </g>
-        </svg>
-      );
-    case 'edu-swiss-academic':
-      return (
-        <svg viewBox="0 0 160 88" className="w-full h-full block">
-          <rect width="160" height="88" fill="#F2F2EF" />
-          <path d="M0 29 H160 M0 58 H160 M53 0 V88 M106 0 V88" stroke="#0A0A0A" strokeWidth="0.6" opacity="0.12" />
-          <rect x="14" y="12" width="46" height="64" fill="#FFFFFF" stroke="#0A0A0A" strokeWidth="1.4" />
-          <rect x="14" y="12" width="5" height="64" fill="#D92D20" />
-          <circle cx="96" cy="52" r="17" fill="#D92D20" />
-          <rect x="68" y="14" width="76" height="11" fill="#0A0A0A" />
-          <rect x="120" y="34" width="24" height="42" fill="#FFFFFF" stroke="#0A0A0A" strokeWidth="1.4" />
-        </svg>
-      );
     case 'classic-clean':
       return (
-        <svg viewBox="0 0 160 88" className="w-full h-full block">
-          <rect width="160" height="88" fill="#F3FAF7" />
-          <rect x="14" y="14" width="82" height="60" rx="8" fill="#FFFFFF" stroke="#99F6E4" strokeWidth="1.4" />
-          <circle cx="42" cy="44" r="14" fill="rgba(13,148,136,0.14)" stroke="#0D9488" strokeWidth="1.6" />
-          <circle cx="72" cy="34" r="7" fill="rgba(37,99,235,0.16)" stroke="#2563EB" strokeWidth="1.4" />
-          <circle cx="74" cy="55" r="6" fill="rgba(13,148,136,0.22)" stroke="#0D9488" strokeWidth="1.4" />
-          <line x1="54" y1="39" x2="66" y2="35" stroke="#0D9488" strokeWidth="1.4" />
-          <line x1="54" y1="49" x2="68" y2="54" stroke="#2563EB" strokeWidth="1.4" />
-          <rect x="104" y="16" width="42" height="25" rx="6" fill="#FFFFFF" stroke="#CCFBF1" strokeWidth="1.2" />
-          <rect x="104" y="48" width="42" height="25" rx="6" fill="#FFFFFF" stroke="#CCFBF1" strokeWidth="1.2" />
-          <rect x="104" y="16" width="3.5" height="25" rx="1.5" fill="#0D9488" />
-          <rect x="104" y="48" width="3.5" height="25" rx="1.5" fill="#2563EB" />
+        <svg viewBox="0 0 160 84" className="w-full h-full block">
+          <rect width="160" height="84" fill="#F8F9FA" />
+          <rect x="12" y="12" width="68" height="6" rx="3" fill="#1E293B" />
+          <rect x="12" y="22" width="44" height="3.5" rx="1.75" fill="#94A3B8" />
+          <rect x="12" y="32" width="84" height="40" rx="7" fill="#FFFFFF" stroke="#E2E8F0" strokeWidth="1.2" />
+          <circle cx="38" cy="52" r="11" fill="rgba(37,99,235,0.12)" stroke="#2563EB" strokeWidth="1.6" />
+          <path d="M51 52 H72" stroke="#2563EB" strokeWidth="2" strokeLinecap="round" />
+          <rect x="74" y="45" width="14" height="14" rx="3" fill="#1E293B" />
+          <rect x="104" y="32" width="44" height="17" rx="5" fill="#FFFFFF" stroke="#E2E8F0" strokeWidth="1.2" />
+          <rect x="104" y="55" width="44" height="17" rx="5" fill="#FFFFFF" stroke="#E2E8F0" strokeWidth="1.2" />
+        </svg>
+      );
+    case 'editorial-flat-vector':
+      return (
+        <svg viewBox="0 0 160 84" className="w-full h-full block">
+          <rect width="160" height="84" fill="#FAF8F5" />
+          <rect x="12" y="12" width="74" height="6" rx="2.5" fill="#1E293B" />
+          <line x1="12" y1="23" x2="148" y2="23" stroke="#E5E0D5" strokeWidth="1.2" />
+          <rect x="12" y="30" width="82" height="42" rx="7" fill="#FFFFFF" stroke="#E5E0D5" strokeWidth="1.2" />
+          <circle cx="36" cy="51" r="12" fill="rgba(30,58,138,0.10)" stroke="#1E3A8A" strokeWidth="1.6" />
+          <path d="M50 51 H68" stroke="#D97706" strokeWidth="2" strokeLinecap="round" />
+          <circle cx="74" cy="51" r="6" fill="#D97706" />
+          <line x1="102" y1="34" x2="102" y2="48" stroke="#1E3A8A" strokeWidth="2.4" strokeLinecap="round" />
+          <rect x="108" y="36" width="38" height="4" rx="1.5" fill="#1E293B" />
+          <rect x="108" y="43" width="28" height="3" rx="1" fill="#78716C" />
+          <line x1="102" y1="54" x2="102" y2="68" stroke="#D97706" strokeWidth="2.4" strokeLinecap="round" />
+          <rect x="108" y="56" width="34" height="4" rx="1.5" fill="#1E293B" />
+          <rect x="108" y="63" width="24" height="3" rx="1" fill="#78716C" />
+        </svg>
+      );
+    case 'edu-light-grid':
+      return (
+        <svg viewBox="0 0 160 84" className="w-full h-full block">
+          <rect width="160" height="84" fill="#F8FAFC" />
+          <path d="M0 16 H160 M0 32 H160 M0 48 H160 M0 64 H160 M24 0 V84 M48 0 V84 M72 0 V84 M96 0 V84 M120 0 V84 M144 0 V84" stroke="#CBD5E1" strokeWidth="0.65" opacity="0.65" />
+          <rect x="14" y="14" width="66" height="5.5" rx="2.5" fill="#1E293B" />
+          <rect x="14" y="28" width="84" height="44" rx="6" fill="rgba(255,255,255,0.92)" stroke="#CBD5E1" strokeWidth="1.2" />
+          <path d="M26 56 L46 38 L66 52 L86 36" fill="none" stroke="#0284C7" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+          <circle cx="46" cy="38" r="3" fill="#0284C7" />
+          <circle cx="86" cy="36" r="3" fill="#059669" />
+          <rect x="106" y="28" width="40" height="19" rx="5" fill="#FFFFFF" stroke="#CBD5E1" strokeWidth="1.1" />
+          <rect x="106" y="53" width="40" height="19" rx="5" fill="#FFFFFF" stroke="#CBD5E1" strokeWidth="1.1" />
+        </svg>
+      );
+    case 'edu-mesh-sky':
+      return (
+        <svg viewBox="0 0 160 84" className="w-full h-full block">
+          <defs>
+            <linearGradient id="skyMeshG" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stopColor="#E0F2FE" />
+              <stop offset="50%" stopColor="#FFFFFF" />
+              <stop offset="100%" stopColor="#E0F2FE" />
+            </linearGradient>
+          </defs>
+          <rect width="160" height="84" fill="url(#skyMeshG)" />
+          <rect x="14" y="13" width="74" height="6" rx="3" fill="#1E293B" />
+          <rect x="14" y="29" width="132" height="42" rx="8" fill="rgba(255,255,255,0.88)" stroke="#BAE6FD" strokeWidth="1.2" />
+          <rect x="24" y="40" width="32" height="20" rx="5" fill="#E0F2FE" stroke="#0284C7" strokeWidth="1.3" />
+          <path d="M60 50 H76" stroke="#2563EB" strokeWidth="1.8" strokeLinecap="round" />
+          <rect x="80" y="40" width="54" height="20" rx="5" fill="#F0F9FF" stroke="#38BDF8" strokeWidth="1.3" />
+        </svg>
+      );
+    case 'edu-mesh-mint':
+      return (
+        <svg viewBox="0 0 160 84" className="w-full h-full block">
+          <defs>
+            <linearGradient id="mintMeshG" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stopColor="#ECFDF5" />
+              <stop offset="52%" stopColor="#FFFFFF" />
+              <stop offset="100%" stopColor="#FFFBEB" />
+            </linearGradient>
+          </defs>
+          <rect width="160" height="84" fill="url(#mintMeshG)" />
+          <rect x="14" y="13" width="70" height="6" rx="3" fill="#1E293B" />
+          <rect x="14" y="29" width="62" height="42" rx="8" fill="rgba(255,255,255,0.9)" stroke="#A7F3D0" strokeWidth="1.2" />
+          <circle cx="45" cy="50" r="12" fill="#ECFDF5" stroke="#059669" strokeWidth="1.5" />
+          <rect x="84" y="29" width="62" height="42" rx="8" fill="rgba(255,255,255,0.9)" stroke="#FDE68A" strokeWidth="1.2" />
+          <rect x="94" y="42" width="42" height="5" rx="2" fill="#047857" />
+          <rect x="94" y="52" width="32" height="4" rx="2" fill="#D97706" />
         </svg>
       );
     case 'edu-dark-keynote':
       return (
-        <svg viewBox="0 0 160 88" className="w-full h-full block">
-          <rect width="160" height="88" fill="#090B10" />
-          <ellipse cx="80" cy="14" rx="68" ry="30" fill="#38BDF8" opacity="0.16" />
-          <rect x="16" y="18" width="74" height="52" rx="7" fill="rgba(255,255,255,0.06)" stroke="rgba(56,189,248,0.45)" strokeWidth="1.2" />
-          <ellipse cx="53" cy="44" rx="22" ry="9" fill="none" stroke="#38BDF8" strokeWidth="1.3" transform="rotate(-18 53 44)" />
-          <circle cx="53" cy="44" r="8" fill="#F59E0B" />
-          <circle cx="73" cy="38" r="3.5" fill="#38BDF8" />
-          <rect x="98" y="18" width="46" height="23" rx="6" fill="rgba(255,255,255,0.06)" stroke="rgba(255,255,255,0.18)" strokeWidth="1" />
-          <rect x="98" y="47" width="46" height="23" rx="6" fill="rgba(167,139,250,0.14)" stroke="rgba(167,139,250,0.45)" strokeWidth="1" />
+        <svg viewBox="0 0 160 84" className="w-full h-full block">
+          <rect width="160" height="84" fill="#0F172A" />
+          <rect x="14" y="16" width="76" height="52" rx="7" fill="#1E293B" stroke="rgba(148,163,184,0.28)" strokeWidth="1.1" />
+          <ellipse cx="52" cy="42" rx="22" ry="9" fill="none" stroke="#38BDF8" strokeWidth="1.3" transform="rotate(-18 52 42)" />
+          <circle cx="52" cy="42" r="7.5" fill="#A78BFA" />
+          <circle cx="72" cy="36" r="3.5" fill="#38BDF8" />
+          <rect x="98" y="16" width="48" height="23" rx="6" fill="#1E293B" stroke="rgba(148,163,184,0.25)" strokeWidth="1" />
+          <rect x="98" y="45" width="48" height="23" rx="6" fill="rgba(167,139,250,0.16)" stroke="rgba(167,139,250,0.42)" strokeWidth="1" />
         </svg>
       );
-    case 'edu-chalkboard':
+    case 'edu-charcoal-matte':
       return (
-        <svg viewBox="0 0 160 88" className="w-full h-full block">
-          <rect width="160" height="88" fill="#1B342B" />
-          <path d="M 20 64 Q 52 18 84 46 T 140 24" fill="none" stroke="#F4F3EC" strokeWidth="2" strokeLinecap="round" />
-          <line x1="20" y1="68" x2="142" y2="68" stroke="rgba(244,243,236,0.45)" strokeWidth="1.2" />
-          <line x1="24" y1="16" x2="24" y2="72" stroke="rgba(244,243,236,0.45)" strokeWidth="1.2" />
-          <circle cx="64" cy="36" r="4.5" fill="#F59E0B" />
-          <rect x="86" y="50" width="52" height="14" rx="4" fill="rgba(20,40,33,0.8)" stroke="rgba(244,243,236,0.4)" strokeDasharray="3 2" />
+        <svg viewBox="0 0 160 84" className="w-full h-full block">
+          <rect width="160" height="84" fill="#18181B" />
+          <rect x="14" y="13" width="68" height="5.5" rx="2.5" fill="#F4F4F5" />
+          <rect x="14" y="27" width="84" height="43" rx="7" fill="#27272A" stroke="rgba(244,244,245,0.16)" strokeWidth="1.1" />
+          <rect x="24" y="38" width="22" height="22" rx="4" fill="#38BDF8" opacity="0.85" />
+          <rect x="52" y="44" width="20" height="16" rx="4" fill="#34D399" opacity="0.85" />
+          <rect x="78" y="34" width="12" height="26" rx="4" fill="#FBBF24" opacity="0.85" />
+          <rect x="105" y="27" width="41" height="19" rx="5" fill="#27272A" stroke="rgba(244,244,245,0.14)" strokeWidth="1" />
+          <rect x="105" y="51" width="41" height="19" rx="5" fill="#27272A" stroke="rgba(244,244,245,0.14)" strokeWidth="1" />
         </svg>
       );
     default:
       return (
-        <svg viewBox="0 0 160 88" className="w-full h-full block">
-          <rect width="160" height="88" fill="#0D2448" />
-          <path d="M0 22 H160 M0 44 H160 M0 66 H160 M32 0 V88 M64 0 V88 M96 0 V88 M128 0 V88" stroke="#7DD3FC" strokeWidth="0.6" opacity="0.25" />
-          <rect x="20" y="18" width="76" height="48" fill="none" stroke="#7DD3FC" strokeWidth="1.4" />
-          <line x1="20" y1="42" x2="96" y2="42" stroke="#38BDF8" strokeWidth="1" strokeDasharray="3 2" />
-          <circle cx="58" cy="42" r="14" fill="none" stroke="#F0F9FF" strokeWidth="1.3" />
-          <rect x="106" y="18" width="38" height="21" fill="rgba(56,189,248,0.14)" stroke="#38BDF8" strokeWidth="1" />
-          <line x1="112" y1="27" x2="136" y2="27" stroke="#F59E0B" strokeWidth="2" />
-          <rect x="106" y="45" width="38" height="21" fill="rgba(56,189,248,0.14)" stroke="#7DD3FC" strokeWidth="1" />
+        <svg viewBox="0 0 160 84" className="w-full h-full block">
+          <rect width="160" height="84" fill={isDark ? '#1E3A5F' : '#F8FAFC'} />
+          <path d="M0 21 H160 M0 42 H160 M0 63 H160 M32 0 V84 M64 0 V84 M96 0 V84 M128 0 V84" stroke="#FFFFFF" strokeWidth="0.6" opacity="0.16" />
+          <rect x="16" y="16" width="76" height="50" rx="5" fill="rgba(15,28,52,0.78)" stroke="rgba(125,211,252,0.48)" strokeWidth="1.2" />
+          <line x1="16" y1="41" x2="92" y2="41" stroke="#38BDF8" strokeWidth="1" strokeDasharray="3 2" />
+          <circle cx="54" cy="41" r="14" fill="none" stroke="#F0F9FF" strokeWidth="1.3" />
+          <rect x="102" y="16" width="42" height="22" rx="5" fill="rgba(56,189,248,0.14)" stroke="rgba(125,211,252,0.38)" strokeWidth="1" />
+          <line x1="109" y1="27" x2="136" y2="27" stroke="#F59E0B" strokeWidth="2.2" strokeLinecap="round" />
+          <rect x="102" y="44" width="42" height="22" rx="5" fill="rgba(56,189,248,0.12)" stroke="rgba(125,211,252,0.3)" strokeWidth="1" />
         </svg>
       );
   }
@@ -141,70 +172,77 @@ function renderCoreBackgroundPreview(bg: CoreVisualBackgroundSpec) {
 export function StylePalettePicker({
   themeId,
   artStyleId,
-  brandPaletteId,
   subtitlePreset,
   onSelectThemeId,
   onSelectArtStyle,
   onSelectBrandPalette,
   onSelectSubtitlePreset,
+  appearanceMode,
+  autoDescription,
+  onSelectAutomatic,
   compact = false,
   extraRightSlot,
 }: StylePalettePickerProps) {
   const [openDrawer, setOpenDrawer] = useState<'none' | 'appearance' | 'subtitles'>('none');
-  const [appearanceTab, setAppearanceTab] = useState<'backgrounds' | 'palettes'>('backgrounds');
 
-  const activeTheme = getVideoTheme(themeId);
-  const activeStyle = getVisualArtStyle(artStyleId);
-  const activePalette = getBrandPalette(brandPaletteId);
-  const activeCoreBg =
-    CORE_VISUAL_BACKGROUNDS.find((b) => b.artStyleId === artStyleId) ??
-    CORE_VISUAL_BACKGROUNDS.find((b) => b.themeId === themeId) ??
-    CORE_VISUAL_BACKGROUNDS[0];
+  useEffect(() => {
+    if (openDrawer === 'none') return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpenDrawer('none');
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [openDrawer]);
+
+  const activeCoreBg = normalizeLectureTheme({ themeId, artStyleId });
+  const isDarkActive = activeCoreBg.toneTagVi === 'Nền Tối';
+  const lightThemes = CORE_VISUAL_BACKGROUNDS.filter((b) => b.toneTagVi === 'Nền Sáng');
+  const darkThemes = CORE_VISUAL_BACKGROUNDS.filter((b) => b.toneTagVi === 'Nền Tối');
+
+  const subtitleChoices = SUBTITLE_PRESET_OPTIONS.filter((s) =>
+    STREAMLINED_SUBTITLE_IDS.includes(s.id),
+  );
   const activeSub =
     SUBTITLE_PRESET_OPTIONS.find((s) => s.id === subtitlePreset) ?? SUBTITLE_PRESET_OPTIONS[0];
 
-  const displayStyleName =
-    CORE_VISUAL_BACKGROUNDS.find((b) => b.artStyleId === artStyleId)?.nameVi ?? activeStyle.nameVi;
-  const appearanceLabel =
-    activePalette.id === 'style-default'
-      ? displayStyleName
-      : `${displayStyleName} · ${activePalette.nameVi}`;
+  const handleSelectTheme = (bg: CoreVisualBackgroundSpec) => {
+    onSelectArtStyle(bg.artStyleId);
+    if (onSelectThemeId) onSelectThemeId(bg.themeId);
+    onSelectBrandPalette('style-default');
+    if (onSelectSubtitlePreset) onSelectSubtitlePreset(bg.subtitlePreset);
+    setOpenDrawer('none');
+  };
 
   return (
     <div className="space-y-2">
-      {/* Single Clean Bar — Always 1 single horizontal row on BOTH Mobile & Desktop! */}
-      <div className="flex flex-nowrap items-center justify-between gap-1 sm:gap-1.5 min-w-0">
-        <div className="flex flex-nowrap items-center gap-1 sm:gap-1.5 min-w-0 flex-1">
+      {/* Single Clean Control Row */}
+      <div className="flex flex-nowrap items-center justify-between gap-1.5 min-w-0">
+        <div className="flex flex-nowrap items-center gap-1.5 min-w-0 flex-1">
           <button
             type="button"
             onClick={() => setOpenDrawer((cur) => (cur === 'appearance' ? 'none' : 'appearance'))}
-            className="inline-flex items-center gap-1 sm:gap-1.5 rounded-lg border px-2 sm:px-2.5 py-1 text-[11px] font-semibold transition min-w-0 shrink"
+            className="inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition min-w-0 shrink"
             style={{
-              background: openDrawer === 'appearance' ? 'rgba(14,165,233,0.12)' : 'var(--bg-surface)',
+              background: openDrawer === 'appearance' ? 'var(--accent-soft)' : 'var(--bg-surface)',
               borderColor: openDrawer === 'appearance' ? 'var(--accent)' : 'var(--border-strong)',
               color: 'var(--ink-primary)',
             }}
-            title="Chọn Tông nền Slide (7 tông Sáng/Tối) & Màu nhấn (12 bảng màu) — áp dụng tự do cho mọi lĩnh vực"
+            title="Chọn 1 trong 8 Hình nền chuẩn (5 Sáng · 3 Tối chống lóa, WCAG ≥ 4.5:1)"
           >
-            <span className="inline-flex items-center -space-x-1 shrink-0">
-              <span
-                className="w-3 h-3 sm:w-3.5 sm:h-3.5 rounded-full border border-white/70"
-                style={{
-                  background:
-                    activePalette.id === 'style-default' ? activeCoreBg.previewBg : activePalette.primary,
-                }}
-              />
-              <span
-                className="w-3 h-3 sm:w-3.5 sm:h-3.5 rounded-full border border-white/70"
-                style={{
-                  background:
-                    activePalette.id === 'style-default' ? activeTheme.accent : activePalette.accent,
-                }}
-              />
-            </span>
-            <span className="truncate sm:hidden">{displayStyleName}</span>
-            <span className="truncate max-w-[230px] hidden sm:inline">
-              {compact ? `Màu & Nền: ${appearanceLabel}` : `Màu & Nền Slide: ${appearanceLabel}`}
+            <span
+              className="w-3.5 h-3.5 rounded-full border shrink-0 shadow-xs"
+              style={{
+                background: activeCoreBg.previewBg,
+                borderColor: isDarkActive ? '#64748B' : '#CBD5E1',
+              }}
+            />
+            {isDarkActive ? (
+              <Moon className="w-3 h-3 shrink-0 opacity-75" />
+            ) : (
+              <Sun className="w-3 h-3 shrink-0 opacity-75" />
+            )}
+            <span className="truncate max-w-[190px]">
+              {compact ? activeCoreBg.nameVi : `${isDarkActive ? 'Tối' : 'Sáng'} · ${activeCoreBg.nameVi}`}
             </span>
             <ChevronDown className="w-3 h-3 opacity-60 shrink-0" />
           </button>
@@ -213,178 +251,180 @@ export function StylePalettePicker({
             <button
               type="button"
               onClick={() => setOpenDrawer((cur) => (cur === 'subtitles' ? 'none' : 'subtitles'))}
-              className="inline-flex items-center gap-1 sm:gap-1.5 rounded-lg border px-2 sm:px-2.5 py-1 text-[11px] font-semibold transition min-w-0 shrink-0 max-w-[104px] sm:max-w-none"
+              className="inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition min-w-0 shrink-0"
               style={{
-                background: openDrawer === 'subtitles' ? 'rgba(14,165,233,0.12)' : 'var(--bg-surface)',
+                background: openDrawer === 'subtitles' ? 'var(--accent-soft)' : 'var(--bg-surface)',
                 borderColor: openDrawer === 'subtitles' ? 'var(--accent)' : 'var(--border-strong)',
                 color: 'var(--ink-primary)',
               }}
               title="Chọn kiểu hiển thị phụ đề"
             >
               <Subtitles className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--accent)' }} />
-              <span className="truncate sm:hidden">{activeSub.labelVi.split(' (')[0]}</span>
-              <span className="truncate max-w-[145px] hidden sm:inline">
-                Phụ đề: {activeSub.labelVi.split(' (')[0]}
+              <span className="truncate max-w-[120px] hidden sm:inline">
+                {activeSub.labelVi.split(' (')[0]}
               </span>
               <ChevronDown className="w-3 h-3 opacity-60 shrink-0" />
             </button>
           )}
         </div>
 
-        {extraRightSlot && <div className="flex flex-nowrap items-center gap-1 sm:gap-1.5 shrink-0">{extraRightSlot}</div>}
+        {extraRightSlot && (
+          <div className="flex flex-nowrap items-center gap-1.5 shrink-0">{extraRightSlot}</div>
+        )}
       </div>
 
-      {/* Streamlined 2-Tab Appearance Popover: 7 Core Visual Backgrounds + 12 Accent Palettes */}
+      {/* Canonical 4-Theme Light/Dark Drawer (2 Sáng + 2 Tối — Zero CSS Clashes) */}
       {openDrawer === 'appearance' && (
         <div
-          className="rounded-2xl border p-3 space-y-2.5 shadow-lg"
+          className="rounded-2xl border p-3 space-y-3 shadow-lg"
           style={{ background: 'var(--bg-elevated)', borderColor: 'var(--border-strong)' }}
         >
           <div
-            className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b"
+            className="flex items-center justify-between gap-2 pb-2 border-b"
             style={{ borderColor: 'var(--border-subtle)' }}
           >
-            <div
-              className="inline-flex items-center gap-1 rounded-xl p-0.5 border"
-              style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
-            >
-              <button
-                type="button"
-                onClick={() => setAppearanceTab('backgrounds')}
-                className="rounded-lg px-2.5 py-1 text-[11px] font-bold transition"
-                style={{
-                  background: appearanceTab === 'backgrounds' ? 'var(--accent)' : 'transparent',
-                  color: appearanceTab === 'backgrounds' ? '#ffffff' : 'var(--ink-secondary)',
-                }}
-              >
-                1. Tông Nền Chủ Đạo ({CORE_VISUAL_BACKGROUNDS.length})
-              </button>
-              <button
-                type="button"
-                onClick={() => setAppearanceTab('palettes')}
-                className="rounded-lg px-2.5 py-1 text-[11px] font-bold transition inline-flex items-center gap-1.5"
-                style={{
-                  background: appearanceTab === 'palettes' ? 'var(--accent)' : 'transparent',
-                  color: appearanceTab === 'palettes' ? '#ffffff' : 'var(--ink-secondary)',
-                }}
-              >
-                <Palette className="w-3 h-3" />
-                2. Màu Nhấn ({BRAND_COLOR_PALETTES.length})
-              </button>
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="text-xs font-bold" style={{ color: 'var(--ink-primary)' }}>
+                Hình nền Bài giảng (8 chuẩn chống lóa · 5 Sáng / 3 Tối)
+              </span>
+              {onSelectAutomatic && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onSelectAutomatic();
+                    setOpenDrawer('none');
+                  }}
+                  className="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold transition"
+                  style={{
+                    borderColor: appearanceMode === 'auto' ? 'var(--accent)' : 'var(--border-subtle)',
+                    color: appearanceMode === 'auto' ? 'var(--accent)' : 'var(--ink-secondary)',
+                    background: appearanceMode === 'auto' ? 'var(--accent-soft)' : 'var(--bg-surface)',
+                  }}
+                  title={autoDescription || 'Tự chọn giao diện Sáng/Tối phù hợp chủ đề bài giảng'}
+                >
+                  <Wand2 className="w-3 h-3 shrink-0" />
+                  <span>{appearanceMode === 'auto' ? 'Tự động: Bật' : 'Dùng tự động'}</span>
+                </button>
+              )}
             </div>
             <button
               type="button"
               onClick={() => setOpenDrawer('none')}
-              className="p-1 rounded-lg hover:opacity-75"
+              className="p-1 rounded-lg hover:opacity-75 shrink-0"
               style={{ color: 'var(--ink-muted)' }}
-              aria-label="Đóng bảng chọn màu"
+              aria-label="Đóng bảng chọn giao diện"
             >
               <X className="w-4 h-4" />
             </button>
           </div>
 
-          {appearanceTab === 'backgrounds' ? (
-            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2">
-              {CORE_VISUAL_BACKGROUNDS.map((bg) => {
-                const active = artStyleId === bg.artStyleId;
-                return (
-                  <button
-                    key={bg.artStyleId}
-                    type="button"
-                    onClick={() => {
-                      onSelectArtStyle(bg.artStyleId);
-                      if (onSelectThemeId) onSelectThemeId(bg.themeId);
-                      if (onSelectSubtitlePreset) onSelectSubtitlePreset(bg.subtitlePreset);
-                    }}
-                    className="rounded-xl border p-2 text-left transition flex flex-col gap-1.5 hover:shadow-sm"
-                    style={{
-                      background: active ? 'rgba(14,165,233,0.12)' : 'var(--bg-surface)',
-                      borderColor: active ? 'var(--accent)' : 'var(--border-subtle)',
-                    }}
-                  >
-                    <div
-                      className="aspect-video w-full rounded-lg border overflow-hidden relative"
-                      style={{ background: bg.previewBg, borderColor: 'rgba(148,163,184,0.28)' }}
+          <div className="space-y-3">
+            {/* Light Group (5 anti-glare backgrounds) */}
+            <div className="space-y-1.5">
+              <div
+                className="flex items-center gap-1.5 text-[10.5px] font-bold uppercase tracking-wider px-0.5"
+                style={{ color: 'var(--ink-muted)' }}
+              >
+                <Sun className="w-3 h-3" />
+                <span>Nền Sáng chống chói ({lightThemes.length})</span>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+                {lightThemes.map((bg) => {
+                  const active = activeCoreBg.artStyleId === bg.artStyleId;
+                  return (
+                    <button
+                      key={bg.artStyleId}
+                      type="button"
+                      onClick={() => handleSelectTheme(bg)}
+                      className="rounded-xl border p-2 text-left transition flex flex-col gap-1.5 hover:shadow-sm"
+                      style={{
+                        background: active ? 'var(--accent-soft)' : 'var(--bg-surface)',
+                        borderColor: active ? 'var(--accent)' : 'var(--border-subtle)',
+                      }}
                     >
-                      {renderCoreBackgroundPreview(bg)}
-                      <span
-                        className="absolute top-1 left-1 rounded px-1.5 py-0.5 text-[8.5px] font-bold"
-                        style={{
-                          background: bg.toneTagVi === 'Nền Tối' ? 'rgba(15,23,42,0.82)' : 'rgba(255,255,255,0.88)',
-                          color: bg.toneTagVi === 'Nền Tối' ? '#F8FAFC' : '#0F172A',
-                          border: '1px solid rgba(148,163,184,0.28)',
-                        }}
-                      >
-                        {bg.toneTagVi}
-                      </span>
-                      {active && (
-                        <span
-                          className="absolute top-1 right-1 rounded-full px-1.5 py-0.5 text-[9px] font-bold text-white shadow"
-                          style={{ background: 'var(--accent)' }}
-                        >
-                          Đang dùng
-                        </span>
-                      )}
-                    </div>
-                    <div>
                       <div
-                        className="text-[11px] font-bold leading-tight flex items-center justify-between gap-1"
-                        style={{ color: 'var(--ink-primary)' }}
+                        className="aspect-video w-full rounded-lg border overflow-hidden relative"
+                        style={{ background: bg.previewBg, borderColor: 'rgba(148,163,184,0.28)' }}
                       >
-                        <span className="truncate">{bg.nameVi}</span>
-                        {active && <Check className="w-3 h-3 shrink-0" style={{ color: 'var(--accent)' }} />}
+                        {renderThemePreview(bg)}
+                        {active && (
+                          <span
+                            className="absolute top-1 right-1 rounded-full p-0.5 text-white shadow"
+                            style={{ background: 'var(--accent)' }}
+                          >
+                            <Check className="w-2.5 h-2.5" />
+                          </span>
+                        )}
                       </div>
+                      <div className="min-w-0">
+                        <div className="text-[11px] font-bold truncate" style={{ color: 'var(--ink-primary)' }}>
+                          {bg.nameVi}
+                        </div>
+                        <div className="text-[9.5px] leading-snug line-clamp-2 mt-0.5" style={{ color: 'var(--ink-muted)' }}>
+                          {bg.descVi}
+                        </div>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Dark Group (3 anti-glare matte/blueprint backgrounds) */}
+            <div className="space-y-1.5">
+              <div
+                className="flex items-center gap-1.5 text-[10.5px] font-bold uppercase tracking-wider px-0.5"
+                style={{ color: 'var(--ink-muted)' }}
+              >
+                <Moon className="w-3 h-3" />
+                <span>Nền Tối chống lóa ({darkThemes.length})</span>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                {darkThemes.map((bg) => {
+                  const active = activeCoreBg.artStyleId === bg.artStyleId;
+                  return (
+                    <button
+                      key={bg.artStyleId}
+                      type="button"
+                      onClick={() => handleSelectTheme(bg)}
+                      className="rounded-xl border p-2 text-left transition flex flex-col gap-1.5 hover:shadow-sm"
+                      style={{
+                        background: active ? 'var(--accent-soft)' : 'var(--bg-surface)',
+                        borderColor: active ? 'var(--accent)' : 'var(--border-subtle)',
+                      }}
+                    >
                       <div
-                        className="text-[9.5px] leading-snug mt-0.5 line-clamp-2"
-                        style={{ color: 'var(--ink-muted)' }}
+                        className="aspect-video w-full rounded-lg border overflow-hidden relative"
+                        style={{ background: bg.previewBg, borderColor: 'rgba(148,163,184,0.28)' }}
                       >
-                        {bg.descVi}
+                        {renderThemePreview(bg)}
+                        {active && (
+                          <span
+                            className="absolute top-1 right-1 rounded-full p-0.5 text-white shadow"
+                            style={{ background: 'var(--accent)' }}
+                          >
+                            <Check className="w-2.5 h-2.5" />
+                          </span>
+                        )}
                       </div>
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-          ) : (
-            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-1.5">
-              {BRAND_COLOR_PALETTES.map((pal) => {
-                const active = activePalette.id === pal.id;
-                return (
-                  <button
-                    key={pal.id}
-                    type="button"
-                    onClick={() => onSelectBrandPalette(pal.id)}
-                    className="rounded-xl border px-2.5 py-1.5 text-left transition flex items-center gap-2"
-                    style={{
-                      background: active ? 'rgba(14,165,233,0.12)' : 'var(--bg-surface)',
-                      borderColor: active ? 'var(--accent)' : 'var(--border-subtle)',
-                    }}
-                  >
-                    <span className="inline-flex items-center -space-x-1 shrink-0">
-                      <span
-                        className="w-4 h-4 rounded-full border border-white/80 shadow-sm"
-                        style={{ background: pal.primary }}
-                      />
-                      <span
-                        className="w-4 h-4 rounded-full border border-white/80 shadow-sm"
-                        style={{ background: pal.accent }}
-                      />
-                    </span>
-                    <div className="min-w-0 flex-1 flex items-center justify-between gap-1">
-                      <div className="text-[11px] font-bold truncate" style={{ color: 'var(--ink-primary)' }}>
-                        {pal.nameVi}
+                      <div className="min-w-0">
+                        <div className="text-[11px] font-bold truncate" style={{ color: 'var(--ink-primary)' }}>
+                          {bg.nameVi}
+                        </div>
+                        <div className="text-[9.5px] leading-snug line-clamp-2 mt-0.5" style={{ color: 'var(--ink-muted)' }}>
+                          {bg.descVi}
+                        </div>
                       </div>
-                      {active && <Check className="w-3 h-3 shrink-0" style={{ color: 'var(--accent)' }} />}
-                    </div>
-                  </button>
-                );
-              })}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
-          )}
+          </div>
         </div>
       )}
 
-      {/* Subtitle Appearance Drawer */}
+      {/* Clean Subtitle Style Drawer (5 curated styles) */}
       {openDrawer === 'subtitles' && onSelectSubtitlePreset && (
         <div
           className="rounded-2xl border p-3 space-y-2 shadow-lg"
@@ -392,8 +432,8 @@ export function StylePalettePicker({
         >
           <div className="flex items-center justify-between">
             <div className="text-xs font-bold flex items-center gap-1.5" style={{ color: 'var(--ink-primary)' }}>
-              <Wand2 className="w-3.5 h-3.5" style={{ color: 'var(--accent)' }} />
-              Kiểu hiển thị Phụ đề (hỗ trợ Karaoke &amp; Word Box)
+              <Subtitles className="w-3.5 h-3.5" style={{ color: 'var(--accent)' }} />
+              Kiểu Phụ đề
             </div>
             <button
               type="button"
@@ -405,8 +445,8 @@ export function StylePalettePicker({
               <X className="w-4 h-4" />
             </button>
           </div>
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-1.5">
-            {SUBTITLE_PRESET_OPTIONS.map((sp) => {
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5">
+            {subtitleChoices.map((sp) => {
               const active = activeSub.id === sp.id;
               return (
                 <button
@@ -418,7 +458,7 @@ export function StylePalettePicker({
                   }}
                   className="rounded-xl border p-1.5 text-left transition flex flex-col gap-1"
                   style={{
-                    background: active ? 'rgba(14,165,233,0.12)' : 'var(--bg-surface)',
+                    background: active ? 'var(--accent-soft)' : 'var(--bg-surface)',
                     borderColor: active ? 'var(--accent)' : 'var(--border-subtle)',
                   }}
                 >

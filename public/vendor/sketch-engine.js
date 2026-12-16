@@ -139,8 +139,9 @@
       Number(opts.y2) || 0,
       (Number(opts.y) || 0) + (Number(opts.height) || 0),
     );
-    if (maxX > 620 || maxY > 375) {
-      rootSvg.setAttribute('viewBox', '0 0 960 420');
+    var current = readViewBox(rootSvg);
+    if (maxX > current.w - 20 || maxY > current.h - 5) {
+      rootSvg.setAttribute('viewBox', '0 0 ' + Math.max(960, current.w) + ' ' + Math.max(420, current.h));
     }
   }
 
@@ -567,6 +568,27 @@
     return { rc: rc, host: host, opts: opts, vb: readViewBox(host), isDark: detectDark(host) };
   }
 
+  function geometryViewBox(host, opts) {
+    var svg = findRootSvg(host);
+    if (svg.classList.contains('sketchviz-auto-svg') && !svg.firstElementChild &&
+        svg.getAttribute('viewBox') === '0 0 640 380') {
+      var bounds = svg.parentElement.getBoundingClientRect();
+      if (bounds.width > 0 && bounds.height > bounds.width * 1.2) {
+        svg.setAttribute('viewBox', '0 0 400 ' + Math.round(400 * Math.min(2, bounds.height / bounds.width)));
+        maybeExpandAutoViewBox(svg, opts);
+      }
+    }
+    return readViewBox(host);
+  }
+
+  function checkVanishingPoints(left, right) {
+    if (![left, right].every(function (p) {
+      return Array.isArray(p) && Number.isFinite(p[0]) && Number.isFinite(p[1]);
+    }) || left[0] >= right[0] || left[1] !== right[1]) {
+      throw new RangeError('SketchViz: hai điểm tụ phải phân biệt, từ trái sang phải trên cùng đường chân trời.');
+    }
+  }
+
   /**
    * Architectural 2-Point Perspective Horizon & Vanishing Point Construction Grid
    */
@@ -575,7 +597,7 @@
     if (!norm) return null;
     rc = norm.rc;
     var host = norm.host;
-    var vb = norm.vb;
+    var vb = geometryViewBox(host, norm.opts);
     var isDark = norm.isDark;
     var hasHdr = drawHeaderIfPresent(host, norm.opts.title, 'KÝ HỌA PHỐI CẢNH');
     var defY = Math.round(vb.y + vb.h * (hasHdr ? 0.56 : 0.53));
@@ -595,7 +617,9 @@
     var isAutoSvg = Boolean(rootSvg && rootSvg.classList && rootSvg.classList.contains('sketchviz-auto-svg'));
     var shouldShowLabels = cfg.showLabels !== undefined ? Boolean(cfg.showLabels) : isAutoSvg;
 
+    checkVanishingPoints(cfg.vpLeft, cfg.vpRight);
     var g = svgEl('g', { class: 'sketch-perspective-grid' }, host);
+    g.sketchVanishingPoints = [cfg.vpLeft.slice(), cfg.vpRight.slice()];
     var yH = cfg.vpLeft[1];
     // Horizon line (Đường chân trời HL)
     rc.line(
@@ -612,7 +636,7 @@
     var offsets = [-115 * spanScale, -58 * spanScale, 0, 68 * spanScale, 132 * spanScale];
     var reachX = vb.w * 0.19;
     for (var i = 0; i < Math.min(cfg.rayCount, offsets.length); i++) {
-      var targetY = yH + offsets[i];
+      var targetY = Math.max(vb.y + 3, Math.min(vb.y + vb.h - 3, yH + offsets[i]));
       if (offsets[i] === 0) continue;
       rc.line(
         cfg.vpLeft[0],
@@ -877,13 +901,15 @@
     if (!norm) return null;
     rc = norm.rc;
     var host = norm.host;
-    var vb = norm.vb;
+    var vb = geometryViewBox(host, norm.opts);
     var isDark = norm.isDark;
     var u = norm.opts;
     var rootSvg = findRootSvg(host);
-    var modeStr = String(u.mode || u.perspective || u.type || '').toLowerCase() + ' ' + String(u.title || '').toLowerCase();
+    var mode = String(u.mode || u.perspective || u.type || '').trim().toLowerCase();
+    var modeStr = /^(?:1-point|2-point|birds-eye|worms-eye|chiaroscuro)$/.test(mode)
+      ? mode : mode + ' ' + String(u.title || '').toLowerCase();
     if (/chiaroscuro|5\s*(?:vùng\s*)?sắc\s*độ|sắc\s*độ\s*sáng\s*tối|bóng\s*bản\s*thân.*bóng\s*đổ|khối\s*cầu.*ánh\s*sáng/.test(modeStr)) {
-      return drawChiaroscuro(rc, container, opts);
+      return drawChiaroscuro(rc, host, u);
     }
     if (/1-?point|one-?point|(?:^|\s)(?:1|một)\s*điểm\s*tụ/.test(modeStr) && !/2\s*điểm\s*tụ|hai\s*điểm\s*tụ/.test(modeStr)) {
       return drawOnePointPerspective(rc, host, vb, isDark, u);
@@ -925,8 +951,31 @@
       u,
     );
 
+    var grid = host.querySelector('.sketch-perspective-grid');
+    if (!grid && rootSvg && rootSvg !== host) {
+      var grids = rootSvg.querySelectorAll('.sketch-perspective-grid');
+      if (grids.length === 1) grid = grids[0];
+    }
+    if (grid && grid.sketchVanishingPoints) {
+      var points = grid.sketchVanishingPoints;
+      ['vpLeft', 'vpRight'].forEach(function (key, index) {
+        var supplied = u[key];
+        if (supplied !== undefined && (!Array.isArray(supplied) ||
+            supplied[0] !== points[index][0] || supplied[1] !== points[index][1])) {
+          throw new RangeError('SketchViz: điểm tụ của khối khác với lưới đang vẽ.');
+        }
+        cfg[key] = points[index];
+      });
+    }
+    checkVanishingPoints(cfg.vpLeft, cfg.vpRight);
+    if (![cfg.cx, cfg.topY, cfg.baseY, cfg.leftRatio, cfg.rightRatio].every(Number.isFinite) ||
+        cfg.topY >= cfg.baseY || cfg.cx <= cfg.vpLeft[0] || cfg.cx >= cfg.vpRight[0] ||
+        cfg.leftRatio <= 0 || cfg.leftRatio >= 1 || cfg.rightRatio <= 0 || cfg.rightRatio >= 1) {
+      throw new RangeError('SketchViz: kiểm tra cạnh đứng và độ sâu của hai mặt khối.');
+    }
+
     // If caller invoked drawPerspectiveBox standalone on an auto-SVG without drawPerspectiveGrid, auto-render the HL + VP1/VP2 grid first!
-    if (isAutoSvg && u.autoGrid !== false && rootSvg && !rootSvg.querySelector('.sketch-perspective-grid')) {
+    if (isAutoSvg && u.autoGrid !== false && rootSvg && !grid) {
       drawPerspectiveGrid(rc, host, {
         vpLeft: cfg.vpLeft,
         vpRight: cfg.vpRight,
@@ -945,9 +994,11 @@
     var rightBot = [lerp(frontBot[0], cfg.vpRight[0], cfg.rightRatio), lerp(frontBot[1], cfg.vpRight[1], cfg.rightRatio)];
 
     var backTop = lineIntersect(leftTop, cfg.vpRight, rightTop, cfg.vpLeft);
-    if (cfg.vpLeft[1] < cfg.topY) {
+    var showRoof = cfg.vpLeft[1] < cfg.topY;
+    if (showRoof || cfg.vpLeft[1] > cfg.baseY) {
       rc.polygon(
-        [frontTop, leftTop, backTop, rightTop],
+        showRoof ? [frontTop, leftTop, backTop, rightTop] :
+          [frontBot, leftBot, lineIntersect(leftBot, cfg.vpRight, rightBot, cfg.vpLeft), rightBot],
         {
           stroke: cfg.stroke,
           strokeWidth: cfg.strokeWidth * 0.9,
@@ -1040,7 +1091,8 @@
     var sidePad = Math.max(22, Math.round(vb.w * 0.08));
     var maxW = Math.max(160, vb.w - sidePad * 2);
     var maxH = Math.max(100, vb.h - topPad - botPad);
-    var aspect = 1.618;
+    var portrait = vb.h > vb.w * 1.2;
+    var aspect = portrait ? 1 / 1.618 : 1.618;
     var h = Math.min(maxH, maxW / aspect);
     var w = h * aspect;
     var x = Math.round(vb.x + (vb.w - w) / 2);
@@ -1110,7 +1162,7 @@
       drawPillLabel(g, 'Chân trời mốc 2/3 dưới', x + 12, y2 + scaleFs(19, vb), {
         textAnchor: 'start', fontSize: scaleFs(9.5, vb), fill: cyan,
       });
-      drawPillLabel(g, 'Lưới Quy tắc 1/3 (3×3 = 9 ô)  ·  Đặt chủ thể & đường chân trời trùng trục 1/3 – 2/3', x + w * 0.5, y + h + scaleFs(22, vb), {
+      drawPillLabel(g, portrait ? '9 ô · Đặt chủ thể hoặc chân trời ở mốc 1/3, 2/3' : 'Lưới Quy tắc 1/3 (3×3 = 9 ô)  ·  Đặt chủ thể & đường chân trời trùng trục 1/3 – 2/3', x + w * 0.5, y + h + scaleFs(22, vb), {
         textAnchor: 'middle', fontSize: scaleFs(10.0, vb), fill: accent,
       });
     } else {
@@ -1157,7 +1209,7 @@
       drawPillLabel(g, 'Đường chéo chính Baroque', x + 14, y + scaleFs(22, vb), {
         textAnchor: 'start', fontSize: scaleFs(9.6, vb), fill: accent,
       });
-      drawPillLabel(g, 'Đối xứng Động (Dynamic Symmetry)  ·  Đường chéo chính & 2 Đường chéo đối ứng vuông góc 90°', x + w * 0.5, y + h + scaleFs(22, vb), {
+      drawPillLabel(g, portrait ? 'Hai đường đối ứng vuông góc với đường chéo chính' : 'Đối xứng Động (Dynamic Symmetry)  ·  Đường chéo chính & 2 Đường chéo đối ứng vuông góc 90°', x + w * 0.5, y + h + scaleFs(22, vb), {
         textAnchor: 'middle', fontSize: scaleFs(10.0, vb), fill: accent,
       });
     }
@@ -1174,17 +1226,30 @@
     if (!norm) return null;
     rc = norm.rc;
     var host = norm.host;
-    var vb = norm.vb;
+    var vb = geometryViewBox(host, norm.opts);
     var isDark = norm.isDark;
     var u = norm.opts;
-    var modeProbe = (String(u.mode || u.grid || u.type || '') + ' ' + String(u.title || '')).toLowerCase();
+    var mode = String(u.mode || u.grid || u.type || '').trim().toLowerCase();
+    var modeProbe = /^(?:golden|rule-of-thirds|diagonal|dynamic-symmetry)$/.test(mode)
+      ? mode : mode + ' ' + String(u.title || '').toLowerCase();
     if (/rule[\s-]*of[\s-]*thirds|một\s*phần\s*ba|1\s*\/\s*3|lưới\s*3\s*[x×]\s*3/.test(modeProbe)) {
       return drawCompositionGridMode(rc, host, vb, isDark, u, false);
     }
-    if (/dynamic\s*symmetry|đối\s*xứng\s*động|đường\s*chéo\s*(?:động|baroque|đối\s*ứng)|baroque\s*diagonal/.test(modeProbe)) {
+    if (/^diagonal$|dynamic[\s-]*symmetry|đối\s*xứng\s*động|đường\s*chéo\s*(?:động|baroque|đối\s*ứng)|baroque\s*diagonal/.test(modeProbe)) {
       return drawCompositionGridMode(rc, host, vb, isDark, u, true);
     }
-    var phi = 1.61803398875;
+    var phi = (1 + Math.sqrt(5)) / 2;
+    ['width', 'height', 'x', 'y'].forEach(function (key) {
+      if (u[key] !== undefined && (!Number.isFinite(u[key]) ||
+          ((key === 'width' || key === 'height') && u[key] <= 0))) {
+        throw new RangeError('SketchViz.drawGoldenRatio: kích thước hoặc tọa độ không hợp lệ.');
+      }
+    });
+    var steps = u.steps === undefined ? 6 : u.steps;
+    if (typeof steps === 'string' && steps.trim()) steps = Number(steps);
+    if (!Number.isSafeInteger(steps) || steps < 0) {
+      throw new RangeError('SketchViz.drawGoldenRatio: số bước phải là số nguyên không âm.');
+    }
     var rootSvg = findRootSvg(host);
     var isAutoSvg = Boolean(rootSvg && rootSvg.classList && rootSvg.classList.contains('sketchviz-auto-svg'));
     var hasHdr = drawHeaderIfPresent(host, u.title, 'TỶ LỆ VÀNG φ = 1,618');
@@ -1195,25 +1260,9 @@
     var maxW = Math.max(120, vb.w - sidePad * 2);
     var maxH = Math.max(80, vb.h - topPad - botPad);
 
-    var w, h;
-    if (typeof u.width === 'number' && u.width > 0 && !(typeof u.height === 'number' && u.height > 0)) {
-      w = u.width;
-      h = w / phi;
-    } else if (typeof u.height === 'number' && u.height > 0 && !(typeof u.width === 'number' && u.width > 0)) {
-      h = u.height;
-      w = h * phi;
-    } else if (typeof u.width === 'number' && u.width > 0 && typeof u.height === 'number' && u.height > 0) {
-      w = u.width;
-      h = u.height;
-    } else {
-      h = Math.min(maxH, maxW / phi);
-      w = h * phi;
-    }
-    if (w > maxW || h > maxH) {
-      var fitScale = Math.min(maxW / w, maxH / h);
-      w *= fitScale;
-      h *= fitScale;
-    }
+    // Caller dimensions bound the drawing; each subdivision needs a golden rectangle.
+    var h = Math.min(u.height || maxH, maxH, (u.width || maxW) / phi, maxW / phi);
+    var w = h * phi;
 
     var x = typeof u.x === 'number' ? u.x : vb.x + (vb.w - w) / 2;
     var y = typeof u.y === 'number' ? u.y : vb.y + topPad + (maxH - h) / 2;
@@ -1243,14 +1292,14 @@
       g,
     );
 
-    var fibNums = [13, 8, 5, 3, 2, 1, 1];
     var rx = x, ry = y, rw = w, rh = h;
     var spiralD = '';
     var pendingLabels = [];
 
-    for (var i = 0; i < cfg.steps; i++) {
+    for (var i = 0; i < steps; i++) {
       var dir = i % 4;
       var s = dir === 0 || dir === 2 ? rh : rw;
+      if (s < 0.5) break; // Finer subdivisions are invisible at this viewBox scale.
       var sx = rx;
       var sy = ry;
       var arcStart, arcEnd;
@@ -1284,9 +1333,9 @@
       if (sqNode && sqNode.setAttribute) {
         sqNode.setAttribute('class', 'fibo-sq fibo-sq-' + i);
       }
-      if (cfg.showLabels !== false && s >= scaleFs(38, vb) && i < fibNums.length) {
+      if (cfg.showLabels !== false && s >= scaleFs(38, vb)) {
         pendingLabels.push({
-          txt: String(fibNums[i]),
+          txt: i === 0 ? 'a' : (i === 1 ? 'a/φ' : 'a/φ' + String(i).replace(/\d/g, function (digit) { return '⁰¹²³⁴⁵⁶⁷⁸⁹'[digit]; })),
           cx: sx + s * 0.5,
           cy: sy + s * 0.54,
           fs: Math.max(scaleFs(10.5, vb), Math.min(scaleFs(18, vb), Math.round(s * 0.16))),
@@ -1299,7 +1348,7 @@
       spiralD += 'A ' + s.toFixed(1) + ' ' + s.toFixed(1) + ' 0 0 1 ' + arcEnd[0].toFixed(1) + ' ' + arcEnd[1].toFixed(1) + ' ';
     }
 
-    var spNode = rc.path(
+    var spNode = spiralD && rc.path(
       spiralD,
       { stroke: cfg.spiralColor, strokeWidth: 3.3, roughness: 0.9, bowing: 0.7, seed: cfg.seed + 99 },
       g,
@@ -1318,10 +1367,21 @@
       });
     });
 
-    if (isAutoSvg && u.showRatioCallout !== false && y + h + scaleFs(24, vb) <= vb.y + vb.h) {
+    var portraitLegend = isAutoSvg && vb.h > vb.w * 1.2 && !u.ratioLabel &&
+      vb.y + vb.h - y - h > 100 && u.showRatioCallout !== false;
+    if (portraitLegend) {
+      var bandY = y + h + (vb.y + vb.h - y - h) * 0.38;
+      var cut = x + h;
+      rc.line(x, bandY, cut, bandY, {stroke: cfg.spiralColor, strokeWidth: 4}, g);
+      rc.line(cut, bandY, x + w, bandY, {stroke: cfg.stroke, strokeWidth: 4}, g);
+      drawPillLabel(g, 'a ≈ 61,8%', (x + cut) / 2, bandY - 12, {fontSize: 13});
+      drawPillLabel(g, 'b ≈ 38,2%', (cut + x + w) / 2, bandY - 12, {fontSize: 13});
+      drawPillLabel(g, 'φ = (a + b)/a ≈ 1,618', x + w / 2, bandY + 27, {fontSize: 14});
+      drawPillLabel(g, 'Các cung tròn xấp xỉ xoắn ốc', x + w / 2, bandY + 49, {fontSize: 12});
+    } else if (isAutoSvg && u.showRatioCallout !== false && y + h + scaleFs(24, vb) <= vb.y + vb.h) {
       drawPillLabel(
         g,
-        u.ratioLabel || 'Phân vị Tỷ lệ Vàng: 61,8% (a) : 38,2% (b)  ·  φ = (a + b) / a ≈ 1,618  ·  Fibonacci 1, 1, 2, 3, 5, 8, 13',
+        u.ratioLabel || 'a ≈ 61,8% chiều dài  ·  φ = (a + b)/a  ·  Cung tròn xấp xỉ xoắn ốc',
         x + w * 0.5,
         y + h + scaleFs(22, vb),
         {

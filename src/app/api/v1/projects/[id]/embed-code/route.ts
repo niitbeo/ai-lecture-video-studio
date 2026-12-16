@@ -1,3 +1,4 @@
+import { inspectLectureReadiness } from '@/server/lecture-preflight';
 import { NextRequest } from 'next/server';
 import { getProjectById } from '@/server/project-repository';
 import {
@@ -29,6 +30,9 @@ export async function GET(
       requestId: auth.requestId,
     });
   }
+
+  const issues = await inspectLectureReadiness(project);
+  if (issues.length) return apiError('VALIDATION_ERROR', issues.map(i => i.message).join('\n'), 422, {req, allowedOrigins:auth.apiKey.allowedOrigins, rateLimit:auth.rateLimit, requestId:auth.requestId});
 
   const ratioParam = req.nextUrl.searchParams.get('ratio') || project.aspectRatio || '16:9';
   const ratio = ratioParam === '9:16' || ratioParam === '16:9' ? ratioParam : '16:9';
