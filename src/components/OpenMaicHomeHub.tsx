@@ -698,6 +698,43 @@ const IT_PROMPT_GROUPS: readonly ItPresetGroup[] = [
   },
 ];
 
+const DAU_IT_CLO_K26_PRESETS: ReadonlyArray<{
+  id: string;
+  courseBadge: string;
+  bloomBadge: string;
+  title: string;
+  subtitle: string;
+  prompt: string;
+}> = [
+  {
+    id: 'clo-dta201-ai-prompt',
+    courseBadge: 'DTA201 · CLO1, 3, 4',
+    bloomBadge: 'Bloom 2·3·5',
+    title: 'Công nghệ số, Kỹ thuật Prompt AI & Đánh giá Độ tin cậy',
+    subtitle: 'Chuyển đổi số · Khung viết Prompt · Kiểm chứng ảo giác & An toàn TT',
+    prompt:
+      'Bài giảng chuẩn đầu ra DAU K26 — Học phần DTA201 (Nhập môn công nghệ số và ứng dụng trí tuệ nhân tạo · CTĐT 7480201), bám sát 3 chuẩn đầu ra: [CLO1 · Bloom 2 Hiểu] Trình bày khái niệm cốt lõi về công nghệ số, chuyển đổi số, dữ liệu và AI tạo sinh; [CLO3 · Bloom 3 Vận dụng] Khai thác AI tạo sinh để tìm kiếm, tóm tắt, giải quyết vấn đề và áp dụng cấu trúc viết câu lệnh (Prompt Engineering: Vai trò – Ngữ cảnh – Nhiệm vụ – Ràng buộc – Định dạng) kèm ví dụ đối chiếu prompt mờ nhạt vs prompt chuẩn; [CLO4 · Bloom 5 Đánh giá] Đánh giá độ tin cậy kết quả AI (ảo giác Hallucination, trích dẫn giả, thiên lệch), quy trình kiểm chứng 3 bước và nhận diện rủi ro an toàn thông tin, bảo vệ dữ liệu cá nhân & liêm chính học thuật.',
+  },
+  {
+    id: 'clo-bin101-spreadsheet',
+    courseBadge: 'BIN101 · CLO2',
+    bloomBadge: 'Bloom 4 Phân tích',
+    title: 'Xử lý Bảng tính, Hàm tính toán, Lọc – Sắp xếp & Biểu đồ',
+    subtitle: 'Địa chỉ $A$1 · IF/SUMIF/VLOOKUP · Filter/Sort · Chọn biểu đồ đúng',
+    prompt:
+      'Bài giảng chuẩn đầu ra DAU K26 — Học phần BIN101 (Tin học cơ bản), bám sát trực tiếp [CLO2 · Bloom 4 Phân tích]: Thực hiện phép tính cơ bản trên bảng tính, phân biệt địa chỉ tương đối (A2) với địa chỉ tuyệt đối ($A$2) khi sao chép công thức, vận dụng từng bước nhóm hàm cốt lõi (SUM, AVERAGE, IF, SUMIF, COUNTIF, VLOOKUP) trên bảng số liệu doanh thu/điểm sinh viên cụ thể, kỹ thuật lọc (Filter) và sắp xếp (Sort) dữ liệu đa điều kiện, và nguyên tắc chọn đúng loại biểu đồ (Cột so sánh, Đường xu hướng thời gian, Tròn tỷ trọng) tránh bẫy trình bày sai lệch số liệu.',
+  },
+  {
+    id: 'clo-cpn201-osi-subnet',
+    courseBadge: 'CPN201 · CLO1, 3',
+    bloomBadge: 'Bloom 2·3',
+    title: 'Mô hình OSI/TCP-IP & Chia mạng con IPv4 Subnetting',
+    subtitle: 'Đóng gói 7 tầng OSI ↔ 4 tầng TCP/IP · CIDR /24→/26 · Quy hoạch IP',
+    prompt:
+      'Bài giảng chuẩn đầu ra DAU K26 — Học phần CPN201 (Mạng máy tính · CTĐT 7480201), bám sát 2 chuẩn đầu ra: [CLO1 · Bloom 2 Hiểu] Đối chiếu mô hình tham chiếu 7 tầng OSI với bộ giao thức 4 tầng TCP/IP và minh họa quá trình đóng gói dữ liệu (Encapsulation: Data → Segment → Packet → Frame → Bits) qua các tầng; [CLO3 · Bloom 3 Vận dụng] Thực hành từng bước kỹ thuật chia mạng con IPv4 Subnetting từ mạng gốc 192.168.10.0/24 thành 4 mạng con /26 (Subnet Mask 255.255.255.192, mượn 2 bit tạo 2^2 = 4 subnet, mỗi subnet có 2^6 - 2 = 62 host khả dụng), tính rõ Network ID, dải Host khả dụng, Broadcast cho từng phòng ban và kiểm chứng chống trùng dải địa chỉ khi định tuyến.',
+  },
+];
+
 const IT_CHAPTER_PRESETS: ReadonlyArray<{
   id: string;
   chapterBadge: string;
@@ -2558,6 +2595,61 @@ export function OpenMaicHomeHub({
                         ))}
                       </div>
                     ))}
+                  </div>
+
+                  {/* DAU K26 Real CLO-Aligned Presets (sourced from DAU Faculty Copilot) */}
+                  <div
+                    className="mt-2.5 pt-2.5 border-t flex flex-col gap-2"
+                    style={{ borderColor: 'var(--border-subtle)' }}
+                    data-testid="dau-it-clo-k26-section"
+                  >
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span
+                        className="rounded px-1.5 py-0.5 text-[9.5px] font-extrabold text-white shrink-0"
+                        style={{ background: '#0F766E' }}
+                      >
+                        CHUẨN CLO · DAU K26
+                      </span>
+                      <span className="text-[11px] font-bold" style={{ color: 'var(--ink-primary)' }}>
+                        Mẫu bám sát CLO chính thức từ danh mục Trường (CTĐT 7480201 & Tin học cơ bản)
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
+                      {DAU_IT_CLO_K26_PRESETS.map((clo) => (
+                        <button
+                          key={clo.id}
+                          type="button"
+                          onClick={() => {
+                            applyPromptTemplateText(clo.prompt);
+                            setShowItPresets(false);
+                          }}
+                          className="text-left rounded-lg border px-2.5 py-2 transition hover:shadow-xs"
+                          style={{
+                            background: 'var(--bg-elevated)',
+                            borderColor: 'var(--border-subtle)',
+                          }}
+                          title={clo.prompt}
+                        >
+                          <div className="flex items-center justify-between gap-1.5">
+                            <span className="text-[9.5px] font-extrabold tracking-wide uppercase" style={{ color: '#0F766E' }}>
+                              {clo.courseBadge}
+                            </span>
+                            <span
+                              className="rounded px-1.5 py-0.5 text-[9px] font-bold"
+                              style={{ background: 'rgba(15, 118, 110, 0.12)', color: '#0F766E' }}
+                            >
+                              {clo.bloomBadge}
+                            </span>
+                          </div>
+                          <div className="text-[11px] font-bold leading-snug mt-0.5" style={{ color: 'var(--ink-primary)' }}>
+                            {clo.title}
+                          </div>
+                          <div className="text-[10px] leading-snug mt-0.5" style={{ color: 'var(--ink-muted)' }}>
+                            {clo.subtitle}
+                          </div>
+                        </button>
+                      ))}
+                    </div>
                   </div>
 
                   {/* IT Chapter-Based PDF Textbook Series (Real PDF Textbooks in PostgreSQL + Quick Upload) */}

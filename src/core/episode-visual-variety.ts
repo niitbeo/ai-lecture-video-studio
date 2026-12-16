@@ -2525,6 +2525,7 @@ export function planEpisodeVisualVariety(
   let prevAssignedDomainWidget: string | null = null;
   const DOMAIN_WIDGET_CAPS: Record<string, number> = {
     'AlgoViz.treeGraph': 2,
+    'AlgoViz.packetEncap': 2,
     'MetaphorViz.balanceScale': 1,
     'FinanceViz.incoterms': 2,
     'FinanceViz.npvCashflow': 2,
