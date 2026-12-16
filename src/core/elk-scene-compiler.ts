@@ -1235,6 +1235,7 @@ export async function compileElkDiagramToH5(
       .h5-stage { padding: 20px 16px 88px; }
       .h5-title { font-size: 25px; }
       .elk-main { grid-template-columns: 1fr; grid-template-rows: auto auto; gap: 14px; }
+      .elk-notes { display: flex !important; flex-direction: column !important; gap: 12px !important; }
       .elk-canvas-wrap { min-height: 360px; height: auto !important; }
       .elk-svg-host { min-height: 340px; }
       ${portPass ? `.elk-svg-landscape {

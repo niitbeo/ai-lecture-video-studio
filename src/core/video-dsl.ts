@@ -4472,16 +4472,35 @@ export function applyThemeToH5Html(
       var attrW = parseFloat(svg.getAttribute('width') || '');
       var attrH = parseFloat(svg.getAttribute('height') || '');
       var curR = svg.getBoundingClientRect();
+      var rawVb = (svg.getAttribute('viewBox') || '').trim();
+      var vbParts = rawVb.split(/[\\s,]+/).map(Number);
+      var isSmallConnector =
+        (vbParts.length === 4 && vbParts[2] > 0 && vbParts[2] <= 180 && vbParts[3] > 0 && vbParts[3] <= 72) ||
+        (curR.width > 0 && curR.width <= 180 && curR.height > 0 && curR.height <= 64);
       var isTinyIcon =
         (svg.closest && Boolean(svg.closest('.h5-card-head, .h5-card-icon, .ico, .icon-box, .icon, .badge, .pill, .h5-pill, .mk-code-win, .mk-tbl-wrap'))) ||
         (Number.isFinite(attrW) && attrW > 0 && attrW <= 76 && Number.isFinite(attrH) && attrH > 0 && attrH <= 76) ||
         (curR.width > 0 && curR.width <= 76 && curR.height > 0 && curR.height <= 76);
       if (isTinyIcon) continue;
+      if (isSmallConnector) {
+        rememberStyle(svg);
+        svg.setAttribute('data-studio-reflow', '1');
+        var isHorizontalArrowOnly =
+          vbParts.length === 4 &&
+          vbParts[2] > vbParts[3] * 1.5 &&
+          !svg.querySelector('text, rect, circle, ellipse') &&
+          Boolean(svg.querySelector('path, line, polyline'));
+        if (isHorizontalArrowOnly) {
+          svg.style.setProperty('width', '46px', 'important');
+          svg.style.setProperty('height', 'auto', 'important');
+          svg.style.setProperty('transform', 'rotate(90deg)', 'important');
+          svg.style.setProperty('margin', '6px 0', 'important');
+        }
+        continue;
+      }
       rememberStyle(svg);
       svg.setAttribute('data-studio-reflow', '1');
       svg.setAttribute('preserveAspectRatio', 'xMidYMid meet');
-      var rawVb = (svg.getAttribute('viewBox') || '').trim();
-      var vbParts = rawVb.split(/[\\s,]+/).map(Number);
       if (vbParts.length === 4 && vbParts[2] > 0 && vbParts[3] > 0) {
         var vbX = vbParts[0], vbY = vbParts[1], vbW = vbParts[2], vbH = vbParts[3];
         if (!origViewBoxMap.has(svg)) origViewBoxMap.set(svg, rawVb);
@@ -4700,15 +4719,34 @@ export function applyThemeToH5Html(
       var attrW = parseFloat(svg.getAttribute('width') || '');
       var attrH = parseFloat(svg.getAttribute('height') || '');
       var curR = svg.getBoundingClientRect();
+      var vbParts = (svg.getAttribute('viewBox') || '').trim().split(/[\\s,]+/).map(Number);
+      var isSmallConnector =
+        (vbParts.length === 4 && vbParts[2] > 0 && vbParts[2] <= 180 && vbParts[3] > 0 && vbParts[3] <= 72) ||
+        (curR.width > 0 && curR.width <= 180 && curR.height > 0 && curR.height <= 64);
       var isTinyIcon =
         (svg.closest && Boolean(svg.closest('.h5-card-head, .h5-card-icon, .icon, .badge, .pill, .h5-pill'))) ||
         (Number.isFinite(attrW) && attrW > 0 && attrW <= 76 && Number.isFinite(attrH) && attrH > 0 && attrH <= 76) ||
         (curR.width > 0 && curR.width <= 76 && curR.height > 0 && curR.height <= 76);
       if (isTinyIcon) continue;
+      if (isSmallConnector) {
+        rememberStyle(svg);
+        svg.setAttribute('data-studio-reflow', '1');
+        var isHorizontalArrowOnly =
+          vbParts.length === 4 &&
+          vbParts[2] > vbParts[3] * 1.5 &&
+          !svg.querySelector('text, rect, circle, ellipse') &&
+          Boolean(svg.querySelector('path, line, polyline'));
+        if (isHorizontalArrowOnly) {
+          svg.style.setProperty('width', '44px', 'important');
+          svg.style.setProperty('height', 'auto', 'important');
+          svg.style.setProperty('transform', 'rotate(90deg)', 'important');
+          svg.style.setProperty('margin', '4px 0', 'important');
+        }
+        continue;
+      }
       rememberStyle(svg);
       svg.setAttribute('data-studio-reflow', '1');
       svg.setAttribute('preserveAspectRatio', 'xMidYMid meet');
-      var vbParts = (svg.getAttribute('viewBox') || '').trim().split(/[\\s,]+/).map(Number);
       if (vbParts.length === 4 && vbParts[2] > 0 && vbParts[3] > 0) {
         var ar = vbParts[2] / vbParts[3];
         svg.style.setProperty('width', '100%', 'important');
