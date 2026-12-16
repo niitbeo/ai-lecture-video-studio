@@ -572,6 +572,10 @@ export function extractUsedSimEngines(html?: string | null): string[] {
   for (const spec of KNOWN_SIM_ENGINE_PATTERNS) {
     if (spec.re.test(html)) found.push(spec.id);
   }
+  // Keep specific EChartsViz.<type> engines distinct so EChartsViz.bar does not falsely ban EChartsViz.funnel/waterfall/radar
+  if (found.some((id) => id.startsWith('EChartsViz.'))) {
+    return found.filter((id) => id !== 'EChartsViz');
+  }
   return found;
 }
 
@@ -1027,7 +1031,7 @@ export function detectBeatDomainSimCandidates(
   if (/phễu chuyển đổi|mô hình aida|\baida\b.*(?:nhận biết|quan tâm|hành động)|phễu marketing|phễu bán hàng|phễu tuyển dụng|conversion funnel|tỷ lệ rơi rụng/i.test(t)) {
     push('EChartsViz.funnel');
   }
-  if (/biểu đồ phân tán|scatter plot|tương quan.*hồi quy|hồi quy tuyến tính|phân bố điểm dữ liệu|hệ số tương quan/i.test(t)) {
+  if (/biểu đồ phân tán|scatter plot|tương quan.*hồi quy|hồi quy tuyến tính|phân bố điểm dữ liệu|hệ số tương quan|định vị thương hiệu|bản đồ định vị|bản đồ\s*(?:hai|2)\s*trục|perceptual map|vị thế thương hiệu|định vị.*tâm trí/i.test(t)) {
     push('EChartsViz.scatter');
   }
   if (hasHardNumbers && /đồng hồ kpi|chỉ số kpi|mức độ hoàn thành mục tiêu|tỷ lệ đạt chuẩn/i.test(t)) {
@@ -2003,7 +2007,7 @@ export function planEpisodeVisualVariety(
       if (eng === 'EChartsViz.horizontalBar' && /xếp hạng|so sánh phương án|so sánh chi phí|top\s*\d/i.test(beatHayForEngine)) return 22;
       if (eng === 'EChartsViz.radar' && /5 áp lực|porter|đa chiều|khung năng lực|đa tiêu chí|radar|mạng nhện|năng lực cạnh tranh/i.test(beatHayForEngine)) return 24;
       if (eng === 'EChartsViz.funnel' && /phễu|aida|chuyển đổi|sàng lọc qua các bước/i.test(beatHayForEngine)) return 22;
-      if (eng === 'EChartsViz.scatter' && /phân tán|tương quan|hồi quy|rủi ro.*lợi suất|đường biên hiệu quả/i.test(beatHayForEngine)) return 22;
+      if (eng === 'EChartsViz.scatter' && /phân tán|tương quan|hồi quy|rủi ro.*lợi suất|đường biên hiệu quả|định vị thương hiệu|bản đồ định vị|bản đồ\s*(?:hai|2)\s*trục|perceptual map|vị thế thương hiệu|định vị.*tâm trí/i.test(beatHayForEngine)) return 24;
       if (eng === 'MetaphorViz.anchorDrift' && /trôi nghĩa|đứt neo|lệch chuẩn|thiên lệch|ảo giác/i.test(beatHayForEngine)) return 20;
       if (eng === 'WhiteboardViz.sketchFlow' && /phác thảo|ý tưởng|bảng trắng|tư duy|quy trình|các bước/i.test(beatHayForEngine)) return 18;
       if (eng === 'WhiteboardViz.conceptPin' && /khái niệm|trọng tâm|bản đồ tư duy|yếu tố|thành phần|trụ cột/i.test(beatHayForEngine)) return 17;
@@ -2623,7 +2627,10 @@ export function planEpisodeVisualVariety(
       if (design.engine) {
         plan.preferredSimEngine = design.engine;
         plan.reservedMotionEngine = design.engine === 'custom-svg-metaphor' ? undefined : design.engine;
-        plan.forbiddenSimEngines = plan.forbiddenSimEngines.filter(e => e !== design.engine);
+        const assignedEngine = design.engine;
+        plan.forbiddenSimEngines = plan.forbiddenSimEngines.filter(
+          (e) => e !== assignedEngine && !(assignedEngine.startsWith('EChartsViz.') && e === 'EChartsViz'),
+        );
         if (prevAssignedLangEngine && prevAssignedLangEngine !== design.engine && prevAssignedLangEngine.startsWith('LangViz.')) {
           if (!plan.forbiddenSimEngines.includes(prevAssignedLangEngine)) {
             plan.forbiddenSimEngines.push(prevAssignedLangEngine);

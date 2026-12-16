@@ -259,7 +259,7 @@
     var overlapLabel = String(opts.overlapLabel || opts.overlap || opts.centerLabel || opts.intersection || 'Giao thoa');
 
     var isThree = sets.length === 3;
-    var W = isThree ? 680 : 650, H = isThree ? 378 : 330;
+    var W = 680, H = isThree ? 378 : 336;
     var ink = dark ? '#F8FAFC' : '#0F172A';
     var muted = dark ? '#CBD5E1' : '#334155';
 
@@ -330,20 +330,20 @@
         groups.push(pg);
       });
     } else {
-      var cy = 180, r = 120;
-      var c1x = 216, c2x = 434;
+      var cy = 182, r = 128;
+      var c1x = 224, c2x = 456;
       [
-        { st: sets[0], cx: c1x, tx: 158 },
-        { st: sets[1], cx: c2x, tx: 492 },
+        { st: sets[0], cx: c1x, tx: 176 },
+        { st: sets[1], cx: c2x, tx: 504 },
       ].forEach(function (cfg) {
         var g = svgEl('g');
         g.appendChild(svgEl('circle', { cx: cfg.cx, cy: cy, r: r, fill: cfg.st.color, 'fill-opacity': 0.19, stroke: cfg.st.color, 'stroke-width': 2.6 }));
-        var tEl = svgEl('text', { x: cfg.tx, y: cy - 30, 'text-anchor': 'middle', fill: cfg.st.color, 'font-size': 13, 'font-weight': 900, 'font-family': 'Be Vietnam Pro, system-ui, sans-serif' });
-        tEl.textContent = cfg.st.title;
+        var tEl = svgEl('text', { x: cfg.tx, y: cy - 32, 'text-anchor': 'middle', fill: cfg.st.color, 'font-size': 12.5, 'font-weight': 900, 'font-family': 'Be Vietnam Pro, system-ui, sans-serif' });
+        tEl.textContent = safeTrunc(cfg.st.title, 20);
         g.appendChild(tEl);
         (cfg.st.points || []).slice(0, 3).forEach(function (pt, pi) {
-          var pEl = svgEl('text', { x: cfg.tx, y: cy - 4 + pi * 20, 'text-anchor': 'middle', fill: muted, 'font-size': 11, 'font-weight': 600, 'font-family': 'Be Vietnam Pro, system-ui, sans-serif' });
-          pEl.textContent = '• ' + String(pt).slice(0, 22);
+          var pEl = svgEl('text', { x: cfg.tx, y: cy - 4 + pi * 20, 'text-anchor': 'middle', fill: muted, 'font-size': 10.4, 'font-weight': 600, 'font-family': 'Be Vietnam Pro, system-ui, sans-serif' });
+          pEl.textContent = '• ' + safeTrunc(String(pt), 19);
           g.appendChild(pEl);
         });
         svg.appendChild(g);
