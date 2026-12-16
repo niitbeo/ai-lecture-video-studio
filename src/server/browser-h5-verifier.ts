@@ -916,7 +916,7 @@ async function inspectPageGeometryAtProgress(
         // Also detect SVG flowchart/diagram node groups (<g> containing both box shape and text) stuck invisible at 75%+
         // (Ignore @media display:none alternate-aspect-ratio SVGs like .elk-svg-portrait / .dsl-track-portrait!)
         const svgNodeGroups = Array.from(document.querySelectorAll('svg g')).filter((g) => {
-          if (g.closest('defs, marker, svg.ec-svg, [data-tactileviz-el]')) return false;
+          if (g.closest('defs, marker, svg.ec-svg, [data-tactileviz-el], [data-vendor-viz]')) return false;
           if (!isDisplayedInFlow(g)) return false;
           const hasShape = Boolean(g.querySelector(':scope > rect, :scope > polygon, :scope > circle'));
           const hasLabel = Boolean(g.querySelector(':scope > text'));

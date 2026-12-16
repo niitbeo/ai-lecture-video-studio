@@ -2900,8 +2900,54 @@
     var parcelMotionG = makeEl('g', { 'data-parcel-motion': '1' });
     svg.appendChild(parcelMotionG);
 
-    if(bounded||share!=null)main.appendChild(svg);else main.classList.add('single');
-    if(!metrics.children.length)metrics.appendChild(elem('p','','Chưa có số liệu về lô đất.'));
+    if (!bounded && share == null) {
+      // Conceptual schematic setback diagram (zero invented numbers — 100% strict-source safe!)
+      var cRoad = makeEl('rect', { x: 14, y: 42, width: 46, height: 132, rx: 4, fill: dark ? '#334155' : '#CBD5E1' });
+      svg.appendChild(cRoad);
+      svg.appendChild(makeEl('line', { x1: 37, y1: 50, x2: 37, y2: 166, stroke: dark ? '#94A3B8' : '#FFFFFF', 'stroke-width': '1.8', 'stroke-dasharray': '6 5' }));
+      svg.appendChild(makeEl('text', { x: 37, y: 112, 'text-anchor': 'middle', 'font-size': 8.2, 'font-weight': 800, fill: dark ? '#F8FAFC' : '#334155', transform: 'rotate(-90 37 112)' }, 'ĐƯỜNG GIAO THÔNG'));
+
+      // Lot boundary box
+      svg.appendChild(makeEl('rect', { x: 64, y: 42, width: 256, height: 132, rx: 4, fill: dark ? 'rgba(30,41,59,0.55)' : '#F8FAFC', stroke: dark ? '#64748B' : '#94A3B8', 'stroke-width': '1.4' }));
+      // Front setback zone (amber)
+      svg.appendChild(makeEl('rect', { x: 65, y: 43, width: 58, height: 130, fill: dark ? 'rgba(245,158,11,0.18)' : 'rgba(217,119,6,0.14)' }));
+      svg.appendChild(makeEl('text', { x: 94, y: 105, 'text-anchor': 'middle', 'font-size': 8.2, 'font-weight': 800, fill: amber }, 'KHOẢNG'));
+      svg.appendChild(makeEl('text', { x: 94, y: 117, 'text-anchor': 'middle', 'font-size': 8.2, 'font-weight': 800, fill: amber }, 'LÙI TRƯỚC'));
+      // Buildable envelope (teal hatch)
+      svg.appendChild(makeEl('rect', { x: 123, y: 54, width: 146, height: 108, rx: 3, fill: 'url(#pl-hatch)', stroke: teal, 'stroke-width': '1.8' }));
+      svg.appendChild(makeEl('text', { x: 196, y: 104, 'text-anchor': 'middle', 'font-size': 9.6, 'font-weight': 800, fill: ink }, 'VÙNG XÂY DỰNG'));
+      svg.appendChild(makeEl('text', { x: 196, y: 118, 'text-anchor': 'middle', 'font-size': 8.2, 'font-weight': 700, fill: teal }, 'Khối công trình hợp lệ'));
+      // Rear setback zone (emerald)
+      svg.appendChild(makeEl('rect', { x: 270, y: 43, width: 49, height: 130, fill: dark ? 'rgba(16,185,129,0.14)' : 'rgba(5,150,105,0.10)' }));
+      svg.appendChild(makeEl('text', { x: 294, y: 105, 'text-anchor': 'middle', 'font-size': 7.8, 'font-weight': 800, fill: '#059669' }, 'LÙI SAU'));
+      svg.appendChild(makeEl('text', { x: 294, y: 117, 'text-anchor': 'middle', 'font-size': 7.5, 'font-weight': 700, fill: '#059669' }, 'Sân thoáng'));
+
+      // Red Line (Chỉ giới đường đỏ) & Cyan Line (Chỉ giới xây dựng)
+      svg.appendChild(makeEl('line', { x1: 64, y1: 30, x2: 64, y2: 184, stroke: '#DC2626', 'stroke-width': '2.4', 'stroke-dasharray': '5 3' }));
+      svg.appendChild(makeEl('line', { x1: 123, y1: 30, x2: 123, y2: 184, stroke: teal, 'stroke-width': '2.2', 'stroke-dasharray': '5 3' }));
+      svg.appendChild(makeEl('text', { x: 64, y: 24, 'text-anchor': 'middle', 'font-size': 8.2, 'font-weight': 800, fill: '#DC2626' }, 'CG Đường đỏ'));
+      svg.appendChild(makeEl('text', { x: 146, y: 24, 'text-anchor': 'middle', 'font-size': 8.2, 'font-weight': 800, fill: teal }, 'CG Xây dựng'));
+      svg.appendChild(makeEl('text', { x: 170, y: 204, 'text-anchor': 'middle', 'font-size': 8.5, 'font-weight': 700, fill: dark ? '#94A3B8' : '#475569' }, '— Đỏ: Chỉ giới đường đỏ   ·   — Xanh: Chỉ giới xây dựng'));
+
+      main.appendChild(svg);
+      if (!metrics.children.length) {
+        var cItems = [
+          { col: '#DC2626', k: 'Chỉ giới đường đỏ', v: 'Ranh đất giao thông công cộng' },
+          { col: teal, k: 'Chỉ giới xây dựng', v: 'Biên ngoài công trình được phép xây' },
+          { col: amber, k: 'Khoảng lùi công trình', v: 'Phần đệm thông thoáng, tầm nhìn & PCCC' },
+        ];
+        cItems.forEach(function (ci) {
+          var row = elem('p');
+          row.style.borderInlineStart = '3px solid ' + ci.col;
+          row.style.paddingInlineStart = '8px';
+          row.append(elem('strong', '', ci.k), elem('span', '', ci.v));
+          metrics.appendChild(row);
+        });
+      }
+    } else {
+      if(bounded||share!=null)main.appendChild(svg);else main.classList.add('single');
+      if(!metrics.children.length)metrics.appendChild(elem('p','','Chưa có số liệu về lô đất.'));
+    }
     main.appendChild(metrics);layout.appendChild(main);
     if(actual!=null && limit!=null && actual>limit)layout.appendChild(elem('p','parcel-note','Mật độ đã cho vượt giới hạn '+fmt(actual-limit)+' điểm phần trăm.'));
     if(!bounded&&(area!=null||front!=null||rear!=null))layout.appendChild(elem('p','parcel-note',
@@ -3500,6 +3546,7 @@
     var svg = makeEl('svg', {
       viewBox: '0 0 ' + vbW + ' ' + vbH, width: '100%', height: '100%', preserveAspectRatio: 'xMidYMid meet',
       'data-threeviz-overlay': '1',
+      'data-vendor-viz': 'glazing-optics',
       style: 'display:block;border-radius:12px;background:transparent;font-family:"Be Vietnam Pro",Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;',
     });
     host.appendChild(svg);

@@ -389,6 +389,43 @@ const ARCH_DESIGN_PROMPT_GROUPS: readonly ArchDesignPresetGroup[] = [
   },
 ];
 
+const DAU_ARCH_CLO_K26_PRESETS: ReadonlyArray<{
+  id: string;
+  courseBadge: string;
+  bloomBadge: string;
+  title: string;
+  subtitle: string;
+  prompt: string;
+}> = [
+  {
+    id: 'clo-acd210-construction',
+    courseBadge: 'ACD210 · CLO1, 2, 4',
+    bloomBadge: 'Bloom 2·4·3',
+    title: 'Cấu tạo Kiến trúc: 6 Bộ phận & Chống thấm – Cách nhiệt Mái',
+    subtitle: 'Móng–Tường–Sàn–Thang–Mái–Cửa · Khí hậu · Các lớp cấu tạo mái bằng',
+    prompt:
+      'Bài giảng chuẩn đầu ra DAU K26 — Học phần ACD210 (Cấu tạo kiến trúc · CTĐT 7580101 · 3 TC), bám sát 3 chuẩn đầu ra: [CLO1 · Bloom 2 Hiểu] Trình bày nguyên lý cấu tạo và chức năng chịu lực – bao che của 6 bộ phận chính trong công trình dân dụng: Móng, Tường, Sàn, Cầu thang, Mái và Cửa; [CLO2 · Bloom 4 Phân tích] Phân tích sự lựa chọn giải pháp cấu tạo tường bao che và mái phù hợp với điều kiện khí hậu nhiệt đới ẩm Việt Nam (bức xạ nắng lớn, mưa nhiều); [CLO4 · Bloom 3 Vận dụng] Bóc tách chi tiết mặt cắt các lớp cấu tạo chống thấm, cách nhiệt và tạo dốc thoát nước mái bằng (bê tông cốt thép → lớp tạo dốc → màng chống thấm → lớp cách nhiệt → lớp bảo vệ/lát gạch), kèm lỗi hay gặp khi thi công cầu nhiệt và thấm cổ ống.',
+  },
+  {
+    id: 'clo-aal205-acoustics-optics',
+    courseBadge: 'AAL205 · CLO2, 3, 4',
+    bloomBadge: 'Bloom 2·2·4',
+    title: 'Quang học & Âm học Kiến trúc: Chiếu sáng & Tiện nghi Âm thanh',
+    subtitle: 'Ánh sáng tự nhiên/3 lớp nhân tạo · Thời gian vang RT60 · Vật liệu hút âm',
+    prompt:
+      'Bài giảng chuẩn đầu ra DAU K26 — Học phần AAL205 (Âm học & Quang học kiến trúc · CTĐT 7580101 · 2 TC), bám sát 3 chuẩn đầu ra: [CLO2 · Bloom 2 Hiểu] Nguyên tắc tổ chức chiếu sáng tự nhiên (hệ số chiếu sáng tự nhiên, kiểm soát độ chói qua kính/lam che nắng) kết hợp 3 lớp ánh sáng nhân tạo (Ambient chiếu sáng chung, Task công năng, Accent nhấn) và nhiệt độ màu Kelvin (2955K ấm vs 5722K lạnh) đáp ứng tiện nghi thị giác; [CLO3 · Bloom 2 Hiểu] Các phương pháp tiếp cận thiết kế âm học phòng: phân biệt âm trực tiếp, âm phản xạ sớm có ích và âm vang dội, công thức thời gian âm vang Sabine RT60 = 0.161·V/A; [CLO4 · Bloom 4 Phân tích] Phân tích lỗi chói lóa – tiếng vang dội trong giảng đường/hội trường và cách phối hợp vật liệu hút âm (gỗ tiêu âm, len khoáng, thảm) với bề mặt phản xạ định hướng.',
+  },
+  {
+    id: 'clo-ubl334-urban-planning',
+    courseBadge: 'UBL334 · CLO2, 3, 4',
+    bloomBadge: 'Bloom 2·3·2',
+    title: 'Quy hoạch Đô thị: Phân khu Chức năng TOD & Chỉ tiêu Khu đất',
+    subtitle: 'Vòng đi bộ 5–10 phút · Mật độ XD · Hệ số FAR · Chỉ giới & khoảng lùi',
+    prompt:
+      'Bài giảng chuẩn đầu ra DAU K26 — Học phần UBL334 (Quy hoạch đô thị · CTĐT 7580101 · 2 TC), bám sát 3 chuẩn đầu ra: [CLO2 · Bloom 2 Hiểu] Khái niệm đô thị, quy hoạch đô thị và tiến trình chuyển dịch từ đô thị đơn nhân dàn trải sang đô thị nén đa trung tâm bền vững; [CLO3 · Bloom 3 Vận dụng] Nguyên tắc tổ chức các khu chức năng đô thị (đất ở, thương mại – dịch vụ, công viên cây xanh, giao thông) theo mô hình TOD quanh ga vận tải công cộng với bán kính đẳng thời đi bộ 5 phút (400m) và 10 phút (800m); [CLO4 · Bloom 2 Hiểu] Giải thích và tính toán minh họa bộ chỉ tiêu kinh tế – kỹ thuật cốt lõi của một lô đất trong hồ sơ quy hoạch chi tiết: Mật độ xây dựng (%), Hệ số sử dụng đất (FAR = Tổng diện tích sàn / Diện tích lô đất), tầng cao tối đa, chỉ giới đường đỏ – chỉ giới xây dựng và khoảng lùi công trình.',
+  },
+];
+
 const ARCH_DESIGN_CHAPTER_PRESETS: ReadonlyArray<{
   id: string;
   chapterBadge: string;
@@ -3149,6 +3186,61 @@ export function OpenMaicHomeHub({
                         ))}
                       </div>
                     ))}
+                  </div>
+
+                  {/* DAU K26 Real CLO-Aligned Architecture Presets (CTĐT 7580101) */}
+                  <div
+                    className="mt-2.5 pt-2.5 border-t flex flex-col gap-2"
+                    style={{ borderColor: 'var(--border-subtle)' }}
+                    data-testid="dau-arch-clo-k26-section"
+                  >
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span
+                        className="rounded px-1.5 py-0.5 text-[9.5px] font-extrabold text-white shrink-0"
+                        style={{ background: '#0F766E' }}
+                      >
+                        CHUẨN CLO · DAU K26
+                      </span>
+                      <span className="text-[11px] font-bold" style={{ color: 'var(--ink-primary)' }}>
+                        Mẫu bám sát CLO chính thức ngành Kiến trúc (CTĐT 7580101 · K26)
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
+                      {DAU_ARCH_CLO_K26_PRESETS.map((clo) => (
+                        <button
+                          key={clo.id}
+                          type="button"
+                          onClick={() => {
+                            applyPromptTemplateText(clo.prompt);
+                            setShowArchDesignPresets(false);
+                          }}
+                          className="text-left rounded-lg border px-2.5 py-2 transition hover:shadow-xs"
+                          style={{
+                            background: 'var(--bg-elevated)',
+                            borderColor: 'var(--border-subtle)',
+                          }}
+                          title={clo.prompt}
+                        >
+                          <div className="flex items-center justify-between gap-1.5">
+                            <span className="text-[9.5px] font-extrabold tracking-wide uppercase" style={{ color: '#0F766E' }}>
+                              {clo.courseBadge}
+                            </span>
+                            <span
+                              className="rounded px-1.5 py-0.5 text-[9px] font-bold"
+                              style={{ background: 'rgba(15, 118, 110, 0.12)', color: '#0F766E' }}
+                            >
+                              {clo.bloomBadge}
+                            </span>
+                          </div>
+                          <div className="text-[11px] font-bold leading-snug mt-0.5" style={{ color: 'var(--ink-primary)' }}>
+                            {clo.title}
+                          </div>
+                          <div className="text-[10px] leading-snug mt-0.5" style={{ color: 'var(--ink-muted)' }}>
+                            {clo.subtitle}
+                          </div>
+                        </button>
+                      ))}
+                    </div>
                   </div>
 
                   {/* Chapter-Based PDF Series + Ready Chapter Prompts */}

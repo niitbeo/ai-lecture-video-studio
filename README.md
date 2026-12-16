@@ -274,7 +274,7 @@ Hệ thống phân luồng sư phạm, bộ công cụ trực quan hóa và lu�
 | **Ngoại ngữ** *(Anh · Trung · Nhật)* | `LangViz` (7 mô-đun) · `HanziViz` (nét chữ Hán) | 9 mẫu (3 Anh · 3 Trung · 3 Nhật) + 3 giáo trình PDF theo chương |
 | **CNTT** *(Mạng · Lập trình · CTDL · AI)* | `AlgoViz` · `FlowLayout` · `TechIcons` (155+ icon Lucide & CNTT) · `Cyber3DViz` · `PythonLab` | 9 mẫu (Mạng · Lập trình · AI) + **3 mẫu chuẩn CLO DAU K26** (`DTA201`, `BIN101`, `CPN201` — **36/36 PASS lượt đầu**) + 3 giáo trình PDF |
 | **Kinh tế** *(Kế toán · QTKD · Tài chính – NH · Logistics)* | `FinanceViz` · `EChartsViz` (**11 loại biểu đồ**) · `MetaphorViz` · Ảnh thật chọn lọc (`canva-split`) | 12 mẫu chia 4 cột (KT · QTKD · TC-NH · Logistics) + 4 bài mẫu kiểm định 36/36 cảnh |
-| **Kiến trúc · Nội thất · Thiết kế Đồ họa** | `SketchViz` (Rough.js) · `InteriorViz` (`sectionCut`, `lighting3d` 3 lớp ánh sáng, `materialBoard`, `floorPlan`) · `ThreeViz` · `DesignViz` (`colorWheel`, `wcagContrast`, `typeGrid`, `palette603010`) | 9 mẫu chia 3 cột (KT · NT · ĐH) + 3 khung chương · Đã kiểm định 6 bài mẫu (**72/72 cảnh PASS**) |
+| **Kiến trúc · Nội thất · Thiết kế Đồ họa** | `SketchViz` (Rough.js) · `InteriorViz` (`sectionCut`, `lighting3d` 3 lớp ánh sáng, `glazingOptics`, `lotSetback` CAD, `materialBoard`, `floorPlan`) · `ThreeViz.whiteMassingStage` · `GeoViz.urbanZoning` · `DesignViz` | 9 mẫu (KT · NT · ĐH) + **3 mẫu chuẩn CLO DAU K26 (`7580101`: `ACD210`, `AAL205`, `UBL334` — 36/36 PASS)** + 6 bài mẫu kiểm định |
 | **Điện – Điện tử · Xây dựng – Cầu đường · Du lịch** | `PhysicsViz` (`mosfetSwitch`, `hBridge`, `buckConverter`, `beamStress`, `circuit`) · `WaveViz.timing` · `CivilViz.rebarSection` (TCVN 5574) · `GeoViz.mount` (bản đồ VN kèm Hoàng Sa – Trường Sa) · `HospitalityViz.tourCosting` · `ProjectViz` | 9 mẫu chia 3 cột (ĐĐT · XD · DL) + 3 khung chương · Đã kiểm định 3 bài mẫu (**36/36 cảnh PASS**) |
 
 ### 5.2. Đa dạng hóa Mô phỏng, Chuẩn Sư phạm & Ảnh thật Có Chọn Lọc
@@ -313,9 +313,9 @@ H5_VISUAL_REGRESSION=1 pnpm vitest run \
 pnpm build
 ```
 
-### 5.5. Khôi phục Kho 98 Bài giảng & Giáo trình Đã Tạo Từ Bản Sao Lưu GitHub
+### 5.5. Khôi phục Kho 101 Bài giảng & Giáo trình Đã Tạo Từ Bản Sao Lưu GitHub
 Bản sao lưu sạch (không chứa API key, `studio_settings` hay `studio_tasks`) được lưu sẵn trong thư mục `backups/`:
-- `backups/lectures-db.sql.gz`: trọn bộ **98 bài giảng & mô phỏng** phủ đủ 5 khối ngành đào tạo toàn trường (gồm 3 bài chuẩn CLO K26 `DTA201` · `BIN101` · `CPN201`), **805 cảnh H5/kịch bản** và **7 chuỗi giáo trình theo chương** (Ngoại ngữ & CNTT).
+- `backups/lectures-db.sql.gz`: trọn bộ **101 bài giảng & mô phỏng** phủ đủ 5 khối ngành đào tạo toàn trường (gồm 6 bài chuẩn CLO K26: CNTT `DTA201` · `BIN101` · `CPN201` và Kiến trúc `ACD210` · `AAL205` · `UBL334`), **841 cảnh H5/kịch bản** và **7 chuỗi giáo trình theo chương**.
 - `backups/lectures-assets.tar.gz`: toàn bộ hình ảnh đính kèm (`data/assets/`).
 - **GitHub Release `v2026.12.16-data`** (`lectures-tts-cache-2026-12-16.tar.gz`, **102 MB**): tệp giọng đọc MP3 gắn với kho bài giảng *(lưu trên GitHub Release để giữ git repo nhẹ, không phình lịch sử)*.
 
