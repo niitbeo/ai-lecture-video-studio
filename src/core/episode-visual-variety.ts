@@ -80,7 +80,6 @@ export const SIMULATION_FAMILIES: Record<BeatSimulationFamily, SimulationFamilyS
       'MetaphorViz.splitArena',
       'MetaphorViz.balanceScale',
       'MetaphorViz.xrayDiff',
-      'EditorialViz.venn',
       'SimViz.agentSim',
     ],
     directiveVi:
@@ -921,7 +920,7 @@ export function detectBeatDomainSimCandidates(
     /3\s*lớp\s*ánh sáng|ba\s*lớp\s*ánh sáng|ambient.*task.*accent|chiếu sáng\s*(?:3|ba)\s*lớp/i.test(t);
   const is603010Topic =
     !isLightingLayersBeat &&
-    !/trước và sau|trước\s*[–-]\s*sau|before.*after/i.test(t) &&
+    !/trước và sau|trước\s*[–-]\s*sau|before.*after|tổng kết|khép lại|ứng dụng.*đồ án|quy trình.*đồ án/i.test(t) &&
     /60\s*[-–/]\s*30\s*[-–/]\s*10|tỷ lệ phối màu\s*60|màu chủ đạo.*màu bổ trợ.*màu nhấn/i.test(t);
   if (is603010Topic) {
     push('DesignViz.palette603010');
@@ -947,10 +946,16 @@ export function detectBeatDomainSimCandidates(
   ) {
     push('DesignViz.colorWheel');
   }
-  if (/đường cong\s*(?:bézier|chữ\s*s)|bezier|de\s*casteljau|truetype|điểm neo\s*cực trị|tay đòn.*(?:điều khiển|tiếp tuyến)|điểm neo.*tay đòn/i.test(t)) {
+  if (
+    !/định dạng\s*font|otf.*ttf|quy trình.*sáng tạo|ứng dụng.*đồ án/i.test(t) &&
+    /đường cong\s*(?:bézier|chữ\s*s)|bezier|de\s*casteljau|điểm neo\s*cực trị|tay đòn.*(?:điều khiển|tiếp tuyến)|điểm neo.*tay đòn/i.test(t)
+  ) {
     push('DesignViz.bezierLab');
   }
-  if (/lưới\s*(?:typography|bố cục|giao diện|áp phích|12\s*cột|8\s*cột|6\s*cột|4\s*cột)|(?:swiss|bauhaus|mobile)\s*(?:\d+-?column\s*)?grid|tỷ lệ chữ\s*modular|modular\s*scale|thang\s*(?:tỷ lệ|cỡ)\s*chữ|minor\s*third|major\s*third|giải phẫu chữ|cap[\s-]*height|x-?height|baseline.*(?:chữ|typography)/i.test(t)) {
+  if (
+    !/nội thất|không gian nội thất|phòng khách|phòng ngủ|mặt bằng kiến trúc/i.test(t) &&
+    /lưới\s*(?:typography|bố cục|giao diện|áp phích|12\s*cột|8\s*cột|6\s*cột|4\s*cột)|(?:swiss|bauhaus|mobile)\s*(?:\d+-?column\s*)?grid|tỷ lệ chữ\s*modular|modular\s*scale|thang\s*(?:tỷ lệ|cỡ)\s*chữ|minor\s*third|major\s*third|giải phẫu chữ|cap[\s-]*height|x-?height|baseline.*(?:chữ|typography)/i.test(t)
+  ) {
     push('DesignViz.typeGrid');
   }
   if (
@@ -2068,7 +2073,13 @@ export function planEpisodeVisualVariety(
       if (eng === 'MetaphorViz.prismFilter' && /sàng lọc|phân loại|tiêu chí|tách luồng|chọn lọc|bộ lọc|loại bỏ/i.test(beatHayForEngine)) return 18;
       if (eng === 'MetaphorViz.documentErosion' && /biến đổi|tóm tắt|hao hụt|suy giảm|tiến triển|chuyển hóa|qua từng chặng/i.test(beatHayForEngine)) return 17;
       if (eng === 'EditorialViz.timeline' && /lịch sử|giai đoạn|lộ trình|tiến trình|chu kỳ|theo thời gian|các mốc|lượt/i.test(beatHayForEngine)) return 18;
-      if (eng === 'EditorialViz.venn' && /giao thoa|kết hợp|điểm chung|tập hợp|hài hòa/i.test(beatHayForEngine)) return 17;
+      if (
+        eng === 'EditorialViz.venn' &&
+        !/trước\s*(?:và|&|↔|vs\.?)\s*sau|cải tạo|tối ưu áp phích|chói lóa|tiếng vang/i.test(beatHayForEngine) &&
+        /giao thoa|điểm chung|tập hợp/i.test(beatHayForEngine)
+      ) {
+        return 17;
+      }
       if (eng === 'SimViz.agentSim' && /chuyển dịch|thay đổi hành vi|phân bổ nhóm|đám đông|tác tử/i.test(beatHayForEngine)) return 17;
       if (eng === 'MetaphorViz.gaugeMeter' && /thang đo|mức độ|hiệu suất|năng lượng|tốc độ|rủi ro|thanh khoản/i.test(beatHayForEngine)) return 16;
       return 0;
@@ -2575,10 +2586,11 @@ export function planEpisodeVisualVariety(
     'FinanceViz.sankey': 2,
     'FinanceViz.supplyDemand': 2,
     'FinanceViz.candlestick': 2,
-    'DesignViz.palette603010': 2,
-    'DesignViz.wcagContrast': 2,
-    'DesignViz.colorWheel': 2,
-    'DesignViz.typeGrid': 2,
+    'DesignViz.palette603010': 1,
+    'DesignViz.wcagContrast': 1,
+    'DesignViz.colorWheel': 1,
+    'DesignViz.typeGrid': 1,
+    'DesignViz.bezierLab': 1,
     'InteriorViz.sectionCut': 1,
     'InteriorViz.lighting3d': 1,
     'InteriorViz.glazingOptics': 1,
