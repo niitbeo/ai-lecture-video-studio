@@ -117,22 +117,28 @@ export async function POST(req: NextRequest) {
       try {
         const summary = await listProjectsSummary();
         const others = (summary.projects || []).filter((p) => p.id !== excludeProjectId);
-        const recentSlice = others.slice(0, 3);
+        // Scan the 5 most recent projects across ALL domains (not just exact-string domain matches!)
+        // so repetitive cliché metaphors (`balanceScale`, `sankey`, `splitArena`, `venn`, `timeline`)
+        // cool down across consecutive lectures even when domain labels vary (e.g., Kế toán vs Tài chính vs Logistics).
+        const recentSlice = others.slice(0, 5);
         const loaded = await Promise.all(recentSlice.map((p) => getProjectById(p.id).catch(() => null)));
         const engines: string[] = [];
         const families: string[] = [];
         const compositions: Array<{beatId:string;fingerprint:CompositionFingerprint}> = [];
         const scenes:Array<{beatId:string;html:string}>=[];
         for (const full of loaded) {
-          if (!full || (project.seriesId ? full.seriesId !== project.seriesId : full.domain !== project.domain)) continue;
+          if (!full) continue;
+          const sameSeriesOrDomain = project.seriesId
+            ? full.seriesId === project.seriesId
+            : full.domain === project.domain;
           const contentBeats = (full.beats || []).filter((b) => b.visualMode !== 'title-card');
           for (const b of contentBeats.slice(0, 4)) {
             if (b.simulationFamily) families.push(b.simulationFamily);
           }
           for (const b of contentBeats) {
-            if(b.h5Html)scenes.push({beatId:`${full.id}:${b.id}`,html:b.h5Html});
+            if (sameSeriesOrDomain && b.h5Html) scenes.push({ beatId: `${full.id}:${b.id}`, html: b.h5Html });
             const fingerprint = fingerprintH5Composition(b.h5Html);
-            if (fingerprint) compositions.push({beatId:`${full.id}:${b.id}`,fingerprint});
+            if (sameSeriesOrDomain && fingerprint) compositions.push({ beatId: `${full.id}:${b.id}`, fingerprint });
             for (const eng of extractUsedSimEngines(b.h5Html)) {
               engines.push(eng);
             }

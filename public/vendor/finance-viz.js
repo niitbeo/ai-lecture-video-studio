@@ -610,59 +610,62 @@
     var diff = Math.round((totalDebit - totalCredit) * 100) / 100;
     var balanced = Math.abs(diff) < 0.01;
 
-    var vbW = 540, vbH = 310;
+    var n = Math.min(4, accounts.length);
+    var vbW = n >= 4 ? 640 : 580, vbH = 314;
     host.innerHTML = '';
     var svg = makeEl('svg', {
       viewBox: '0 0 ' + vbW + ' ' + vbH, width: '100%', height: '100%', preserveAspectRatio: 'xMidYMid meet',
       style: 'display:block;border-radius:12px;background:' + c.bg + ';border:1px solid ' + c.border + ';font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;',
     });
 
-    svg.appendChild(makeEl('text', { x: 16, y: 22, fill: c.ink, 'font-size': '11.4', 'font-weight': '800' }, wordSafeTrunc(title, 38, false)));
+    svg.appendChild(makeEl('text', { x: 16, y: 22, fill: c.ink, 'font-size': '11.2', 'font-weight': '800' }, wordSafeTrunc(title, n >= 4 ? 62 : 54, false)));
     svg.appendChild(makeEl('text', { x: vbW - 16, y: 22, 'text-anchor': 'end', fill: balanced ? c.up : c.down, 'font-size': '10.2', 'font-weight': '800' },
       balanced ? '✓ CÂN BẰNG NỢ = CÓ' : '⚠ LỆCH ' + fmtNum(Math.abs(diff)) + unit));
 
-    var n = Math.min(3, accounts.length);
-    var gap = 12;
+    var gap = n >= 4 ? 9 : 12;
     var cardW = (vbW - 32 - gap * (n - 1)) / n;
-    var cardY = 40, cardH = 204;
+    var cardY = 40, cardH = 208;
     var cardEls = [];
+    var labelCap = n <= 2 ? 22 : n === 3 ? 17 : 15;
+    var nameCap = n >= 4 ? 19 : 24;
+    var descFont = n >= 4 ? '7.9' : '8.5';
 
-    accounts.slice(0, 3).forEach(function (acc, idx) {
+    accounts.slice(0, 4).forEach(function (acc, idx) {
       var x = 16 + idx * (cardW + gap);
       var g = makeEl('g', { opacity: '1' });
       g.appendChild(makeEl('rect', { x: x.toFixed(1), y: cardY, width: cardW.toFixed(1), height: cardH, rx: 9, fill: c.panel, stroke: c.border, 'stroke-width': '1' }));
-      g.appendChild(makeEl('text', { x: (x + cardW / 2).toFixed(1), y: cardY + 20, 'text-anchor': 'middle', fill: c.accent, 'font-size': '11', 'font-weight': '900' }, acc.code || 'TK'));
-      g.appendChild(makeEl('text', { x: (x + cardW / 2).toFixed(1), y: cardY + 34, 'text-anchor': 'middle', fill: c.muted, 'font-size': '9.2', 'font-weight': '700' }, wordSafeTrunc(acc.name, 22, false)));
+      g.appendChild(makeEl('text', { x: (x + cardW / 2).toFixed(1), y: cardY + 20, 'text-anchor': 'middle', fill: c.accent, 'font-size': n >= 4 ? '10.5' : '11', 'font-weight': '900' }, acc.code || 'TK'));
+      g.appendChild(makeEl('text', { x: (x + cardW / 2).toFixed(1), y: cardY + 34, 'text-anchor': 'middle', fill: c.muted, 'font-size': n >= 4 ? '8.4' : '9.2', 'font-weight': '700' }, wordSafeTrunc(acc.name, nameCap, false)));
 
       // T-Account lines
       var tTop = cardY + 44, tBot = cardY + cardH - 30, midX = x + cardW / 2;
       g.appendChild(makeEl('line', { x1: (x + 8).toFixed(1), y1: tTop, x2: (x + cardW - 8).toFixed(1), y2: tTop, stroke: c.ink, 'stroke-width': '2' }));
       g.appendChild(makeEl('line', { x1: midX.toFixed(1), y1: tTop, x2: midX.toFixed(1), y2: tBot, stroke: c.ink, 'stroke-width': '1.8' }));
-      g.appendChild(makeEl('text', { x: (x + cardW * 0.25).toFixed(1), y: tTop + 14, 'text-anchor': 'middle', fill: c.up, 'font-size': '9.8', 'font-weight': '800' }, 'NỢ'));
-      g.appendChild(makeEl('text', { x: (x + cardW * 0.75).toFixed(1), y: tTop + 14, 'text-anchor': 'middle', fill: c.down, 'font-size': '9.8', 'font-weight': '800' }, 'CÓ'));
+      g.appendChild(makeEl('text', { x: (x + cardW * 0.25).toFixed(1), y: tTop + 14, 'text-anchor': 'middle', fill: c.up, 'font-size': '9.6', 'font-weight': '800' }, 'NỢ'));
+      g.appendChild(makeEl('text', { x: (x + cardW * 0.75).toFixed(1), y: tTop + 14, 'text-anchor': 'middle', fill: c.down, 'font-size': '9.6', 'font-weight': '800' }, 'CÓ'));
 
       var sumD = 0, sumC = 0;
       (acc.debits || []).slice(0, 3).forEach(function (d, j) {
         sumD += Number(d.amount) || 0;
-        g.appendChild(makeEl('text', { x: (midX - 6).toFixed(1), y: (tTop + 33 + j * 28).toFixed(1), 'text-anchor': 'end', fill: c.ink, 'font-size': '10.2', 'font-weight': '800' }, fmtNum(d.amount)));
-        g.appendChild(makeEl('text', { x: (midX - 6).toFixed(1), y: (tTop + 45 + j * 28).toFixed(1), 'text-anchor': 'end', fill: c.muted, 'font-size': '8.6', 'font-weight': '600' }, wordSafeTrunc(d.label || '', 13, false)));
+        g.appendChild(makeEl('text', { x: (midX - 5).toFixed(1), y: (tTop + 33 + j * 30).toFixed(1), 'text-anchor': 'end', fill: c.ink, 'font-size': '10', 'font-weight': '800' }, fmtNum(d.amount)));
+        g.appendChild(makeEl('text', { x: (midX - 5).toFixed(1), y: (tTop + 45 + j * 30).toFixed(1), 'text-anchor': 'end', fill: c.muted, 'font-size': descFont, 'font-weight': '600' }, wordSafeTrunc(d.label || '', labelCap, false)));
       });
       (acc.credits || []).slice(0, 3).forEach(function (cr, j) {
         sumC += Number(cr.amount) || 0;
-        g.appendChild(makeEl('text', { x: (midX + 6).toFixed(1), y: (tTop + 33 + j * 28).toFixed(1), 'text-anchor': 'start', fill: c.ink, 'font-size': '10.2', 'font-weight': '800' }, fmtNum(cr.amount)));
-        g.appendChild(makeEl('text', { x: (midX + 6).toFixed(1), y: (tTop + 45 + j * 28).toFixed(1), 'text-anchor': 'start', fill: c.muted, 'font-size': '8.6', 'font-weight': '600' }, wordSafeTrunc(cr.label || '', 13, false)));
+        g.appendChild(makeEl('text', { x: (midX + 5).toFixed(1), y: (tTop + 33 + j * 30).toFixed(1), 'text-anchor': 'start', fill: c.ink, 'font-size': '10', 'font-weight': '800' }, fmtNum(cr.amount)));
+        g.appendChild(makeEl('text', { x: (midX + 5).toFixed(1), y: (tTop + 45 + j * 30).toFixed(1), 'text-anchor': 'start', fill: c.muted, 'font-size': descFont, 'font-weight': '600' }, wordSafeTrunc(cr.label || '', labelCap, false)));
       });
 
       g.appendChild(makeEl('line', { x1: (x + 8).toFixed(1), y1: tBot, x2: (x + cardW - 8).toFixed(1), y2: tBot, stroke: c.border, 'stroke-width': '1' }));
-      g.appendChild(makeEl('text', { x: (midX - 6).toFixed(1), y: tBot + 18, 'text-anchor': 'end', fill: c.up, 'font-size': '9.6', 'font-weight': '800' }, '∑ ' + fmtNum(sumD)));
-      g.appendChild(makeEl('text', { x: (midX + 6).toFixed(1), y: tBot + 18, 'text-anchor': 'start', fill: c.down, 'font-size': '9.6', 'font-weight': '800' }, '∑ ' + fmtNum(sumC)));
+      g.appendChild(makeEl('text', { x: (midX - 5).toFixed(1), y: tBot + 18, 'text-anchor': 'end', fill: c.up, 'font-size': '9.4', 'font-weight': '800' }, '∑ ' + fmtNum(sumD)));
+      g.appendChild(makeEl('text', { x: (midX + 5).toFixed(1), y: tBot + 18, 'text-anchor': 'start', fill: c.down, 'font-size': '9.4', 'font-weight': '800' }, '∑ ' + fmtNum(sumC)));
 
       svg.appendChild(g);
       cardEls.push({ el: g, idx: idx });
     });
 
     // Global Double-Entry Verification Bar
-    var barY = 258;
+    var barY = 262;
     var barG = makeEl('g', { opacity: '1' });
     barG.appendChild(makeEl('rect', {
       x: 16, y: barY, width: vbW - 32, height: 36, rx: 8,

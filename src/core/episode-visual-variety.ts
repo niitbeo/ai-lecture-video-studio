@@ -748,7 +748,8 @@ export function detectBeatDomainSimCandidates(
   if (/nến nhật|biểu đồ nến|\bohlc\b|thị trường chứng khoán|vùng kháng cự|hỗ trợ giá/i.test(t)) push('FinanceViz.candlestick');
   if (hasHardNumbers && /\bnpv\b|\birr\b|chiết khấu dòng tiền|hiện giá thuần|thời gian hoàn vốn/i.test(t)) push('FinanceViz.npvCashflow');
   if (hasHardNumbers && /tài khoản chữ t|định khoản|bút toán nợ.*có|\btk\s*\d{3}\b/i.test(t)) push('FinanceViz.tAccountLedger');
-  if (/phân bổ ngân sách|cơ cấu dòng vốn|dòng chảy doanh thu|sankey/i.test(t)) push('FinanceViz.sankey');
+  // Only trigger FinanceViz.sankey when explicitly requested ("sankey"); do not hijack generic capital/budget/revenue flows into the repetitive flat ribbon!
+  if (/\bsankey\b/i.test(t)) push('FinanceViz.sankey');
 
   // 6. Geography, Urban Planning & Hospitality/Tourism (HospitalityViz + GeoViz)
   const isNonResidentialFloorPlan =
@@ -1832,6 +1833,31 @@ export function planEpisodeVisualVariety(
     ]);
 
     const forbiddenEnginesSet = new Set<string>();
+    // Cross-lecture cooldown for repetitive cliché metaphors/templates:
+    // Keep precision domain instruments (npvCashflow, tAccountLedger, EChartsViz, MathViz, PhysicsViz, ThreeViz, DesignViz, InteriorViz, LangViz),
+    // but actively cool down overused generic metaphors (`balanceScale`, `sankey`, `splitArena`, `venn`, `prismFilter`, `nestedLayers`, `isoStack`, `timeline`)
+    // when they already appeared in the user's recent 5 lectures — unlocking fresh bespoke SVG creativity!
+    const CROSS_LECTURE_COOLDOWN_ENGINES = new Set<string>([
+      'FinanceViz.sankey',
+      'MetaphorViz.balanceScale',
+      'MetaphorViz.splitArena',
+      'MetaphorViz.prismFilter',
+      'MetaphorViz.nestedLayers',
+      'MetaphorViz.xrayDiff',
+      'MetaphorViz.entityFlow',
+      'MetaphorViz.documentErosion',
+      'MetaphorViz.anchorDrift',
+      'EditorialViz.venn',
+      'EditorialViz.timeline',
+      'WhiteboardViz.sketchFlow',
+      'WhiteboardViz.conceptPin',
+      'SimViz.isoStack',
+    ]);
+    for (const [priorEng, priorCnt] of priorEngineCounts.entries()) {
+      if (priorCnt > 0 && CROSS_LECTURE_COOLDOWN_ENGINES.has(priorEng)) {
+        forbiddenEnginesSet.add(priorEng);
+      }
+    }
     // Domain-accurate CS/IT guardrails: never use crowd-dot simulation for AI Agents or dot-grids for IP Subnet / non-quantitative taxonomy slides
     if (isLlmOrAiAgentBeat) forbiddenEnginesSet.add('SimViz.agentSim');
     const beatHasExplicitCounts = /\b\d+(?:[.,]\d+)?\s*(?:%|mẫu|người|điểm|đơn vị|học viên|nút|bản ghi|trên\s*\d+|\/\d+)\b|\bisotype\b|biểu đồ đếm/i.test(beatHayForEngine);
@@ -2151,10 +2177,31 @@ export function planEpisodeVisualVariety(
           preferredSimEngine = eng;
         }
       }
-      // Anti-hijack creativity guard: if NO specialized domain simulator AND NO general metaphor widget
-      // actually matches this beat's semantics (bestSemanticBonus <= 0), DO NOT force an unrelated
-      // pre-baked widget (like `MetaphorViz.prismFilter` or `EditorialViz.venn`) — unleash bespoke SVG + GSAP!
-      if (unbannedDomainCandidates.length === 0 && !validEngineHint && bestSemanticBonus <= 0) {
+      // Creativity-First Bespoke Guard:
+      // 1) If NO specialized domain simulator AND NO general widget matched (bestSemanticBonus <= 0) -> bespoke SVG + GSAP!
+      // 2) Even if a generic keyword loosely matched a canned cliché template (`balanceScale`, `sankey`, `venn`, `splitArena`,
+      //    `prismFilter`, `nestedLayers`, `sketchFlow`, `conceptPin`, `isoStack`) with NO specialized domain simulator and NO explicit hint,
+      //    unleash `'custom-svg-metaphor'` so every lecturer & every lecture gets a fresh, one-of-a-kind visual instead of recycling identical canned templates!
+      const CANNED_CLICHE_TEMPLATES = new Set<string>([
+        'FinanceViz.sankey',
+        'MetaphorViz.balanceScale',
+        'MetaphorViz.splitArena',
+        'MetaphorViz.prismFilter',
+        'MetaphorViz.nestedLayers',
+        'MetaphorViz.xrayDiff',
+        'MetaphorViz.entityFlow',
+        'MetaphorViz.documentErosion',
+        'MetaphorViz.anchorDrift',
+        'EditorialViz.venn',
+        'WhiteboardViz.sketchFlow',
+        'WhiteboardViz.conceptPin',
+        'SimViz.isoStack',
+      ]);
+      if (
+        unbannedDomainCandidates.length === 0 &&
+        !validEngineHint &&
+        (bestSemanticBonus <= 0 || (preferredSimEngine && CANNED_CLICHE_TEMPLATES.has(preferredSimEngine)))
+      ) {
         preferredSimEngine = 'custom-svg-metaphor';
       }
     }
@@ -2583,7 +2630,7 @@ export function planEpisodeVisualVariety(
     'FinanceViz.incoterms': 2,
     'FinanceViz.npvCashflow': 2,
     'FinanceViz.tAccountLedger': 2,
-    'FinanceViz.sankey': 2,
+    'FinanceViz.sankey': 1,
     'FinanceViz.supplyDemand': 2,
     'FinanceViz.candlestick': 2,
     'DesignViz.palette603010': 1,
@@ -2673,6 +2720,29 @@ export function planEpisodeVisualVariety(
     const rawCandidates = detectBeatDomainSimCandidates(content, /\d+(?:[.,]\d+)?\s*(?:%|ms|giây|tỷ|triệu|nghìn|km|usd|vnđ|vnd|đồng)/i.test(content));
     // Prevent back-to-back identical LangViz engines AND cap each LangViz widget at <= 3 per chapter (even inside parallel 4-beat waves!)
     let candidates = rawCandidates;
+    // Cross-lecture cooldown in the TeachingDesign pass too: never force a cliché metaphor
+    // (`balanceScale`, `sankey`, `venn`, `splitArena`, `nestedLayers`, `isoStack`) that already
+    // appeared in recent lectures — yield to fresh bespoke SVG or a distinct domain chart!
+    const CROSS_LECTURE_COOLDOWN_IN_DESIGN = new Set<string>([
+      'FinanceViz.sankey',
+      'MetaphorViz.balanceScale',
+      'MetaphorViz.splitArena',
+      'MetaphorViz.prismFilter',
+      'MetaphorViz.nestedLayers',
+      'MetaphorViz.xrayDiff',
+      'EditorialViz.venn',
+      'SimViz.isoStack',
+    ]);
+    if (!source && beats[i].visualMode !== 'title-card' && beats[i].visualMode !== 'image-focus') {
+      candidates = candidates.filter((eng) => {
+        if (CROSS_LECTURE_COOLDOWN_IN_DESIGN.has(eng) && (priorEngineCounts.get(eng) ?? 0) > 0) {
+          if (!plan.forbiddenSimEngines.includes(eng)) plan.forbiddenSimEngines.push(eng);
+          if (plan.preferredSimEngine === eng) plan.preferredSimEngine = undefined;
+          return false;
+        }
+        return true;
+      });
+    }
     if (!source && beats[i].visualMode !== 'title-card' && beats[i].visualMode !== 'image-focus') {
       const isMisconceptionOrClosingTitle = /bẫy hiểu nhầm|hiểu lầm|lầm tưởng|tổng kết|quy tắc chọn|tóm tắt|kết luận/i.test(
         beats[i].title || '',
