@@ -2683,9 +2683,14 @@ export function planEpisodeVisualVariety(
         const backToBack = widget !== 'PhysicsViz.circuit' && prevAssignedDomainWidget === widget;
         const skipRepeatOnClosingOrMyth =
           widget === 'FinanceViz.incoterms' && used >= 1 && isMisconceptionOrClosingTitle;
-        if (used >= cap || backToBack || skipRepeatOnClosingOrMyth) {
+        const reservedForDedicatedLaterBeat =
+          i === 0 &&
+          beats.length >= 4 &&
+          cap === 1 &&
+          beats.slice(1).some((later) => detectBeatDomainSimCandidates(later.title || '', true).includes(widget));
+        if (used >= cap || backToBack || skipRepeatOnClosingOrMyth || reservedForDedicatedLaterBeat) {
           candidates = candidates.filter((e) => e !== widget);
-          if (!plan.forbiddenSimEngines.includes(widget)) {
+          if (!reservedForDedicatedLaterBeat && !plan.forbiddenSimEngines.includes(widget)) {
             plan.forbiddenSimEngines.push(widget);
           }
           if (plan.preferredSimEngine === widget) {
