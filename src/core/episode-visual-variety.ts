@@ -52,9 +52,9 @@ export const SIMULATION_FAMILIES: Record<BeatSimulationFamily, SimulationFamilyS
     id: 'layered-cutaway',
     labelVi: 'Phân tầng trực quan / Tập con lồng nhau / Mặt cắt không gian',
     defaultShell: 'sim-left-notes-right',
-    recommendedTools: ['MetaphorViz.nestedLayers', 'SimViz.isoStack', 'EditorialViz.venn', 'Cad3DViz.assemble', 'ThreeViz.cylinderCutaway', 'ThreeViz.explodedArch'],
+    recommendedTools: ['MetaphorViz.nestedLayers', 'EditorialViz.venn', 'Cad3DViz.assemble', 'ThreeViz.cylinderCutaway', 'ThreeViz.explodedArch'],
     directiveVi:
-      'HỌ MÔ PHỎNG [PHÂN TẦNG & BÓC TÁCH LỚP]: Minh họa cấu trúc nhiều lớp bằng sơ đồ SVG+GSAP sáng tạo đúng chủ đề, vòng bao hàm (`MetaphorViz.nestedLayers`), giao thoa (`EditorialViz.venn`) hoặc khối tầng 2.5D (`SimViz.isoStack`); CHỈ dùng mặt cắt trụ/tầng 3D (`ThreeViz.cylinderCutaway` / `ThreeViz.explodedArch`) khi bài thực sự giảng về cáp quang, ống dẫn, lõi địa chất hoặc kết cấu tòa nhà 3D.',
+      'HỌ MÔ PHỎNG [PHÂN TẦNG & BÓC TÁCH LỚP]: Minh họa cấu trúc nhiều lớp bằng sơ đồ SVG+GSAP sáng tạo đúng chủ đề, vòng bao hàm (`MetaphorViz.nestedLayers`), giao thoa (`EditorialViz.venn`); CHỈ dùng khối tầng Isometric (`SimViz.isoStack`) khi bài giảng nói về kiến trúc phân tầng vật lý/mạng/phần mềm/địa tầng thực sự (KHÔNG dùng `SimViz.isoStack` cho danh sách 3 lỗi, 3 mẹo hay 3 khái niệm rời!); CHỈ dùng mặt cắt 3D (`ThreeViz.cylinderCutaway` / `ThreeViz.explodedArch`) cho cáp quang, ống dẫn, lõi địa chất hoặc tòa nhà 3D.',
   },
   'live-flow-sankey': {
     id: 'live-flow-sankey',
@@ -2526,6 +2526,7 @@ export function planEpisodeVisualVariety(
   const DOMAIN_WIDGET_CAPS: Record<string, number> = {
     'AlgoViz.treeGraph': 2,
     'AlgoViz.packetEncap': 2,
+    'SimViz.isoStack': 1,
     'MetaphorViz.balanceScale': 1,
     'FinanceViz.incoterms': 2,
     'FinanceViz.npvCashflow': 2,

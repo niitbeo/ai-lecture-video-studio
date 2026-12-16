@@ -1338,6 +1338,32 @@ async function inspectPageGeometryAtProgress(
             }
           }
 
+          // Check mounted SVG icon badges overlapping a <text> heading inside the same SVG (e.g. side icon covering "1. Title")
+          const iconGroups = Array.from(
+            svg.querySelectorAll('g[id*="ico"], g[id*="icon"], [data-tech-icon]'),
+          ).filter((el) => {
+            if (getEffOpacity(el) < 0.25) return false;
+            const r = el.getBoundingClientRect();
+            return r.width >= 12 && r.width <= 56 && r.height >= 12 && r.height <= 56;
+          });
+          for (const ig of iconGroups) {
+            if (textCollisionCount >= 2) break;
+            const ir = ig.getBoundingClientRect();
+            for (const vt of visTexts) {
+              if (ig.contains(vt.el)) continue;
+              const ox = Math.min(ir.right, vt.rect.right) - Math.max(ir.left, vt.rect.left);
+              const oy = Math.min(ir.bottom, vt.rect.bottom) - Math.max(ir.top, vt.rect.top);
+              if (ox > 3 && oy > 4) {
+                textCollisionCount += 1;
+                out.push({
+                  code: 'SVG_TEXT_COLLISION',
+                  messageVi: `[${vp}] Biểu tượng icon đang đè che chữ "${vt.txt.slice(0, 24)}" — hãy đặt icon căn giữa PHÍA TRÊN tiêu đề hoặc tách ngang bằng Flexbox / căn trái chữ cách icon ít nhất 10px!`,
+                });
+                break;
+              }
+            }
+          }
+
           // Check foreign badge/pill <rect> (e.g. "-19 điểm %", "LOGIC OK") overlapping a DIFFERENT <text>
           // (only flags when the rect is a compact badge/pill <= 185x48 and overlaps text that is NOT contained inside it!)
           if (shapeCollisionCount < 2) {

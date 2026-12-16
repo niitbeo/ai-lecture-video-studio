@@ -400,32 +400,32 @@
     }
 
     // Floating plinth contact shadow
-    var ox = 166, oy = 258, k = 28;
+    var ox = 162, oy = 278, k = 26;
     svg.appendChild(el('ellipse', {
-      cx: ox, cy: oy + 52, rx: 108, ry: 34,
+      cx: ox, cy: oy + 46, rx: 102, ry: 30,
       fill: T.dark ? 'rgba(0,0,0,0.42)' : 'rgba(35,26,44,0.11)',
     }));
 
     // Vertical dashed assembly axis line (drawn progressively)
     var axisLine = el('line', {
-      x1: ox, y1: oy + 22, x2: ox, y2: 52,
-      stroke: T.muted, 'stroke-width': '1.4', 'stroke-dasharray': '5 4', opacity: '0.5',
+      x1: ox, y1: oy + 18, x2: ox, y2: 46,
+      stroke: T.muted, 'stroke-width': '1.4', 'stroke-dasharray': '5 4', opacity: '0.45',
     });
     svg.appendChild(axisLine);
 
-    // Build slabs bottom -> top (painter order!)
+    // Build slabs bottom -> top (painter order!) with crisp open daylight separation so slabs NEVER stick together
     var slabNodes = [];
     var pinNodes = [];
-    var baseStep = 1.08;
-    var explodeStep = n <= 3 ? 1.55 : n === 4 ? 1.28 : 1.04;
-    var slabThick = n <= 4 ? 0.56 : 0.46;
+    var baseStep = 1.35;
+    var explodeStep = n <= 3 ? 2.42 : n === 4 ? 1.86 : 1.46;
+    var slabThick = n <= 4 ? 0.42 : 0.36;
 
     // Pre-solve right-hand label column Y coordinates with 4-pass anti-overlap
-    var pinXs = 324;
+    var pinXs = 318;
     var labelYs = [];
     for (var i = 0; i < n; i++) {
       var revIdx = n - 1 - i; // 0 = top layer -> top label
-      labelYs.push(68 + revIdx * Math.min(68, Math.floor(248 / Math.max(1, n - 1))));
+      labelYs.push(68 + revIdx * Math.min(72, Math.floor(248 / Math.max(1, n - 1))));
     }
     if (n === 1) labelYs = [170];
 
@@ -436,8 +436,8 @@
       var item = layers[idx];
       var col = resolveSimColor(item.color, T, idx);
       var t3 = triTone(col);
-      var shrink = idx === 0 && o.taper ? 0.88 : 1;
-      var sw = 3.2 * shrink, sd = 3.2 * shrink;
+      var shrink = idx === 0 && o.taper ? 0.90 : 1;
+      var sw = 2.75 * shrink, sd = 2.75 * shrink;
 
       var wrap = el('g', { opacity: '0' });
       var box = isoBoxSvg(ox, oy, k, -sw / 2, -sd / 2, 0, sw, sd, slabThick, t3);
@@ -515,24 +515,24 @@
 
     function setProgress(p) {
       var cl = clamp01(p);
-      // Phase 1 (0..0.72): slabs appear bottom->top & explode upward along Z; Phase 2: hold crisp
-      var expT = eio(seg(cl, 0.08, 0.72));
-      var curStep = lerp(baseStep * 0.65, explodeStep, expT);
+      // Phase 1 (0..0.58): slabs appear bottom->top & explode upward along Z with full crisp opacity by p=0.58; Phase 2: hold crisp
+      var expT = eio(seg(cl, 0.05, 0.56));
+      var curStep = lerp(baseStep * 0.85, explodeStep, expT);
 
       slabNodes.forEach(function (sn, i) {
-        var appearStart = 0.04 + sn.stackOrder * (0.44 / Math.max(1, n));
-        var loc = eo(seg(cl, appearStart, appearStart + 0.24));
+        var appearStart = 0.02 + sn.stackOrder * (0.30 / Math.max(1, n));
+        var loc = eo(seg(cl, appearStart, appearStart + 0.16));
         var zUnits = sn.stackOrder * curStep;
         var liftPx = zUnits * k;
-        var dropOffset = (1 - loc) * 28;
+        var dropOffset = (1 - loc) * 20;
         sn.g.setAttribute('opacity', loc > 0.01 ? loc.toFixed(3) : '0');
         sn.g.setAttribute('transform', 'translate(0,' + (-liftPx - dropOffset).toFixed(1) + ')');
 
         var pn = pinNodes[i];
-        var pinLoc = eo(seg(cl, appearStart + 0.12, appearStart + 0.34));
+        var pinLoc = eo(seg(cl, appearStart + 0.08, appearStart + 0.24));
         var ax = sn.anchorBase[0];
         var ay = sn.anchorBase[1] - liftPx - dropOffset;
-        var elbowX = 286;
+        var elbowX = 280;
         pn.g.setAttribute('opacity', pinLoc > 0.01 ? pinLoc.toFixed(3) : '0');
         pn.dotOuter.setAttribute('cx', ax.toFixed(1));
         pn.dotOuter.setAttribute('cy', ay.toFixed(1));

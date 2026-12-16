@@ -1062,9 +1062,9 @@ export async function compileElkDiagramToH5(
             </defs>
             <g id="${idPrefix}elk-camera">
               ${groupsSvg}
-              ${edgesSvg}
               ${groupHeadersSvg}
               ${nodesSvg}
+              ${edgesSvg}
             </g>
           </svg>`;
 
@@ -1113,6 +1113,8 @@ export async function compileElkDiagramToH5(
     ? `<div class="elk-footnote" id="elk-footnote"><span class="elk-fn-dot" style="background:${theme.accent};"></span><span>${escapeXml(spec.footnote)}</span></div>`
     : '';
 
+  const isWideStacked = hasNotes && landPass.vbW / Math.max(1, landPass.vbH) > 1.95;
+  const noteCols = Math.max(1, Math.min(3, (spec.notes ?? []).length || 1));
   const titleWordsHtml = spec.title
     .trim()
     .split(/\s+/)
@@ -1169,8 +1171,8 @@ export async function compileElkDiagramToH5(
       width: 100%; align-self: stretch;
       flex: 1; min-height: 0;
       display: grid;
-      grid-template-columns: ${hasNotes ? 'minmax(0, 1.72fr) minmax(225px, 0.86fr)' : 'minmax(0, 1fr)'};
-      gap: 18px;
+      grid-template-columns: ${isWideStacked ? 'minmax(0, 1fr)' : hasNotes ? 'minmax(0, 1.72fr) minmax(225px, 0.86fr)' : 'minmax(0, 1fr)'};
+      ${isWideStacked ? 'grid-template-rows: minmax(0, 1fr) auto; gap: 14px;' : 'gap: 18px;'}
       align-items: stretch;
     }
     .elk-canvas-wrap {
@@ -1203,8 +1205,9 @@ export async function compileElkDiagramToH5(
       visibility: hidden !important; opacity: 0 !important; pointer-events: none !important;
     }
     .elk-notes {
-      display: flex; flex-direction: column; justify-content: center;
-      gap: 16px; padding: 4px 2px;
+      ${isWideStacked
+        ? `display: grid; grid-template-columns: repeat(${noteCols}, minmax(0, 1fr)); gap: 16px; align-items: start; padding: 2px 2px;`
+        : 'display: flex; flex-direction: column; justify-content: center; gap: 16px; padding: 4px 2px;'}
     }
     .elk-note {
       border-left: 3px solid ${theme.accent};

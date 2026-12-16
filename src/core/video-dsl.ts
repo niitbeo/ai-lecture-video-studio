@@ -8265,8 +8265,31 @@ export function sanitizeH5Html(rawHtml: string): string {
       }
     } catch (_) {}
   }
+  function polishArrowMarkers() {
+    if (document.body && document.body.hasAttribute('data-dsl-skin')) return;
+    document.querySelectorAll('svg marker').forEach(function(mk) {
+      try {
+        var refX = parseFloat(mk.getAttribute('refX') || '0');
+        var vb = (mk.getAttribute('viewBox') || '').trim().split(/[\s,]+/).map(parseFloat);
+        var path = mk.querySelector('path, polygon');
+        if (!path || !Number.isFinite(refX) || refX >= 6.5) return;
+        var vbW = vb.length === 4 && vb[2] >= 8 && vb[2] <= 12 ? vb[2] : 10;
+        if (vbW >= 8 && vbW <= 12) {
+          mk.setAttribute('refX', '7.0');
+          var id = mk.getAttribute('id');
+          if (id) {
+            document.querySelectorAll('[marker-end*="#' + id + '"], .flow-path').forEach(function(p) {
+              if ((p.getAttribute('stroke-linecap') || '') === 'round') {
+                p.setAttribute('stroke-linecap', 'butt');
+              }
+            });
+          }
+        }
+      } catch (_) {}
+    });
+  }
   window.addEventListener('DOMContentLoaded', function() {
-    setTimeout(function() { autoFitSvgNodeBoxes(); autoFitPortraitStage(); }, 60);
+    setTimeout(function() { polishArrowMarkers(); autoFitSvgNodeBoxes(); autoFitPortraitStage(); }, 60);
   });
   window.addEventListener('load', function() {
     setTimeout(function() { autoFitSvgNodeBoxes(); autoFitPortraitStage(); }, 140);
