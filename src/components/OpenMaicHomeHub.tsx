@@ -632,6 +632,43 @@ const ECON_CHAPTER_PRESETS: ReadonlyArray<{
   },
 ];
 
+const ECON_CLO_PRESETS: ReadonlyArray<{
+  id: string;
+  courseCode: string;
+  programTag: string;
+  title: string;
+  cloSummary: string;
+  prompt: string;
+}> = [
+  {
+    id: 'dau-clo-fac302',
+    courseCode: 'FAC302',
+    programTag: 'Kế toán · 7340301',
+    title: 'Kế toán tài chính doanh nghiệp 1 (Chi phí & Giá thành)',
+    cloSummary: 'CLO1–4 · TK 621/622/627 → 154 → 155 · Công thức giá thành Z · Chỉ tiêu BCTC',
+    prompt:
+      'Tạo bài giảng đại học chuẩn đầu ra học phần (CLO) cho sinh viên ngành Kế toán tổng hợp (CTĐT 7340301 · Khóa K26 · ĐH Kiến trúc Đà Nẵng): Môn học FAC302 — Kế toán tài chính doanh nghiệp 1 (3 TC · HK3). Bám sát chuẩn CLO1–CLO4: (1) Phân biệt khái niệm chi phí sản xuất và giá thành sản phẩm, quy trình tính giá thành; (2) Hạch toán nghiệp vụ tập hợp 3 khoản mục chi phí theo chế độ kế toán hiện hành (TK 621 NVL trực tiếp, TK 622 Nhân công trực tiếp, TK 627 Chi phí sản xuất chung) kết chuyển sang TK 154 Chi phí SXKD dở dang và nhập kho thành phẩm TK 155 bằng ví dụ số liệu thực tế; (3) Tính chính xác tổng giá thành Z = Dđk + C − Dck và giá thành đơn vị; (4) Đọc ý nghĩa chỉ tiêu Hàng tồn kho (Bảng CĐKT) và Giá vốn hàng bán (Báo cáo KQKD) trên Báo cáo tài chính.',
+  },
+  {
+    id: 'dau-clo-cof306',
+    courseCode: 'COF306',
+    programTag: 'Tài chính - NH · 7340201',
+    title: 'Tài chính doanh nghiệp (Nguồn vốn, WACC & Quyết định tài chính)',
+    cloSummary: 'CLO2–4 · 3 Quyết định tài chính · Chi phí vốn WACC · Đòn bẩy & Phân tích BCTC',
+    prompt:
+      'Tạo bài giảng đại học chuẩn đầu ra học phần (CLO) cho sinh viên ngành Tài chính - Ngân hàng (CTĐT 7340201 · Khóa K26 · ĐH Kiến trúc Đà Nẵng): Môn học COF306 — Tài chính doanh nghiệp (4 TC · HK5). Bám sát chuẩn CLO2–CLO4: (1) Bản chất doanh nghiệp và 3 quyết định tài chính cốt lõi (Đầu tư – Tài trợ – Phân phối lợi nhuận) gắn với mục tiêu tối đa hóa giá trị cổ đông; (2) Cơ cấu nguồn vốn (Nợ vay vs Vốn chủ sở hữu), lá chắn thuế từ lãi vay và cách tính chi phí sử dụng vốn bình quân gia quyền WACC bằng số liệu minh họa cụ thể; (3) Phân tích Báo cáo tài chính qua hệ thống chỉ số thanh khoản, đòn bẩy nợ, ROA/ROE (mô hình DuPont); (4) So sánh và lựa chọn phương án tài trợ tối ưu, tránh bẫy lạm dụng đòn bẩy tài chính.',
+  },
+  {
+    id: 'dau-clo-log304',
+    courseCode: 'LOG304',
+    programTag: 'Logistics & SCM · 7510605',
+    title: 'Logistics (6 Hoạt động cốt lõi, EOQ, Vận tải & Vị trí kho)',
+    cloSummary: 'CLO1–4 · Logistics vs SCM · 1PL–5PL · Dự trữ EOQ · 5 Phương thức vận tải & Kho bãi',
+    prompt:
+      'Tạo bài giảng đại học chuẩn đầu ra học phần (CLO) cho sinh viên ngành Logistics và Quản lý chuỗi cung ứng (CTĐT 7510605 · Khóa K26 · ĐH Kiến trúc Đà Nẵng): Môn học LOG304 — Logistics (3 TC · HK2). Bám sát chuẩn CLO1–CLO4: (1) Khái niệm, vai trò, phân loại 1PL–5PL và phân biệt Logistics với Quản lý chuỗi cung ứng (SCM); (2) 6 hoạt động logistics cốt lõi (dịch vụ khách hàng, quản trị dự trữ, kho bãi, vận tải, bao bì, hệ thống thông tin) và đánh đổi chi phí (Cost Trade-off); (3) Vận dụng mô hình lượng đặt hàng kinh tế EOQ giải bài toán dự trữ, so sánh 5 phương thức vận tải (Đường bộ, Đường biển, Đường sắt, Hàng không, Đường ống) theo chi phí–tốc độ–độ tin cậy và phương pháp trọng tâm chọn vị trí kho; (4) Phân tích thực trạng chi phí logistics và đề xuất giải pháp cải tiến cho doanh nghiệp.',
+  },
+];
+
 interface ItPresetGroup {
   groupId: 'network' | 'programming' | 'ai';
   badge: string;
@@ -3087,6 +3124,63 @@ export function OpenMaicHomeHub({
                         ))}
                       </div>
                     )}
+                  </div>
+
+                  {/* DAU K26 Published CLO Cards — Economics / Accounting / Finance / Logistics */}
+                  <div
+                    className="mt-2.5 pt-2.5 border-t"
+                    style={{ borderColor: 'var(--border-subtle)' }}
+                  >
+                    <div className="flex items-center justify-between gap-2 mb-1.5">
+                      <span
+                        className="text-[10.5px] font-bold uppercase tracking-wide"
+                        style={{ color: '#0F766E' }}
+                      >
+                        CHUẨN CLO · DAU K26 (Kế toán 7340301 · Tài chính - NH 7340201 · Logistics 7510605)
+                      </span>
+                      <span className="text-[10px]" style={{ color: 'var(--ink-muted)' }}>
+                        Bám sát Đề cương đã ban hành K26
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
+                      {ECON_CLO_PRESETS.map((clo) => (
+                        <button
+                          key={clo.id}
+                          type="button"
+                          onClick={() => {
+                            applyPromptTemplateText(clo.prompt);
+                            setShowEconPresets(false);
+                          }}
+                          className="text-left rounded-lg border px-2.5 py-2 transition hover:shadow-xs"
+                          style={{
+                            background: 'rgba(13, 148, 136, 0.05)',
+                            borderColor: 'rgba(13, 148, 136, 0.25)',
+                          }}
+                          title={clo.prompt}
+                        >
+                          <div className="flex items-center gap-1.5 mb-0.5 flex-wrap">
+                            <span
+                              className="rounded px-1.5 py-0.5 text-[9.5px] font-extrabold"
+                              style={{ background: '#0F766E', color: '#FFFFFF' }}
+                            >
+                              {clo.courseCode}
+                            </span>
+                            <span
+                              className="text-[9.5px] font-semibold"
+                              style={{ color: '#0F766E' }}
+                            >
+                              {clo.programTag}
+                            </span>
+                          </div>
+                          <div className="text-[11px] font-bold leading-snug" style={{ color: 'var(--ink-primary)' }}>
+                            {clo.title}
+                          </div>
+                          <div className="text-[10px] leading-snug mt-0.5" style={{ color: 'var(--ink-muted)' }}>
+                            {clo.cloSummary}
+                          </div>
+                        </button>
+                      ))}
+                    </div>
                   </div>
                 </div>
               );
