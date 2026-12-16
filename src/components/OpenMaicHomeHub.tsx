@@ -286,6 +286,43 @@ const ENG_CIVIL_TOURISM_CHAPTER_PRESETS: ReadonlyArray<{
   },
 ];
 
+const ENG_CIVIL_TOURISM_CLO_PRESETS: ReadonlyArray<{
+  id: string;
+  courseCode: string;
+  programTag: string;
+  title: string;
+  cloSummary: string;
+  prompt: string;
+}> = [
+  {
+    id: 'dau-clo-fou216',
+    courseCode: 'FOU216',
+    programTag: 'Kỹ thuật XD · 7580201',
+    title: 'Nền và Móng (Cơ học đất, Móng nông & Móng sâu)',
+    cloSummary: 'CLO1–3,6–7 · Địa tầng & Mực nước ngầm · Móng nông vs Móng cọc · Kiểm tra p ≤ R & Lún S',
+    prompt:
+      'Tạo bài giảng đại học chuẩn đầu ra học phần (CLO) cho sinh viên ngành Kỹ thuật Xây dựng (CTĐT 7580201 · Khóa K26 · ĐH Kiến trúc Đà Nẵng): Môn học FOU216 — Nền và Móng (3 TC · HK5). Bám sát chuẩn CLO1, CLO2, CLO3, CLO6, CLO7: (1) Kiến thức nền tảng cơ học đất nền móng và sức chịu tải của nền đất (cắt trượt, ứng suất hữu hiệu); (2) Phân tích tải trọng công trình và đọc mặt cắt địa chất công trình (lớp đất yếu, tầng đất tốt chịu lực, mực nước ngầm); (3) So sánh nguyên lý làm việc và phạm vi áp dụng của Móng nông (móng đơn, móng băng, móng bè) với Móng sâu (móng cọc truyền tải qua ma sát thành và sức kháng mũi); (4) Hai điều kiện kiểm tra bắt buộc khi thiết kế móng (áp lực đáy móng p_max ≤ R và độ lún giới hạn S ≤ S_gh) qua ví dụ số liệu cụ thể, bẫy thiết kế lún lệch, và ứng dụng phần mềm Plaxis / Geo5 / SAP2000.',
+  },
+  {
+    id: 'dau-clo-icn301',
+    courseCode: 'ICN301',
+    programTag: 'Điện - Điện tử · 7510301',
+    title: 'Mạng truyền thông công nghiệp & SCADA',
+    cloSummary: 'CLO1–4 · Kim tự tháp tự động hóa · Modbus/PROFIBUS/CAN/Ethernet · Kiến trúc SCADA & HMI',
+    prompt:
+      'Tạo bài giảng đại học chuẩn đầu ra học phần (CLO) cho sinh viên ngành Công nghệ Kỹ thuật Điện, Điện tử (CTĐT 7510301 · Khóa K26 · ĐH Kiến trúc Đà Nẵng): Môn học ICN301 — Mạng truyền thông công nghiệp và SCADA (2 TC · HK7). Bám sát chuẩn CLO1–CLO4: (1) Tổng quan Kim tự tháp Tự động hóa nhà máy (Field/Cảm biến → Control PLC → Supervisory SCADA → Enterprise MES/ERP) và đặc thù thời gian thực, chống nhiễu của mạng công nghiệp; (2) So sánh cơ chế truyền tin và sơ đồ ứng dụng các chuẩn công nghiệp phổ biến: Modbus RTU (RS-485 Master–Slave), PROFIBUS, CANbus và Industrial Ethernet / Modbus TCP/IP; (3) Cấu trúc chức năng hệ thống SCADA (RTU/PLC hiện trường → Kênh truyền thông → SCADA Server & Historian → Trạm giám sát HMI); (4) Nguyên tắc thiết kế giao diện giám sát HMI chuẩn công nghiệp (trạng thái van/bơm, phân cấp màu cảnh báo, đồ thị xu hướng thời gian thực) và lỗi cần tránh khi triển khai nhà máy.',
+  },
+  {
+    id: 'dau-clo-foo334',
+    courseCode: 'FOO334',
+    programTag: 'Du lịch & Lữ hành · 7810103',
+    title: 'Nghiệp vụ Lễ tân (Guest Cycle, Upselling & Xử lý L.A.S.T)',
+    cloSummary: 'CLO2–5 · 4 Giai đoạn Guest Cycle · Bán phòng & Upselling/RevPAR · Xử lý phàn nàn L.A.S.T',
+    prompt:
+      'Tạo bài giảng đại học chuẩn đầu ra học phần (CLO) cho sinh viên ngành Quản trị Dịch vụ Du lịch và Lữ hành (CTĐT 7810103 · Khóa K26 · ĐH Kiến trúc Đà Nẵng): Môn học FOO334 — Nghiệp vụ Lễ tân (3 TC · HK3). Bám sát chuẩn CLO2–CLO5: (1) Vai trò trung tâm của Bộ phận Tiền sảnh (Front Office) là bộ mặt và đầu mối điều phối khách sạn; (2) Chu trình phục vụ khách 4 giai đoạn chuẩn quốc tế (Guest Cycle: Trước khi đến & Đặt phòng → Đăng ký Check-in → Phục vụ trong thời gian lưu trú → Thanh toán & Tiễn khách Check-out); (3) Kỹ năng bán phòng trực tiếp, phân biệt Upselling (nâng hạng phòng) với Cross-selling (bán kèm dịch vụ) và tác động trực tiếp đến ADR & RevPAR qua số liệu minh họa; (4) Quy trình xử lý phàn nàn khách hàng 4 bước chuẩn L.A.S.T (Listen – Apologize – Solve – Thank) và tình huống xử lý overbooking tinh tế, kết hợp 1–2 ảnh thực tế sảnh lễ tân khách sạn khi phù hợp.',
+  },
+];
+
 interface ArchDesignPresetGroup {
   groupId: 'architecture' | 'interior' | 'graphic';
   badge: string;
@@ -3653,6 +3690,63 @@ export function OpenMaicHomeHub({
                         ))}
                       </div>
                     )}
+                  </div>
+
+                  {/* DAU K26 Published CLO Cards — Civil / Electrical / Tourism */}
+                  <div
+                    className="mt-2.5 pt-2.5 border-t"
+                    style={{ borderColor: 'var(--border-subtle)' }}
+                  >
+                    <div className="flex items-center justify-between gap-2 mb-1.5">
+                      <span
+                        className="text-[10.5px] font-bold uppercase tracking-wide"
+                        style={{ color: '#0369A1' }}
+                      >
+                        CHUẨN CLO · DAU K26 (Xây dựng 7580201 · Điện-ĐT 7510301 · Du lịch 7810103)
+                      </span>
+                      <span className="text-[10px]" style={{ color: 'var(--ink-muted)' }}>
+                        Bám sát Đề cương đã ban hành K26
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
+                      {ENG_CIVIL_TOURISM_CLO_PRESETS.map((clo) => (
+                        <button
+                          key={clo.id}
+                          type="button"
+                          onClick={() => {
+                            applyPromptTemplateText(clo.prompt);
+                            setShowEngCivilTourismPresets(false);
+                          }}
+                          className="text-left rounded-lg border px-2.5 py-2 transition hover:shadow-xs"
+                          style={{
+                            background: 'rgba(2, 132, 199, 0.05)',
+                            borderColor: 'rgba(2, 132, 199, 0.25)',
+                          }}
+                          title={clo.prompt}
+                        >
+                          <div className="flex items-center gap-1.5 mb-0.5 flex-wrap">
+                            <span
+                              className="rounded px-1.5 py-0.5 text-[9.5px] font-extrabold"
+                              style={{ background: '#0369A1', color: '#FFFFFF' }}
+                            >
+                              {clo.courseCode}
+                            </span>
+                            <span
+                              className="text-[9.5px] font-semibold"
+                              style={{ color: '#0369A1' }}
+                            >
+                              {clo.programTag}
+                            </span>
+                          </div>
+                          <div className="text-[11px] font-bold leading-snug" style={{ color: 'var(--ink-primary)' }}>
+                            {clo.title}
+                          </div>
+                          <div className="text-[10px] leading-snug mt-0.5" style={{ color: 'var(--ink-muted)' }}>
+                            {clo.cloSummary}
+                          </div>
+                        </button>
+                      ))}
+                    </div>
                   </div>
                 </div>
               );

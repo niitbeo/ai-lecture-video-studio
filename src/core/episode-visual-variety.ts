@@ -682,7 +682,13 @@ export function detectBeatDomainSimCandidates(
   ) {
     push('PhysicsViz.oscilloscope');
   }
-  if (/dầm chịu|mô-?men uốn|lực cắt|độ võng|sức bền vật liệu/i.test(t) && subjectEngineAllowed('PhysicsViz.beamStress',t)) push('PhysicsViz.beamStress');
+  if (
+    !/móng\s*(?:đơn|băng|bè|cọc|nông|sâu)|chống chọc thủng|áp lực đáy móng|chân cột/i.test(t) &&
+    /dầm chịu|mô-?men uốn|lực cắt|độ võng|sức bền vật liệu/i.test(t) &&
+    subjectEngineAllowed('PhysicsViz.beamStress', t)
+  ) {
+    push('PhysicsViz.beamStress');
+  }
   if (
     !/tổng kết|khép lại|ứng dụng vào đồ án|đồ án kiến trúc|quy trình thiết kế|kiểm tra cấu tạo/i.test(t) &&
     /véc-?tơ\s*lực|vectơ\s*lực|tổng hợp.*lực|lực đồng quy|quy tắc hình bình hành|hợp lực|phân tích lực|lực ma sát|mặt phẳng nghiêng|cân bằng tĩnh|lực căng dây|lực nâng.*lực cản/i.test(t)
@@ -2653,7 +2659,7 @@ export function planEpisodeVisualVariety(
     'PhysicsViz.pidStepResponse': 1,
     'PhysicsViz.bodePlot': 1,
     'PhysicsViz.powerGrid': 2,
-    'PhysicsViz.beamStress': 2,
+    'PhysicsViz.beamStress': 1,
     'PhysicsViz.vectorDiagram': 1,
     'CivilViz.rebarSection': 2,
     'CivilViz.roadSection': 2,
