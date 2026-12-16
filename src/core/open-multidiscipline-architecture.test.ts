@@ -373,6 +373,24 @@ describe('Open Multi-Discipline Architecture (7 Core Skins + 24 Auto Sim Librari
     );
     expect(todCandidates).toContain('GeoViz.urbanZoning');
 
+    // Anti-hijack guards: non-residential roof/auditorium plans, auditorium acoustic treatment,
+    // urban planning overview/closing, and architectural studio checklists MUST NOT be hijacked into mismatched widgets!
+    expect(
+      detectBeatDomainSimCandidates('Mái bằng và độ dốc thoát nước 1.5–2% về phễu thu nước mái trên mặt bằng mái'),
+    ).not.toContain('InteriorViz.floorPlan');
+    expect(
+      detectBeatDomainSimCandidates('Hình khối mặt bằng giảng đường hình quạt phản xạ sóng âm tới hàng ghế cuối'),
+    ).not.toContain('InteriorViz.floorPlan');
+    expect(
+      detectBeatDomainSimCandidates('Trước và sau xử lý hội trường: giảm chói lóa và gắn tấm hút âm chống dội âm'),
+    ).not.toContain('InteriorViz.lighting3d');
+    expect(
+      detectBeatDomainSimCandidates('Đô thị và bản chất quy hoạch đô thị trong phát triển bền vững'),
+    ).not.toContain('GeoViz.urbanZoning');
+    expect(
+      detectBeatDomainSimCandidates('Ứng dụng vào đồ án kiến trúc: tổng kết phân tích lực và kiểm tra cấu tạo'),
+    ).not.toContain('PhysicsViz.vectorDiagram');
+
     // 2. Floor functional zoning & Low-E glazing optics route to dedicated architectural engines
     expect(
       detectBeatDomainSimCandidates('Thiết kế liên hoàn tầng 1 phòng khách nối liền bếp ăn không vách ngăn'),

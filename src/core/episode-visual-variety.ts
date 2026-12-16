@@ -684,7 +684,10 @@ export function detectBeatDomainSimCandidates(
     push('PhysicsViz.oscilloscope');
   }
   if (/dầm chịu|mô-?men uốn|lực cắt|độ võng|sức bền vật liệu/i.test(t) && subjectEngineAllowed('PhysicsViz.beamStress',t)) push('PhysicsViz.beamStress');
-  if (/véc-?tơ\s*lực|vectơ\s*lực|tổng hợp.*lực|lực đồng quy|quy tắc hình bình hành|hợp lực|phân tích lực|lực ma sát|mặt phẳng nghiêng|cân bằng tĩnh|lực căng dây|lực nâng.*lực cản/i.test(t)) {
+  if (
+    !/tổng kết|khép lại|ứng dụng vào đồ án|đồ án kiến trúc|quy trình thiết kế|kiểm tra cấu tạo/i.test(t) &&
+    /véc-?tơ\s*lực|vectơ\s*lực|tổng hợp.*lực|lực đồng quy|quy tắc hình bình hành|hợp lực|phân tích lực|lực ma sát|mặt phẳng nghiêng|cân bằng tĩnh|lực căng dây|lực nâng.*lực cản/i.test(t)
+  ) {
     push('PhysicsViz.vectorDiagram');
   }
   if (
@@ -749,7 +752,12 @@ export function detectBeatDomainSimCandidates(
   if (/phân bổ ngân sách|cơ cấu dòng vốn|dòng chảy doanh thu|sankey/i.test(t)) push('FinanceViz.sankey');
 
   // 6. Geography, Urban Planning & Hospitality/Tourism (HospitalityViz + GeoViz)
+  const isNonResidentialFloorPlan =
+    /mái\s*(?:bằng|dốc|nhà)|thoát nước mái|độ dốc mái|phễu thu|giảng đường|hội trường|khán phòng|nhà hát|sóng âm|âm học|quang học|phản xạ âm|quy hoạch|đô thị/i.test(
+      t,
+    );
   const isInteriorFloorOrErgonomicTopic =
+    !isNonResidentialFloorPlan &&
     /mặt bằng\s*(?:nội thất|tầng|tổ chức không gian|phòng\s*(?:khách|ăn|ngủ|bếp))|bố trí\s*(?:mặt bằng|nội thất)|liên hoàn\s*tầng|công năng\s*tầng|phân chia\s*công năng|tam giác\s*(?:công năng\s*)?bếp|khoảng\s*(?:hở|kéo)\s*ghế|nhân trắc học|tỷ lệ\s*1\s*:\s*50|sofa.*bàn trà/i.test(
       t,
     );
@@ -758,9 +766,18 @@ export function detectBeatDomainSimCandidates(
     !isInteriorFloorOrErgonomicTopic &&
     /lô đất|thửa đất|nhà phố|nhà ống|biệt thự|nhà ở riêng lẻ|\b\d+\s*m[²2]\b|\b\d+\s*m\s*[x×]\s*\d+\s*m\b/i.test(t) &&
     !/\btod\b|ga metro|quy hoạch phân khu|quy hoạch chung đô thị|tổ hợp cao ốc|bóng đổ.*cao ốc/i.test(t);
+  const isUrbanOverviewOrClosing =
+    /bản chất quy hoạch|nhập môn|định nghĩa đô thị|tổng kết|khép lại|ứng dụng vào đồ án|đồ án quy hoạch|quy trình thiết kế/i.test(
+      t,
+    );
   if (isParcelOrLotScale && /mật độ xây dựng|khoảng lùi|diện tích xây dựng|chỉ giới|sân vườn|chừa thoáng/i.test(t)) {
     push('InteriorViz.lotSetback');
-  } else if (/phân khu đô thị|quy hoạch đô thị|quy hoạch phân khu|quy hoạch chung|\btod\b|bán kính đi bộ|ga metro|zoning/i.test(t)) {
+  } else if (
+    !isUrbanOverviewOrClosing &&
+    /\btod\b|đẳng thời|vòng (?:đồng thời|tiếp cận|đi bộ)|bán kính đi bộ|ga metro|mô hình nén|bản đồ phân khu|sơ đồ phân khu|zoning/i.test(
+      t,
+    )
+  ) {
     push('GeoViz.urbanZoning');
   }
   const isTableSettingTopic = /bài trí bàn tiệc|set[\s-]*up bàn(?:\s*ăn|\s*tiệc)?|fine-?dining|bàn tiệc\s*(?:âu|á)|tiệc âu|tiệc á/i.test(t);
@@ -936,13 +953,19 @@ export function detectBeatDomainSimCandidates(
   if (/lưới\s*(?:typography|bố cục|giao diện|áp phích|12\s*cột|8\s*cột|6\s*cột|4\s*cột)|(?:swiss|bauhaus|mobile)\s*(?:\d+-?column\s*)?grid|tỷ lệ chữ\s*modular|modular\s*scale|thang\s*(?:tỷ lệ|cỡ)\s*chữ|minor\s*third|major\s*third|giải phẫu chữ|cap[\s-]*height|x-?height|baseline.*(?:chữ|typography)/i.test(t)) {
     push('DesignViz.typeGrid');
   }
-  if (/nhiệt độ màu|kelvin|3000k|6500k|chiếu sáng nội thất/i.test(t)) push('InteriorViz.lighting3d');
+  if (
+    !/hội trường|giảng đường|khán phòng|nhà hát|âm học|hút âm|tiêu âm|dội âm|tán âm|vang âm/i.test(t) &&
+    /nhiệt độ màu|kelvin|3000k|6500k|chiếu sáng nội thất/i.test(t)
+  ) {
+    push('InteriorViz.lighting3d');
+  }
   const isHumanProportionCanon =
     /tỷ lệ\s*(?:cơ thể|con người|8\s*đầu|tám\s*đầu)|tỉ lệ\s*(?:cơ thể|con người|8\s*đầu|tám\s*đầu)|vitruvian|modulor|thước tỷ lệ người|giải phẫu\s*mỹ thuật|thiết kế nhân vật.*8\s*đầu/i.test(
       t,
     );
   if (
     !isHumanProportionCanon &&
+    !isNonResidentialFloorPlan &&
     /mặt bằng nội thất|bố trí mặt bằng|mặt bằng\s*phòng\s*(?:khách|ăn|ngủ|bếp)|bố trí\s*nội thất|tam giác bếp|khoảng\s*(?:hở|lùi|kéo)\s*ghế|nhân trắc học.*(?:phòng|nội thất|bếp|bàn|ghế|lối đi)|luồng giao thông phòng|liên hoàn tầng|công năng tầng|mặt bằng tầng|phân chia công năng|phòng khách.*bếp|phòng ngủ master/i.test(t)
   ) {
     push('InteriorViz.floorPlan');
@@ -950,7 +973,12 @@ export function detectBeatDomainSimCandidates(
   if (/kính low-?e|kính hộp|kính\s*2\s*lớp|kính cách nhiệt|phản xạ tia uv|cản tia uv|tia hồng ngoại.*kính|bức xạ nhiệt.*kính/i.test(t)) {
     push('InteriorViz.glazingOptics', 'MetaphorViz.prismFilter');
   }
-  if (/bảng vật liệu|bảng phối\s*(?:hợp\s*)?(?:chất liệu|vật liệu|\bcmf\b)|\bcmf\b.*(?:vật liệu|bề mặt|công nghiệp|lrv)|color[\s·-]*material[\s·-]*finish|moodboard\s*(?:vật liệu|nội thất|chất liệu)|hệ số phản xạ sáng|\blrv\b.*(?:vật liệu|bề mặt|nội thất|công nghiệp)|terrazzo|veneer|vật liệu hoàn thiện/i.test(t)) {
+  if (
+    !/tổng kết|khép lại|ứng dụng.*đồ án|đồ án kiến trúc|quy trình thiết kế/i.test(t) &&
+    /bảng vật liệu|bảng phối\s*(?:hợp\s*)?(?:chất liệu|vật liệu|\bcmf\b)|\bcmf\b.*(?:vật liệu|bề mặt|công nghiệp|lrv)|color[\s·-]*material[\s·-]*finish|moodboard\s*(?:vật liệu|nội thất|chất liệu)|hệ số phản xạ sáng|\blrv\b.*(?:vật liệu|bề mặt|nội thất|công nghiệp)|terrazzo|veneer|vật liệu hoàn thiện/i.test(
+      t,
+    )
+  ) {
     push('InteriorViz.materialBoard');
   }
   if (/mặt cắt thông gió|giếng trời|đối lưu không khí|thông gió ống khói|hiệu ứng ống khói/i.test(t)) push('InteriorViz.sectionCut');
@@ -2094,9 +2122,11 @@ export function planEpisodeVisualVariety(
       preferredSimEngine = 'custom-svg-metaphor';
     } else if (candidateTools.length > 0) {
       let bestEngScore = -Infinity;
+      let bestSemanticBonus = -Infinity;
       for (let tIdx = 0; tIdx < candidateTools.length; tIdx++) {
         const eng = candidateTools[tIdx];
-        let eScore = 10 - (engineUsageCount.get(eng) ?? 0) * 6 + scoreEngineSemanticBonus(eng);
+        const semBonus = scoreEngineSemanticBonus(eng);
+        let eScore = 10 - (engineUsageCount.get(eng) ?? 0) * 6 + semBonus;
         // Cross-project freshness penalty: rotate away from general engines already shown in the user's recent 2-3 lectures!
         const priorUses = priorEngineCounts.get(eng) ?? 0;
         if (priorUses > 0 && !domainCandidateSet.has(eng)) {
@@ -2106,8 +2136,15 @@ export function planEpisodeVisualVariety(
         eScore += (((i + episodeOrdinal * 3) + tIdx * 5) % Math.max(1, candidateTools.length + 2)) * 0.32;
         if (eScore > bestEngScore) {
           bestEngScore = eScore;
+          bestSemanticBonus = semBonus;
           preferredSimEngine = eng;
         }
+      }
+      // Anti-hijack creativity guard: if NO specialized domain simulator AND NO general metaphor widget
+      // actually matches this beat's semantics (bestSemanticBonus <= 0), DO NOT force an unrelated
+      // pre-baked widget (like `MetaphorViz.prismFilter` or `EditorialViz.venn`) — unleash bespoke SVG + GSAP!
+      if (unbannedDomainCandidates.length === 0 && !validEngineHint && bestSemanticBonus <= 0) {
+        preferredSimEngine = 'custom-svg-metaphor';
       }
     }
     assignedPrimaryEngines[i] = preferredSimEngine || null;
@@ -2528,6 +2565,10 @@ export function planEpisodeVisualVariety(
     'AlgoViz.packetEncap': 2,
     'SimViz.isoStack': 1,
     'MetaphorViz.balanceScale': 1,
+    'MetaphorViz.prismFilter': 1,
+    'MetaphorViz.splitArena': 1,
+    'MetaphorViz.xrayDiff': 1,
+    'EditorialViz.venn': 1,
     'FinanceViz.incoterms': 2,
     'FinanceViz.npvCashflow': 2,
     'FinanceViz.tAccountLedger': 2,
@@ -2539,10 +2580,11 @@ export function planEpisodeVisualVariety(
     'DesignViz.colorWheel': 2,
     'DesignViz.typeGrid': 2,
     'InteriorViz.sectionCut': 1,
-    'InteriorViz.lighting3d': 2,
+    'InteriorViz.lighting3d': 1,
     'InteriorViz.glazingOptics': 1,
     'InteriorViz.materialBoard': 2,
-    'InteriorViz.floorPlan': 2,
+    'InteriorViz.floorPlan': 1,
+    'InteriorViz.lotSetback': 1,
     'PhysicsViz.circuit': 2,
     'PhysicsViz.oscilloscope': 2,
     'PhysicsViz.hBridge': 2,
@@ -2553,6 +2595,7 @@ export function planEpisodeVisualVariety(
     'PhysicsViz.bodePlot': 1,
     'PhysicsViz.powerGrid': 2,
     'PhysicsViz.beamStress': 2,
+    'PhysicsViz.vectorDiagram': 1,
     'CivilViz.rebarSection': 2,
     'CivilViz.roadSection': 2,
     'CivilViz.intersectionSim': 1,
@@ -2561,6 +2604,7 @@ export function planEpisodeVisualVariety(
     'ProjectViz.evmCurve': 2,
     'ProjectViz.boqTable': 2,
     'GeoViz.mount': 2,
+    'GeoViz.urbanZoning': 1,
     'HospitalityViz.tourCosting': 2,
     'HospitalityViz.revparKpi': 2,
     'HospitalityViz.tableSetting': 2,
