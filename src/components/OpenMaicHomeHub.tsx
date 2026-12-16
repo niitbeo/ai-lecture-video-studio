@@ -134,6 +134,149 @@ const MULTIDISCIPLINE_PROMPT_TEMPLATES: ReadonlyArray<{
     template:
       'Bài giảng Khối ngành Kinh tế trực quan về [Chủ đề của bạn]: trực quan hóa dòng tiền, tài khoản Nợ–Có, biểu đồ chỉ số tài chính hoặc luồng chuỗi cung ứng bằng sơ đồ & biểu đồ động sắc nét, gắn với số liệu/tình huống doanh nghiệp thực tế và tổng kết nguyên lý cốt lõi.',
   },
+  {
+    id: 'arch-interior-design',
+    label: 'Kiến trúc · Nội thất · Thiết kế Đồ họa',
+    hintVi: 'Chọn nhanh 9 mẫu bài giảng Kiến trúc, Thiết kế Nội thất, Thiết kế Đồ họa + bài giảng theo chương',
+    template:
+      'Bài giảng Kiến trúc – Nội thất – Thiết kế Đồ họa trực quan về [Chủ đề của bạn]: phân tích mặt bằng/mặt cắt kỹ thuật, tỷ lệ bố cục, ánh sáng – thông gió – màu sắc và ví dụ công trình/sản phẩm thực tế kết hợp hình ảnh sắc nét.',
+  },
+];
+
+interface ArchDesignPresetGroup {
+  groupId: 'architecture' | 'interior' | 'graphic';
+  badge: string;
+  labelVi: string;
+  accentHex: string;
+  presets: ReadonlyArray<{
+    id: string;
+    title: string;
+    subtitle: string;
+    prompt: string;
+  }>;
+}
+
+const ARCH_DESIGN_PROMPT_GROUPS: readonly ArchDesignPresetGroup[] = [
+  {
+    groupId: 'architecture',
+    badge: 'KT',
+    labelVi: 'Kiến trúc (3 mẫu)',
+    accentHex: '#0F766E',
+    presets: [
+      {
+        id: 'arch-ventilation-facade',
+        title: 'Thông gió Tự nhiên, Che nắng & Mặt cắt Nhà cao tầng',
+        subtitle: 'Hiệu ứng ống khói · Lam chắn nắng · Lõi kết cấu & sàn',
+        prompt:
+          'Bài giảng Nguyên lý Thiết kế Kiến trúc: Cơ chế Thông gió tự nhiên (thông gió xuyên phòng & hiệu ứng ống khói), giải pháp lam che nắng mặt đứng theo hướng nắng và mặt cắt phân tầng kết cấu nhà cao tầng nhiệt đới. Kết hợp sơ đồ luồng gió đối lưu, bóc tách cấu tạo vỏ bao che và ví dụ công trình kiến trúc xanh thực tế.',
+      },
+      {
+        id: 'arch-zoning-circulation',
+        title: 'Phân khu Chức năng, Lưới cột & Giao thông Mặt bằng',
+        subtitle: 'Không gian công cộng/riêng tư · Trục giao thông · Tỷ lệ',
+        prompt:
+          'Bài giảng Tổ chức Không gian Kiến trúc: Nguyên lý phân khu chức năng (vùng động – vùng tĩnh, không gian công cộng – bán công cộng – riêng tư), tổ chức hệ lưới cột kết cấu và mạch giao thông ngang/đứng trên mặt bằng công trình. Đối chiếu mặt bằng tổ chức hợp lý với lỗi cắt chéo luồng di chuyển thường gặp.',
+      },
+      {
+        id: 'arch-tropical-sun-wind',
+        title: 'Kiến trúc Nhiệt đới Bền vững & Quỹ đạo Nắng – Gió',
+        subtitle: 'Góc nắng hạ/đông chí · Vi khí hậu · Tiết kiệm năng lượng',
+        prompt:
+          'Bài giảng Kiến trúc Sinh khí hậu & Bền vững: Phân tích tác động của quỹ đạo mặt trời (hạ chí – đông chí) và hướng gió chủ đạo đến định hướng công trình nhiệt đới gió mùa. Trình bày các chiến lược thiết kế thụ động (khoảng lùi, hiên sâu, giếng trời, tường hai lớp, cây xanh mặt đứng) và so sánh mức giảm tải nhiệt điều hòa.',
+      },
+    ],
+  },
+  {
+    groupId: 'interior',
+    badge: 'NT',
+    labelVi: 'Thiết kế Nội thất (3 mẫu)',
+    accentHex: '#B45309',
+    presets: [
+      {
+        id: 'int-color-lighting-3layers',
+        title: 'Quy tắc Phối màu 60–30–10 & Ánh sáng 3 Lớp Nội thất',
+        subtitle: 'Tỷ lệ màu · Ambient / Task / Accent · Nhiệt độ màu Kelvin',
+        prompt:
+          'Bài giảng Thiết kế Nội thất: Quy tắc phối màu 60–30–10 (60% nền chủ đạo, 30% nội thất bổ trợ, 10% điểm nhấn) kết hợp nguyên lý chiếu sáng 3 lớp (Ánh sáng tổng thể Ambient, Ánh sáng chức năng Task, Ánh sáng nhấn Accent) và thang nhiệt độ màu Kelvin (2700K ấm – 4000K trung tính – 6000K lạnh) ứng dụng trong không gian phòng khách và làm việc thực tế.',
+      },
+      {
+        id: 'int-ergonomics-kitchen',
+        title: 'Nhân trắc học, Tam giác Bếp & Mặt bằng Căn hộ',
+        subtitle: 'Tam giác Bếp–Rửa–Tủ lạnh · Lối đi chuẩn · Tối ưu công năng',
+        prompt:
+          'Bài giảng Nhân trắc học & Bố trí Nội thất: Nguyên lý Tam giác làm việc trong nhà bếp (Bếp nấu – Chậu rửa – Tủ lạnh với tổng chu vi chuẩn 4–7m), kích thước nhân trắc học cho lối đi, bàn ăn, sofa và cách quy hoạch mặt bằng căn hộ nhỏ không gian mở. So sánh bố cục bếp chữ L, chữ U, song song và các lỗi cản trở giao thông.',
+      },
+      {
+        id: 'int-styles-materials',
+        title: 'So sánh Phong cách Nội thất: Hiện đại, Japandi & Industrial',
+        subtitle: 'Bảng vật liệu · Không gian âm · Cảm xúc & Ánh sáng',
+        prompt:
+          'Bài giảng Phong cách & Vật liệu Nội thất: Phân tích và đối chiếu 3 phong cách nội thất tiêu biểu — Hiện đại (Modern), Japandi (Nhật – Bắc Âu) và Công nghiệp (Industrial) qua 4 trụ cột: bảng vật liệu chủ đạo (gỗ sáng, đá mờ, bê tông trần, kim loại đen), bảng màu, đường nét hình học và cách xử lý ánh sáng tự nhiên.',
+      },
+    ],
+  },
+  {
+    groupId: 'graphic',
+    badge: 'ĐH',
+    labelVi: 'Thiết kế Đồ họa (3 mẫu)',
+    accentHex: '#BE185D',
+    presets: [
+      {
+        id: 'gfx-grid-hierarchy-typo',
+        title: 'Lưới Tỷ lệ Vàng, Phân cấp Thị giác & Typography',
+        subtitle: 'Grid 12 cột · F/Z-Pattern · Cỡ chữ, Khoảng trắng & Dẫn mắt',
+        prompt:
+          'Bài giảng Nguyên lý Thiết kế Đồ họa: Hệ lưới bố cục (Grid 12 cột & Tỷ lệ vàng 1:1.618), Phân cấp Thị giác (Visual Hierarchy) điều hướng mắt người xem theo quy luật F-Pattern và Z-Pattern, kết hợp nghệ thuật Typography (tương phản kích thước, độ dày nét, khoảng cách dòng và không gian âm). Đối chiếu poster rối mắt với bố cục chuẩn chuyên nghiệp.',
+      },
+      {
+        id: 'gfx-color-wcag-brand',
+        title: 'Lý thuyết Màu sắc, Tương phản WCAG & CMYK vs RGB',
+        subtitle: 'Bánh xe màu · Bổ túc/Tương đồng · Tương phản 4.5:1 · In ấn/Số',
+        prompt:
+          'Bài giảng Màu sắc trong Thiết kế Đồ họa: Cấu trúc bánh xe màu (Hue, Saturation, Value), 4 hòa sắc cốt lõi (Đơn sắc, Tương đồng, Bổ túc, Bộ ba Triadic), tiêu chuẩn tương phản dễ đọc WCAG (>= 4.5:1) và sự khác biệt bản chất giữa hệ màu cộng RGB (màn hình) với hệ màu trừ CMYK (in ấn) tránh lệch màu khi xuất bản.',
+      },
+      {
+        id: 'gfx-gestalt-logo-brand',
+        title: 'Nguyên lý Gestalt & Thiết kế Logo – Nhận diện Thương hiệu',
+        subtitle: 'Gần gũi · Tương đồng · Khép kín · Khả năng thu nhỏ logo',
+        prompt:
+          'Bài giảng Nhận diện Thương hiệu & Thị giác (Đồ họa): Ứng dụng 5 nguyên lý thị giác Gestalt (Proximity – Gần gũi, Similarity – Tương đồng, Closure – Khép kín, Continuity – Liên tục, Figure–Ground – Hình và Nền) vào thiết kế Logo và Hệ thống Nhận diện Thương hiệu. Phân tích tiêu chí logo chuẩn: đơn giản, dễ nhớ, sắc nét khi thu nhỏ 16px và dùng đơn sắc.',
+      },
+    ],
+  },
+];
+
+const ARCH_DESIGN_CHAPTER_PRESETS: ReadonlyArray<{
+  id: string;
+  chapterBadge: string;
+  title: string;
+  subtitle: string;
+  prompt: string;
+}> = [
+  {
+    id: 'arch-ch-1',
+    chapterBadge: 'Chương 1 · Kiến trúc',
+    title: 'Nguyên lý Tổ hợp Hình khối & Không gian Kiến trúc',
+    subtitle: 'Điểm–Đường–Mặt–Khối → Tỷ lệ & Nhịp điệu → Tổ chức mặt bằng → Cầu nối Chương 2',
+    prompt:
+      'Soạn bài giảng đại học theo chương — Chương 1 (Nguyên lý Thiết kế Kiến trúc): Tổ hợp Hình khối và Không gian Kiến trúc. Bố cục chuẩn giáo trình: (1) Các yếu tố tạo hình cơ bản (Điểm, Đường, Mặt, Khối) và chuyển hóa thành không gian kiến trúc, (2) Các quy luật tổ hợp (Trục, Đối xứng, Nhịp điệu, Tỷ lệ vàng, Điểm nhấn), (3) Phân tích ví dụ công trình thực tế, (4) Tổng kết chương & cầu nối sang Chương 2 (Khí hậu & Vỏ bao che công trình).',
+  },
+  {
+    id: 'int-ch-2',
+    chapterBadge: 'Chương 2 · Thiết kế Nội thất',
+    title: 'Nhân trắc học, Công năng & Ánh sáng Nội thất',
+    subtitle: 'Kích thước cơ thể → Phân vùng mặt bằng → 3 lớp ánh sáng → Tổng kết chương',
+    prompt:
+      'Soạn bài giảng đại học theo chương — Chương 2 (Nguyên lý Thiết kế Nội thất): Nhân trắc học, Tổ chức Công năng và Chiếu sáng Nội thất. Trình bày tuần tự: (1) Thông số nhân trắc học cốt lõi quyết định kích thước đồ nội thất và lối đi, (2) Quy hoạch công năng và tam giác vận động trong không gian ở, (3) Thiết kế 3 lớp ánh sáng và phối màu 60–30–10 tạo chiều sâu không gian, (4) Tổng kết chương & cầu nối sang Chương 3 (Vật liệu & Bề mặt hoàn thiện).',
+  },
+  {
+    id: 'gfx-ch-3',
+    chapterBadge: 'Chương 3 · Thiết kế Đồ họa',
+    title: 'Hệ Lưới (Grid), Phân cấp Thị giác & Typography',
+    subtitle: 'Cấu trúc Grid → Dẫn mắt F/Z → Ghép cặp Font → Lỗi sai & Cầu nối Chương 4',
+    prompt:
+      'Soạn bài giảng đại học theo chương — Chương 3 (Thiết kế Đồ họa Cơ sở): Hệ lưới Bố cục, Phân cấp Thị giác và Typography. Bố cục chuẩn: (1) Vai trò của hệ lưới (Manuscript, Column, Modular Grid) trong ấn phẩm và giao diện số, (2) Nguyên lý phân cấp thị giác (kích thước, tương phản, khoảng trắng) điều khiển hành vi đọc, (3) Quy tắc chọn & ghép cặp chữ (Serif, Sans-serif, Display) chuẩn dễ đọc, (4) So sánh mẫu lỗi vs chuẩn & cầu nối sang Chương 4 (Màu sắc & Nhận diện thương hiệu).',
+  },
 ];
 
 interface EconPresetGroup {
@@ -619,6 +762,7 @@ export function OpenMaicHomeHub({
   const [showLanguagePresets, setShowLanguagePresets] = useState(false);
   const [showItPresets, setShowItPresets] = useState(false);
   const [showEconPresets, setShowEconPresets] = useState(false);
+  const [showArchDesignPresets, setShowArchDesignPresets] = useState(false);
 
   useEffect(() => {
     try {
@@ -1952,11 +2096,13 @@ export function OpenMaicHomeHub({
                 const isLangPill = tpl.id === 'language-dialogue';
                 const isItPill = tpl.id === 'it-computing';
                 const isEconPill = tpl.id === 'econ-business';
-                const isExpandablePill = isLangPill || isItPill || isEconPill;
+                const isArchDesignPill = tpl.id === 'arch-interior-design';
+                const isExpandablePill = isLangPill || isItPill || isEconPill || isArchDesignPill;
                 const activeExpandablePill =
                   (isLangPill && showLanguagePresets) ||
                   (isItPill && showItPresets) ||
-                  (isEconPill && showEconPresets);
+                  (isEconPill && showEconPresets) ||
+                  (isArchDesignPill && showArchDesignPresets);
                 return (
                   <button
                     key={tpl.id}
@@ -1965,19 +2111,28 @@ export function OpenMaicHomeHub({
                       if (isLangPill) {
                         setShowItPresets(false);
                         setShowEconPresets(false);
+                        setShowArchDesignPresets(false);
                         setShowLanguagePresets((v) => !v);
                       } else if (isItPill) {
                         setShowLanguagePresets(false);
                         setShowEconPresets(false);
+                        setShowArchDesignPresets(false);
                         setShowItPresets((v) => !v);
                       } else if (isEconPill) {
                         setShowLanguagePresets(false);
                         setShowItPresets(false);
+                        setShowArchDesignPresets(false);
                         setShowEconPresets((v) => !v);
+                      } else if (isArchDesignPill) {
+                        setShowLanguagePresets(false);
+                        setShowItPresets(false);
+                        setShowEconPresets(false);
+                        setShowArchDesignPresets((v) => !v);
                       } else {
                         setShowLanguagePresets(false);
                         setShowItPresets(false);
                         setShowEconPresets(false);
+                        setShowArchDesignPresets(false);
                         applyPromptTemplateText(tpl.template);
                       }
                     }}
@@ -1989,7 +2144,9 @@ export function OpenMaicHomeHub({
                           ? showItPresets
                           : isEconPill
                             ? showEconPresets
-                            : undefined
+                            : isArchDesignPill
+                              ? showArchDesignPresets
+                              : undefined
                     }
                     className="inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition hover:shadow-sm"
                     style={{
@@ -2627,6 +2784,216 @@ export function OpenMaicHomeHub({
                                   background: 'rgba(13, 148, 136, 0.14)',
                                   color: '#0F766E',
                                 }}
+                              >
+                                {ch.chapterBadge}
+                              </span>
+                            </div>
+                            <div className="text-[11px] font-bold leading-snug" style={{ color: 'var(--ink-primary)' }}>
+                              {ch.title}
+                            </div>
+                            <div className="text-[10px] leading-snug mt-0.5" style={{ color: 'var(--ink-muted)' }}>
+                              {ch.subtitle}
+                            </div>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              );
+            })()}
+
+            {/* Curated Architecture · Interior · Graphic Design Prompt Drawer (9 presets + 3 chapter templates) */}
+            {showArchDesignPresets && (() => {
+              const archDesignSeriesMatches = seriesList.filter(
+                (s) =>
+                  /(kiến trúc|nội thất|đồ họa|thiết kế|typography|architecture|interior|graphic design|quy hoạch|cảnh quan)/i.test(
+                    s.title,
+                  ) && !/(tiếng anh|tiếng trung|tiếng nhật|english|chinese|japanese)/i.test(s.title),
+              );
+              return (
+                <div
+                  className="w-full rounded-2xl border p-3 shadow-sm text-left"
+                  style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-strong)' }}
+                  data-testid="arch-design-presets-drawer"
+                >
+                  <div
+                    className="flex flex-wrap items-center justify-between gap-2 pb-2 mb-2.5 border-b"
+                    style={{ borderColor: 'var(--border-subtle)' }}
+                  >
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-xs font-bold" style={{ color: 'var(--ink-primary)' }}>
+                        Mẫu bài giảng Kiến trúc · Nội thất · Thiết kế Đồ họa (3 KT · 3 NT · 3 ĐH)
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const tpl = MULTIDISCIPLINE_PROMPT_TEMPLATES.find((t) => t.id === 'arch-interior-design');
+                          if (tpl) applyPromptTemplateText(tpl.template);
+                          setShowArchDesignPresets(false);
+                        }}
+                        className="rounded-full border px-2 py-0.5 text-[10px] font-semibold transition hover:opacity-85"
+                        style={{
+                          borderColor: 'var(--border-subtle)',
+                          color: 'var(--ink-secondary)',
+                          background: 'var(--bg-elevated)',
+                        }}
+                      >
+                        Dùng khung trống
+                      </button>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setShowArchDesignPresets(false)}
+                      className="p-1 rounded-lg hover:opacity-75"
+                      style={{ color: 'var(--ink-muted)' }}
+                      aria-label="Đóng mẫu Kiến trúc – Nội thất – Đồ họa"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+
+                  {/* 3-Column Presets: Kiến trúc · Thiết kế Nội thất · Thiết kế Đồ họa */}
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+                    {ARCH_DESIGN_PROMPT_GROUPS.map((group) => (
+                      <div
+                        key={group.groupId}
+                        className="rounded-xl border p-2 flex flex-col gap-1.5"
+                        style={{ background: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
+                      >
+                        <div className="flex items-center gap-1.5 px-1 pb-1">
+                          <span
+                            className="rounded px-1.5 py-0.5 text-[9.5px] font-extrabold text-white shrink-0"
+                            style={{ background: group.accentHex }}
+                          >
+                            {group.badge}
+                          </span>
+                          <span className="text-[11px] font-bold" style={{ color: 'var(--ink-primary)' }}>
+                            {group.labelVi}
+                          </span>
+                        </div>
+                        {group.presets.map((item) => (
+                          <button
+                            key={item.id}
+                            type="button"
+                            onClick={() => {
+                              applyPromptTemplateText(item.prompt);
+                              setShowArchDesignPresets(false);
+                            }}
+                            className="text-left rounded-lg border px-2.5 py-2 transition hover:shadow-xs"
+                            style={{
+                              background: 'var(--bg-surface)',
+                              borderColor: 'var(--border-subtle)',
+                            }}
+                            title={item.prompt}
+                          >
+                            <div className="text-[11px] font-bold leading-snug" style={{ color: 'var(--ink-primary)' }}>
+                              {item.title}
+                            </div>
+                            <div className="text-[10px] leading-snug mt-0.5" style={{ color: 'var(--ink-muted)' }}>
+                              {item.subtitle}
+                            </div>
+                          </button>
+                        ))}
+                      </div>
+                    ))}
+                  </div>
+
+                  {/* Chapter-Based PDF Series + Ready Chapter Prompts */}
+                  <div
+                    className="mt-2.5 pt-2.5 border-t flex flex-col gap-2"
+                    style={{ borderColor: 'var(--border-subtle)' }}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span
+                          className="rounded px-1.5 py-0.5 text-[9.5px] font-extrabold text-white shrink-0"
+                          style={{ background: '#0F766E' }}
+                        >
+                          THEO CHƯƠNG
+                        </span>
+                        <span className="text-[11px] font-bold" style={{ color: 'var(--ink-primary)' }}>
+                          {archDesignSeriesMatches.length > 0
+                            ? `Giáo trình PDF Kiến trúc – Thiết kế có sẵn (${archDesignSeriesMatches.length} cuốn)`
+                            : 'Bài giảng mẫu theo Chương giáo trình (Kiến trúc · Nội thất · Đồ họa — hoặc nạp PDF giáo trình)'}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSeriesModalOpen(true);
+                          setShowArchDesignPresets(false);
+                        }}
+                        className="inline-flex items-center gap-1 rounded-full border border-dashed px-2.5 py-0.5 text-[10.5px] font-semibold transition hover:opacity-85"
+                        style={{
+                          borderColor: 'var(--accent)',
+                          color: 'var(--accent)',
+                          background: 'var(--bg-elevated)',
+                        }}
+                        title="Tải lên PDF/Word giáo trình Kiến trúc, Nội thất hoặc Thiết kế Đồ họa để tự động tách mục lục theo chương"
+                      >
+                        <Plus className="w-3 h-3" />
+                        <span>Nạp PDF giáo trình mới</span>
+                      </button>
+                    </div>
+
+                    {archDesignSeriesMatches.length > 0 ? (
+                      <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
+                        {archDesignSeriesMatches.map((series) => {
+                          const totalSecs = series.chapters.reduce((acc, c) => acc + c.sections.length, 0);
+                          const doneSecs = series.chapters.reduce(
+                            (acc, c) => acc + c.sections.filter((sec) => sec.status === 'done').length,
+                            0,
+                          );
+                          return (
+                            <button
+                              key={series.id}
+                              type="button"
+                              onClick={() => {
+                                applySeriesSelection(series);
+                                setGroundingMode('strict-source');
+                                setSeriesModalOpen(true);
+                                setShowArchDesignPresets(false);
+                              }}
+                              className="text-left rounded-xl border px-3 py-2.5 transition hover:shadow-xs flex flex-col gap-1"
+                              style={{ background: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <span
+                                  className="rounded px-1.5 py-0.5 text-[9px] font-extrabold text-white"
+                                  style={{ background: '#0F766E' }}
+                                >
+                                  PDF GIÁO TRÌNH
+                                </span>
+                                <span className="text-[10px] font-bold" style={{ color: '#0F766E' }}>
+                                  {series.chapters.length} chương · {doneSecs}/{totalSecs} tập
+                                </span>
+                              </div>
+                              <div className="text-[11.5px] font-bold leading-snug" style={{ color: 'var(--ink-primary)' }}>
+                                {series.title}
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
+                        {ARCH_DESIGN_CHAPTER_PRESETS.map((ch) => (
+                          <button
+                            key={ch.id}
+                            type="button"
+                            onClick={() => {
+                              applyPromptTemplateText(ch.prompt);
+                              setShowArchDesignPresets(false);
+                            }}
+                            className="text-left rounded-lg border px-2.5 py-2 transition hover:shadow-xs"
+                            style={{ background: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
+                            title={ch.prompt}
+                          >
+                            <div className="flex items-center gap-1.5 mb-0.5">
+                              <span
+                                className="rounded px-1.5 py-0.5 text-[9px] font-bold"
+                                style={{ background: 'rgba(15, 118, 110, 0.14)', color: '#0F766E' }}
                               >
                                 {ch.chapterBadge}
                               </span>

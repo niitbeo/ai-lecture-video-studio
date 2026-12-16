@@ -1236,7 +1236,9 @@ async function inspectPageGeometryAtProgress(
           }
 
           // 2c-rect. Sibling / straddling node <rect> vs <rect> collision (catches colliding tree pills, stacked bars & floating badges!)
-          if (checkComplete && shapeCollisionCount < 2) {
+          // Architectural cross-sections (InteriorViz.sectionCut) intentionally intersect structural shell, floor slabs & atrium shafts.
+          const isArchSectionSvg = svg.getAttribute('data-vendor-viz') === 'interior-section-cut';
+          if (checkComplete && !isArchSectionSvg && shapeCollisionCount < 2) {
             const nodeRects = Array.from(svg.querySelectorAll('rect'))
               .filter((r) => {
                 if (r.closest('defs, marker, pattern, clipPath, mask') || getEffOpacity(r) < 0.45) return false;

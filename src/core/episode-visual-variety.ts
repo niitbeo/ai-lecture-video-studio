@@ -900,15 +900,20 @@ export function detectBeatDomainSimCandidates(
   }
 
   // 8. Graphic Design & Interior Architecture (DesignViz + InteriorViz)
-  const is603010Topic = /60\s*[-–/]\s*30\s*[-–/]\s*10|tỷ lệ phối màu\s*60|màu chủ đạo.*màu bổ trợ.*màu nhấn/i.test(t);
+  const isLightingLayersBeat =
+    /3\s*lớp\s*ánh sáng|ba\s*lớp\s*ánh sáng|ambient.*task.*accent|chiếu sáng\s*(?:3|ba)\s*lớp/i.test(t);
+  const is603010Topic =
+    !isLightingLayersBeat &&
+    !/trước và sau|trước\s*[–-]\s*sau|before.*after/i.test(t) &&
+    /60\s*[-–/]\s*30\s*[-–/]\s*10|tỷ lệ phối màu\s*60|màu chủ đạo.*màu bổ trợ.*màu nhấn/i.test(t);
   if (is603010Topic) {
     push('DesignViz.palette603010');
   }
   if (!is603010Topic && /tương phản\s*(?:màu|chữ)|\bwcag\b|tỷ lệ tương phản|4[.,]5\s*:\s*1|7[.,]0?\s*:\s*1|tiếp cận\s*thị giác.*màu/i.test(t)) {
     push('DesignViz.wcagContrast');
   }
-  if (/60\s*[-–/]\s*30\s*[-–/]\s*10|tỷ lệ phối màu|màu chủ đạo.*màu nhấn/i.test(t)) {
-    push('DesignViz.palette603010');
+  if (isLightingLayersBeat) {
+    push('MetaphorViz.nestedLayers', 'InteriorViz.lighting3d');
   }
   const isKelvin3dLighting =
     /kelvin|\b(?:2700|3000|4000|5000|5500|6500)\s*k\b|chỉ số hoàn màu|\bcri\b.*(?:≥|ra\b|\d{2})|nhiệt độ màu.*(?:ánh sáng|chiếu sáng|đèn|studio|trưng bày|bảo tàng|nội thất)|chiếu sáng\s*(?:nội thất|studio|bảo tàng|trưng bày)/i.test(
@@ -2527,6 +2532,15 @@ export function planEpisodeVisualVariety(
     'FinanceViz.sankey': 2,
     'FinanceViz.supplyDemand': 2,
     'FinanceViz.candlestick': 2,
+    'DesignViz.palette603010': 2,
+    'DesignViz.wcagContrast': 2,
+    'DesignViz.colorWheel': 2,
+    'DesignViz.typeGrid': 2,
+    'InteriorViz.sectionCut': 1,
+    'InteriorViz.lighting3d': 2,
+    'InteriorViz.glazingOptics': 1,
+    'InteriorViz.materialBoard': 2,
+    'InteriorViz.floorPlan': 2,
   };
   const episodeIsForeignLang = /tiếng anh|tiếng nhật|tiếng trung|ngoại ngữ|business english|writing basics|sentence writing|commonly confused|capitalization|irregular verbs|subject-verb|[\u3040-\u30ff]/i.test(
     beats.map((b) => `${b.title || ''} ${b.narration || ''}`).join(' ').toLowerCase(),

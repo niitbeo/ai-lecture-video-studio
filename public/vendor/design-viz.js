@@ -315,19 +315,23 @@
     if (!Number.isFinite(baseHue)) baseHue = 210;
     baseHue = ((Math.round(baseHue) % 360) + 360) % 360;
 
-    var rawHarm = String(o.harmony || o.scheme || o.mode || '')
-      .toLowerCase()
-      .concat(' ', String(o.title || '').toLowerCase())
-      .trim();
-    var harmony =
-      /warm[\s-]*cool|nóng[\s–-]*lạnh|nhiệt\s*độ\s*màu/.test(rawHarm) ? 'warm-cool' :
-      /split|xen\s*kẽ|bổ\s*túc\s*tách/.test(rawHarm) ? 'split-comp' :
-      /square|bộ\s*bốn\s*vuông|vuông\s*góc|90°\s*đều/.test(rawHarm) ? 'square' :
-      /tetra|rect|chữ\s*nhật\s*đôi|bộ\s*bốn/.test(rawHarm) ? 'tetradic' :
-      /mono|đơn\s*sắc/.test(rawHarm) ? 'monochromatic' :
-      /analog|tương\s*đồng/.test(rawHarm) ? 'analogous' :
-      /comp|bổ\s*túc/.test(rawHarm) ? 'complementary' :
-      'triadic';
+    var explicitHarm = String(o.harmony || o.scheme || o.mode || '').toLowerCase().trim();
+    var titleHarm = String(o.title || '').toLowerCase().trim();
+    function parseHarmonyText(src) {
+      if (!src) return '';
+      if (/warm[\s-]*cool|nóng[\s–-]*lạnh|nhiệt\s*độ\s*màu/.test(src)) return 'warm-cool';
+      if (/split|xen\s*kẽ|bổ\s*túc\s*tách/.test(src)) return 'split-comp';
+      if (/square|bộ\s*bốn\s*vuông|vuông\s*góc|90°\s*đều/.test(src)) return 'square';
+      if (/tetra|rect|chữ\s*nhật\s*đôi|bộ\s*bốn/.test(src)) return 'tetradic';
+      if (/mono|đơn\s*sắc/.test(src)) return 'monochromatic';
+      if (/tương\s*đồng.*bổ\s*túc|bổ\s*túc.*tương\s*đồng/.test(src)) return 'split-comp';
+      if (/analog|tương\s*đồng/.test(src)) return 'analogous';
+      if (/comp|bổ\s*túc/.test(src)) return 'complementary';
+      if (/triad|bộ\s*ba|tam\s*giác/.test(src)) return 'triadic';
+      return '';
+    }
+    // Always respect explicit opts.harmony BEFORE inferring from title!
+    var harmony = parseHarmonyText(explicitHarm) || parseHarmonyText(titleHarm) || 'triadic';
     var showCmyk = !(o.showCmyk === false);
     var hasTitle = Boolean(o.title && String(o.title).trim());
 
