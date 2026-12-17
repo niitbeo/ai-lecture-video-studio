@@ -653,7 +653,11 @@ export function detectBeatDomainSimCandidates(
   if (/mặt cắt\s*sống\s*3d|live\s*section\s*cut|mặt phẳng\s*cắt.*(?:\b3d\b|ba chiều|không gian)/i.test(t)) {
     push('ThreeViz.sectionCut');
   }
-  if (!is3dCadFileModel && physClass.route === 'cad-3d-physical') {
+  if (
+    !is3dCadFileModel &&
+    physClass.route === 'cad-3d-physical' &&
+    !/đường cong đứng|tầm nhìn hãm xe|trắc dọc|tuyến đường ô\s*tô/i.test(t)
+  ) {
     push('Cad3DViz.assemble');
   }
   const isLlmAiAgentTopic = /\b(?:ai\s*agent|agentic|llm|rag|react\s*loop|tool.?call|prompt|chatbot)\b|trợ lý ai|tác tử ai/i.test(t);

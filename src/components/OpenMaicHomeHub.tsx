@@ -321,6 +321,43 @@ const ENG_CIVIL_TOURISM_CLO_PRESETS: ReadonlyArray<{
     prompt:
       'Tạo bài giảng đại học chuẩn đầu ra học phần (CLO) cho sinh viên ngành Quản trị Dịch vụ Du lịch và Lữ hành (CTĐT 7810103 · Khóa K26 · ĐH Kiến trúc Đà Nẵng): Môn học FOO334 — Nghiệp vụ Lễ tân (3 TC · HK3). Bám sát chuẩn CLO2–CLO5: (1) Vai trò trung tâm của Bộ phận Tiền sảnh (Front Office) là bộ mặt và đầu mối điều phối khách sạn; (2) Chu trình phục vụ khách 4 giai đoạn chuẩn quốc tế (Guest Cycle: Trước khi đến & Đặt phòng → Đăng ký Check-in → Phục vụ trong thời gian lưu trú → Thanh toán & Tiễn khách Check-out); (3) Kỹ năng bán phòng trực tiếp, phân biệt Upselling (nâng hạng phòng) với Cross-selling (bán kèm dịch vụ) và tác động trực tiếp đến ADR & RevPAR qua số liệu minh họa; (4) Quy trình xử lý phàn nàn khách hàng 4 bước chuẩn L.A.S.T (Listen – Apologize – Solve – Thank) và tình huống xử lý overbooking tinh tế, kết hợp 1–2 ảnh thực tế sảnh lễ tân khách sạn khi phù hợp.',
   },
+  {
+    id: 'dau-clo-rgd347',
+    courseCode: 'RGD347',
+    programTag: 'Cầu đường / GT · 7580205',
+    title: 'Thiết kế Hình học & Khảo sát Đường Ôtô (TCVN 4054)',
+    cloSummary: 'CLO1–4 · Bình đồ–Trắc dọc–Trắc ngang · Đường cong nằm & Siêu cao · Tầm nhìn hãm xe',
+    prompt:
+      'Tạo bài giảng đại học chuẩn đầu ra học phần (CLO) cho sinh viên ngành Kỹ thuật Xây dựng Công trình Giao thông (CTĐT 7580205 · Khóa K26 · ĐH Kiến trúc Đà Nẵng): Môn học RGD347 — Thiết kế hình học và khảo sát đường Ôtô (3 TC · HK5). Bám sát chuẩn CLO1–CLO4: (1) Trình tự công tác khảo sát địa hình, địa chất, thủy văn phục vụ thiết kế tuyến đường ô tô; (2) Ba hình chiếu cốt lõi trong hồ sơ thiết kế đường theo TCVN 4054: Bình đồ (mặt bằng tuyến), Trắc dọc (độ dốc dọc i) và Trắc ngang (mặt cắt ngang nền–mặt đường, lề đường, rãnh biên); (3) Nguyên lý vật lý và tính toán hình học an toàn: bán kính đường cong nằm R, độ dốc siêu cao i_sc chống lực ly tâm, mở rộng mặt đường trong đường cong, đường cong đứng lồi/lõm và tầm nhìn hãm xe S1; (4) So sánh lựa chọn phương án tuyến hợp lý dựa trên địa hình và chỉ tiêu kinh tế – kỹ thuật.',
+  },
+];
+
+const LANGUAGE_CLO_PRESETS: ReadonlyArray<{
+  id: string;
+  courseCode: string;
+  programTag: string;
+  title: string;
+  cloSummary: string;
+  prompt: string;
+}> = [
+  {
+    id: 'dau-clo-eft303',
+    courseCode: 'EFT303',
+    programTag: 'Tiếng Anh du lịch · 7220201',
+    title: 'Tiếng Anh Du lịch (Thuyết minh Tuyến điểm & Thủ tục Sân bay)',
+    cloSummary: 'CLO1–5 · Từ vựng nghề du lịch & IPA · Thuyết minh điểm đến · Hội thoại Check-in sân bay · Thiết kế Tour',
+    prompt:
+      'Tạo bài giảng đại học chuẩn đầu ra học phần (CLO) cho sinh viên ngành Tiếng Anh du lịch (CTĐT 7220201 · Khóa K26 · ĐH Kiến trúc Đà Nẵng): Môn học EFT303 — Tiếng Anh du lịch (2 TC · HK4). Bám sát chuẩn CLO1–CLO5: (1) Từ vựng cốt lõi kèm phiên âm IPA về phẩm chất, kỹ năng và vị trí công việc du lịch (Tour Guide, Concierge, Travel Consultant, Itinerary); (2) Cấu trúc câu tiếng Anh thuyết minh điểm đến nổi tiếng Việt Nam (VD: Phố cổ Hội An, Đà Nẵng) kèm ngữ điệu nhấn trọng âm tự nhiên khi dẫn đoàn; (3) So sánh & tư vấn lựa chọn loại hình du lịch phù hợp nhu cầu khách (Cultural Tour, Eco-tourism, Resort Stay); (4) Hội thoại thực tế & cụm câu chuẩn quy trình thủ tục check-in tại sân bay (boarding pass, window/aisle seat, baggage allowance, departure gate); (5) Khung thiết kế chương trình tour trọn gói ngắn bằng tiếng Anh và sửa lỗi diễn đạt thường gặp.',
+  },
+  {
+    id: 'dau-clo-cph247',
+    courseCode: 'CPH247',
+    programTag: 'Tiếng Trung biên-phiên dịch · 7220204',
+    title: 'Ngữ âm Văn tự Tiếng Trung (Thanh mẫu–Vận mẫu–4 Thanh điệu & Bút thuận)',
+    cloSummary: 'CLO1–4 · Cấu âm Thanh mẫu–Vận mẫu · 4 Thanh điệu 55–35–214–51 & Biến điệu · Bút thuận Ô Điền tự',
+    prompt:
+      'Tạo bài giảng đại học chuẩn đầu ra học phần (CLO) cho sinh viên ngành Tiếng Trung Quốc biên - phiên dịch (CTĐT 7220204 · Khóa K26 · ĐH Kiến trúc Đà Nẵng): Môn học CPH247 — Ngữ âm văn tự Tiếng Trung (2 TC · HK1). Bám sát chuẩn CLO1–CLO4: (1) Cấu tạo âm tiết Hán ngữ (Thanh mẫu + Vận mẫu + Thanh điệu) và phân biệt vị trí cấu âm quan trọng (âm bật hơi vs không bật hơi: b/p, d/t, g/k, z/c, zh/ch); (2) Đường cao độ 4 thanh điệu trên thang 5 bậc (55 – 35 – 214 – 51) và quy tắc Biến điệu thực chiến (biến điệu hai thanh 3 liền nhau: 你好 nǐ hǎo → ní hǎo, biến điệu 一 yī và 不 bù); (3) Quá trình diễn biến văn tự chữ Hán từ Giáp cốt văn → Kim văn → Tiểu triện → Lệ thư → Khải thư; (4) Các nét cơ bản, 7 quy tắc bút thuận trong ô Điền tự (Tianzige) cho các chữ nền tảng (你, 好, 汉, 学) và phân tích cấu trúc chữ Hán (trái–phải, trên–dưới, bao quanh).',
+  },
 ];
 
 interface ArchDesignPresetGroup {
@@ -2610,6 +2647,63 @@ export function OpenMaicHomeHub({
                     </div>
                   ))}
                 </div>
+
+                {/* DAU K26 Published CLO Cards — Foreign Languages (English Tourism 7220201 & Chinese 7220204) */}
+                <div
+                  className="mt-2.5 pt-2.5 border-t"
+                  style={{ borderColor: 'var(--border-subtle)' }}
+                >
+                  <div className="flex items-center justify-between gap-2 mb-1.5">
+                    <span
+                      className="text-[10.5px] font-bold uppercase tracking-wide"
+                      style={{ color: '#B45309' }}
+                    >
+                      CHUẨN CLO · DAU K26 (Tiếng Anh du lịch 7220201 · Tiếng Trung Quốc 7220204)
+                    </span>
+                    <span className="text-[10px]" style={{ color: 'var(--ink-muted)' }}>
+                      Bám sát Đề cương đã ban hành K26
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                    {LANGUAGE_CLO_PRESETS.map((clo) => (
+                      <button
+                        key={clo.id}
+                        type="button"
+                        onClick={() => {
+                          applyPromptTemplateText(clo.prompt);
+                          setShowLanguagePresets(false);
+                        }}
+                        className="text-left rounded-lg border px-2.5 py-2 transition hover:shadow-xs"
+                        style={{
+                          background: 'rgba(180, 83, 9, 0.05)',
+                          borderColor: 'rgba(180, 83, 9, 0.25)',
+                        }}
+                        title={clo.prompt}
+                      >
+                        <div className="flex items-center gap-1.5 mb-0.5 flex-wrap">
+                          <span
+                            className="rounded px-1.5 py-0.5 text-[9.5px] font-extrabold"
+                            style={{ background: '#B45309', color: '#FFFFFF' }}
+                          >
+                            {clo.courseCode}
+                          </span>
+                          <span
+                            className="text-[9.5px] font-semibold"
+                            style={{ color: '#B45309' }}
+                          >
+                            {clo.programTag}
+                          </span>
+                        </div>
+                        <div className="text-[11px] font-bold leading-snug" style={{ color: 'var(--ink-primary)' }}>
+                          {clo.title}
+                        </div>
+                        <div className="text-[10px] leading-snug mt-0.5" style={{ color: 'var(--ink-muted)' }}>
+                          {clo.cloSummary}
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                </div>
               </div>
             )}
 
@@ -3702,13 +3796,13 @@ export function OpenMaicHomeHub({
                         className="text-[10.5px] font-bold uppercase tracking-wide"
                         style={{ color: '#0369A1' }}
                       >
-                        CHUẨN CLO · DAU K26 (Xây dựng 7580201 · Điện-ĐT 7510301 · Du lịch 7810103)
+                        CHUẨN CLO · DAU K26 (Xây dựng 7580201 · Cầu đường 7580205 · Điện-ĐT 7510301 · Du lịch 7810103)
                       </span>
                       <span className="text-[10px]" style={{ color: 'var(--ink-muted)' }}>
                         Bám sát Đề cương đã ban hành K26
                       </span>
                     </div>
-                    <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
+                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-2">
                       {ENG_CIVIL_TOURISM_CLO_PRESETS.map((clo) => (
                         <button
                           key={clo.id}
