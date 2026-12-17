@@ -54,7 +54,7 @@ export const SIMULATION_FAMILIES: Record<BeatSimulationFamily, SimulationFamilyS
     defaultShell: 'sim-left-notes-right',
     recommendedTools: ['MetaphorViz.nestedLayers', 'EditorialViz.venn', 'Cad3DViz.assemble', 'ThreeViz.cylinderCutaway', 'ThreeViz.explodedArch'],
     directiveVi:
-      'HỌ MÔ PHỎNG [PHÂN TẦNG & BÓC TÁCH LỚP]: Minh họa cấu trúc nhiều lớp bằng sơ đồ SVG+GSAP sáng tạo đúng chủ đề, vòng bao hàm (`MetaphorViz.nestedLayers`), giao thoa (`EditorialViz.venn`); CHỈ dùng khối tầng Isometric (`SimViz.isoStack`) khi bài giảng nói về kiến trúc phân tầng vật lý/mạng/phần mềm/địa tầng thực sự (KHÔNG dùng `SimViz.isoStack` cho danh sách 3 lỗi, 3 mẹo hay 3 khái niệm rời!); CHỈ dùng mặt cắt 3D (`ThreeViz.cylinderCutaway` / `ThreeViz.explodedArch`) cho cáp quang, ống dẫn, lõi địa chất hoặc tòa nhà 3D.',
+      'HỌ MÔ PHỎNG [PHÂN TẦNG & BÓC TÁCH LỚP]: Minh họa cấu trúc nhiều lớp bằng sơ đồ SVG+GSAP sáng tạo đúng chủ đề, vòng bao hàm (`MetaphorViz.nestedLayers`), giao thoa (`EditorialViz.venn`); CHỈ dùng khối tầng Isometric (`SimViz.isoStack`) khi bài giảng nói về kiến trúc phân tầng vật lý/mạng/phần mềm/địa tầng thực sự (KHÔNG dùng `SimViz.isoStack` cho danh sách 3 lỗi, 3 mẹo hay 3 khái niệm rời!); CHỈ dùng mặt cắt trụ đồng tâm 3D (`ThreeViz.cylinderCutaway`) cho cáp quang, dây cáp bọc thép, ống dẫn nhiều lớp hoặc lõi Trái Đất (TUYỆT ĐỐI KHÔNG dùng cho địa hình, địa chất nền đường hay thủy văn!); CHỈ dùng `ThreeViz.explodedArch` cho bóc tách tòa nhà 3D.',
   },
   'live-flow-sankey': {
     id: 'live-flow-sankey',
@@ -2078,7 +2078,13 @@ export function planEpisodeVisualVariety(
         return 25;
       }
       if (eng === 'ThreeViz.orbitalSystem' && /vệ tinh|quỹ đạo|chòm sao|hành tinh|thiên văn|nguyên tử|hạt nhân|electron/i.test(beatHayForEngine)) return 26;
-      if (eng === 'ThreeViz.cylinderCutaway' && /đồng tâm|nhiều lớp|lõi.*vỏ|bọc thép|cáp quang|ống dẫn|địa chất|khí quyển/i.test(beatHayForEngine)) return 26;
+      if (
+        eng === 'ThreeViz.cylinderCutaway' &&
+        !/địa hình|thủy văn|địa chất (?:nền|công trình)|khảo sát tuyến|đường ô\s*tô|nền móng/i.test(beatHayForEngine) &&
+        /đồng tâm|lõi.*vỏ|bọc thép|cáp quang|ống dẫn nhiều lớp|lõi trái đất|khí quyển/i.test(beatHayForEngine)
+      ) {
+        return 26;
+      }
       if (eng === 'ThreeViz.helixStructure' && /xoắn kép|\bdna\b|\barn\b|chuỗi xoắn|helix|gen\b|nhiễm sắc/i.test(beatHayForEngine)) return 26;
       if (eng === 'ThreeViz.surfacePlot3D' && /hàm mất mát|gradient|cực trị|tối ưu băng thông|mặt cong|địa hình|phân bổ tải|bề mặt sóng/i.test(beatHayForEngine)) return 24;
       if (eng === 'ThreeViz.customAssembly' && /mạng lưới lai|hệ thống lai|lắp ráp|cơ cấu|truyền động|kết hợp.*vệ tinh|trạm mặt đất/i.test(beatHayForEngine)) return 24;
