@@ -1881,6 +1881,40 @@ async function inspectPageGeometryAtProgress(
                   }
                 }
               }
+              // Check if a later-painted opaque SVG pill/box (e.g. an edge-label rect) sits on top of the arrowhead tip zone!
+              if (hitTarget && !isCurvedIllustrationArrow && tlen >= 24) {
+                const tipProbe1X = ex - ux * 6;
+                const tipProbe1Y = ey - uy * 6;
+                const tipProbe2X = ex - ux * 13;
+                const tipProbe2Y = ey - uy * 13;
+                const svgRects = Array.from(svg.querySelectorAll('rect'));
+                for (const rEl of svgRects) {
+                  if (getEffOpacity(rEl) < 0.35) continue;
+                  // Must be painted AFTER the arrow in DOM order to actually cover it
+                  if (!(arr.compareDocumentPosition(rEl) & Node.DOCUMENT_POSITION_FOLLOWING)) continue;
+                  const rStyle = window.getComputedStyle(rEl);
+                  const fillVal = (rStyle.fill || rEl.getAttribute('fill') || '').trim().toLowerCase();
+                  if (!fillVal || fillVal === 'none' || fillVal === 'transparent' || fillVal === 'rgba(0, 0, 0, 0)') continue;
+                  const rr = rEl.getBoundingClientRect();
+                  if (rr.width < 22 || rr.height < 14 || rr.width > svgBox.width * 0.6) continue;
+                  // Skip the arrow's target box itself (which extends ahead of the arrow tip beyond ex + 16*ux)
+                  const aheadX = ex + ux * 18;
+                  const aheadY = ey + uy * 18;
+                  const isTargetBox = aheadX >= rr.left && aheadX <= rr.right && aheadY >= rr.top && aheadY <= rr.bottom;
+                  if (isTargetBox) continue;
+                  const coversTip =
+                    (tipProbe1X >= rr.left - 1 && tipProbe1X <= rr.right + 1 && tipProbe1Y >= rr.top - 1 && tipProbe1Y <= rr.bottom + 1) ||
+                    (tipProbe2X >= rr.left - 1 && tipProbe2X <= rr.right + 1 && tipProbe2Y >= rr.top - 1 && tipProbe2Y <= rr.bottom + 1);
+                  if (coversTip) {
+                    danglingCount += 1;
+                    out.push({
+                      code: 'SVG_DANGLING_ARROW',
+                      messageVi: `[${vp}] Hộp nhãn trên đường nối SVG đang đè che khuất đầu mũi tên — hãy đặt nhãn lệch lên trên (mũi tên ngang) hoặc sang bên cạnh (mũi tên dọc), không phủ hộp nền đặc lên đầu mũi tên!`,
+                    });
+                    break;
+                  }
+                }
+              }
               if (!hitTarget) {
                 danglingCount += 1;
                 out.push({
