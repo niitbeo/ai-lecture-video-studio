@@ -1839,6 +1839,19 @@ export function planEpisodeVisualVariety(
     ]);
 
     const forbiddenEnginesSet = new Set<string>();
+    // Engineering stress / foundation bearing-pressure / settlement checks MUST render a real engineering
+    // cross-section with contact pressure distribution & limit line R — NEVER a business bar chart!
+    const isEngineeringStressOrFoundationCheck =
+      /áp lực đáy móng|ứng suất đáy móng|cường độ nền|kiểm tra\s*(?:áp lực|ứng suất|độ lún|chọc thủng)|p_?max\s*[≤<=]\s*r\b|p_?tb\b.*p_?max\b/i.test(
+        beatHayForEngine,
+      );
+    if (isEngineeringStressOrFoundationCheck) {
+      forbiddenEnginesSet.add('EChartsViz.bar');
+      forbiddenEnginesSet.add('EChartsViz.horizontalBar');
+      forbiddenEnginesSet.add('EChartsViz.stackedBar');
+      forbiddenEnginesSet.add('EChartsViz');
+      forbiddenEnginesSet.add('ChartViz');
+    }
     // Cross-lecture cooldown for repetitive cliché metaphors/templates:
     // Keep precision domain instruments (npvCashflow, tAccountLedger, EChartsViz, MathViz, PhysicsViz, ThreeViz, DesignViz, InteriorViz, LangViz),
     // but actively cool down overused generic metaphors (`balanceScale`, `sankey`, `splitArena`, `venn`, `prismFilter`, `nestedLayers`, `isoStack`, `timeline`)
