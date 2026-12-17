@@ -2134,7 +2134,7 @@ export function planEpisodeVisualVariety(
       if (eng === 'EditorialViz.timeline' && /lịch sử|giai đoạn|lộ trình|tiến trình|chu kỳ|theo thời gian|các mốc|lượt/i.test(beatHayForEngine)) return 18;
       if (
         eng === 'EditorialViz.venn' &&
-        !/trước\s*(?:và|&|↔|vs\.?)\s*sau|cải tạo|tối ưu áp phích|chói lóa|tiếng vang/i.test(beatHayForEngine) &&
+        !/trước\s*(?:và|&|↔|vs\.?)\s*sau|cải tạo|tối ưu áp phích|chói lóa|tiếng vang|pestel|swot|4p|7p|porter|5 áp lực|ma trận|môi trường vĩ mô/i.test(beatHayForEngine) &&
         /giao thoa|điểm chung|tập hợp/i.test(beatHayForEngine)
       ) {
         return 17;

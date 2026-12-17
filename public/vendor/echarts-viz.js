@@ -582,7 +582,12 @@
               formatter: function (name, indicator) {
                 var index = indicators.findIndex(function (axis) {return axis.name === name;});
                 if (index < 0 || rawSeries.length !== 1) return name;
-                return name + '\n' + metricText(seriesValues[0][index],opts.unit) + ' / ' + metricText(indicator.max,opts.unit);
+                var cleanName = String(name || '').replace(/\s*\(\s*\d+(?:[.,]\d+)?\s*(?:\/\s*\d+)?\s*\)\s*$/g, '').trim();
+                var unitStr = typeof opts.unit === 'string' ? opts.unit.trim() : '';
+                if (/^\//.test(unitStr)) {
+                  return cleanName + '\n' + metricText(seriesValues[0][index], unitStr);
+                }
+                return cleanName + '\n' + metricText(seriesValues[0][index], opts.unit) + ' / ' + metricText(indicator.max, opts.unit);
               },
               color: tk.ink,
               fontSize: portrait ? 17 : 11.5,
