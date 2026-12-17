@@ -231,7 +231,7 @@ function formatPromptDisciplineContext(domain: string | undefined, channelDna?: 
 
 function buildScopedLibrariesLine(skillPack?: DomainSkillPack): string | null {
   if (!skillPack) return null;
-  const libNames = new Set<string>(['MotionKit', 'DiagramKit', 'DomainIcons']);
+  const libNames = new Set<string>(['MotionKit', 'DiagramKit', 'DomainIcons', 'SceneAssets']);
   if (skillPack.id === 'cs-ai' || skillPack.id === 'electrical-electronics') {
     libNames.add('TechIcons');
   }
@@ -269,7 +269,7 @@ function buildDisciplineCreativeGuidance(
       ],
       extraLibrariesLine:
         scopedLibs ??
-        '- Chuyên ngành & Đồ họa ĐÃ NHÚNG SẴN TRONG `<head>` (gọi thẳng tên hàm, TUYỆT ĐỐI CẤM viết `window.X = window.X || {...}`): `FinanceViz`, `EChartsViz`, `ChartViz`, `MetaphorViz`, `EditorialViz`, `DomainIcons`, `DiagramKit`, `MotionKit`.',
+        '- Chuyên ngành & Đồ họa ĐÃ NHÚNG SẴN TRONG `<head>` (gọi thẳng tên hàm, TUYỆT ĐỐI CẤM viết `window.X = window.X || {...}`): `FinanceViz`, `EChartsViz`, `ChartViz`, `MetaphorViz`, `EditorialViz`, `DomainIcons`, `SceneAssets`, `DiagramKit`, `MotionKit`.',
     };
   }
   if (dnaId === 'language-studio') {
@@ -301,7 +301,7 @@ function buildDisciplineCreativeGuidance(
       ],
       extraLibrariesLine:
         scopedLibs ??
-        '- Chuyên ngành & Đồ họa ĐÃ NHÚNG SẴN TRONG `<head>` (gọi thẳng tên hàm, TUYỆT ĐỐI CẤM viết `window.X = window.X || {...}`): `EChartsViz`, `ChartViz`, `EditorialViz`, `MetaphorViz`, `WhiteboardViz`, `DomainIcons`, `DiagramKit`, `MotionKit`.',
+        '- Chuyên ngành & Đồ họa ĐÃ NHÚNG SẴN TRONG `<head>` (gọi thẳng tên hàm, TUYỆT ĐỐI CẤM viết `window.X = window.X || {...}`): `EChartsViz`, `ChartViz`, `EditorialViz`, `MetaphorViz`, `WhiteboardViz`, `DomainIcons`, `SceneAssets`, `DiagramKit`, `MotionKit`.',
     };
   }
   return {
@@ -320,7 +320,7 @@ function buildDisciplineCreativeGuidance(
     ],
     extraLibrariesLine:
       scopedLibs ??
-      '- Chuyên ngành & Đồ họa ĐÃ NHÚNG SẴN TRONG `<head>` (gọi thẳng tên hàm, TUYỆT ĐỐI CẤM viết `window.X = window.X || {...}`): `AlgoViz`, `TechIcons`, `EChartsViz`, `MathViz`, `PhysicsViz`, `WaveViz`, `MetaphorViz`, `EditorialViz`, `DiagramKit`, `DomainIcons`, `MotionKit`.',
+      '- Chuyên ngành & Đồ họa ĐÃ NHÚNG SẴN TRONG `<head>` (gọi thẳng tên hàm, TUYỆT ĐỐI CẤM viết `window.X = window.X || {...}`): `AlgoViz`, `TechIcons`, `SceneAssets`, `EChartsViz`, `MathViz`, `PhysicsViz`, `WaveViz`, `MetaphorViz`, `EditorialViz`, `DiagramKit`, `DomainIcons`, `MotionKit`.',
   };
 }
 
@@ -2035,6 +2035,22 @@ export function selectOptionalToolkitsForBeat(opts: {
 - **Tầng 2 (299 icon Lucide kỹ thuật mở rộng có sẵn trong cùng \`TechIcons\`):** brick-wall-fire, ethernet-port, cable, antenna, satellite-dish, radio-tower, waypoints, radar, nfc, bluetooth, shield-alert, shield-check, fingerprint, key-round, file-lock, file-key, siren, binary, braces, bug, git-branch, git-merge, git-pull-request, hard-drive, memory-stick, microchip, circuit-board, container, database-zap, server-cog, server-crash, webhook, workflow, table-2, brain-circuit, brain-cog, bot-message-square, sparkles, chart-network, layers, sigma, variable...
 - **QUY TẮC BẮT BUỘC CHO SƠ ĐỒ CNTT:** Khi vẽ sơ đồ mạng (Router, Switch, Firewall, Subnet, Client/Laptop, Server, DNS, TLS), kiến trúc hệ thống (Microservices, CSDL, Queue) hoặc luồng RAG/AI Agent, PHẢI gắn icon \`TechIcons\` tương ứng cho các nút thiết bị/dịch vụ (tối thiểu 2–4 icon đúng vai trò) — CẤM vẽ sơ đồ mạng toàn hộp chữ nhật trống chữ!
 - **QUY TẮC SƯ PHẠM CNTT:** (1) Giữ NHẤT QUÁN 1 ngôn ngữ lập trình xuyên suốt cùng một ví dụ (VD: đã minh họa giai thừa bằng Python \`factorial.py\` thì cảnh sau tiếp tục Python, KHÔNG tự đổi sang JavaScript); (2) Với bài **AI Agent / Agentic RAG**, vẽ vòng lặp suy luận ReAct + chọn công cụ (\`ai-agent\`, \`vector-db\`, \`llm\`, \`api-gateway\`), CẤM dùng mô phỏng hạt đám đông \`SimViz.agentSim\`; (3) Với bảng phân đoạn **IP / Subnet / CIDR** hoặc phân loại khái niệm không có bảng đếm, CẤM dùng lưới chấm \`SimViz.isotypeGrid\`; (4) Với bài **Học máy / Cây quyết định / Thuật toán**, CẤM TUYỆT ĐỐI gọi \`LangViz.*\` (bong bóng hội thoại ngoại ngữ) — hãy vẽ **Cây quyết định thật** (nút trong hình chữ nhật hỏi đặc trưng, nút lá hình bầu dục chốt nhãn, nhánh NO trái / YES phải), **biểu đồ cột tần suất** khi giảng Histogram, và gắn icon \`TechIcons\` (\`brain-circuit\`, \`git-branch\`, \`table-2\`, \`binary\`, \`cpu\`, \`database\`) cho nổi bật chất CNTT!`,
+    );
+  }
+
+  // 14. SceneAssets — Realistic multi-layer CAD/Editorial SVG sprites + kinematic path binding
+  if (opts.channelDnaId !== 'language-studio') {
+    toolkitParts.push(
+      `THƯ VIỆN VẬT THỂ KỸ THUẬT CHUẨN ĐẠI HỌC (\`window.SceneAssets\` — CẤM tự ghép 2 hình chữ nhật <rect> thô sơ làm ô tô, xe tải, tàu biển, cần trục, tòa nhà hay thiết bị điện!):
+- Cách gắn vào SVG: \`const truck = SceneAssets.mount("#svg", "truck-top", { scale: 0.72, color: "#1D4ED8" })\` (trả về phần tử \`<g>\` đa lớp sắc nét có kính lái, gương, đèn, bánh xe đánh lái được).
+- Danh mục sprite có sẵn:
+  • Giao thông – Cầu đường: \`truck-top\`, \`sedan-top\`, \`tractor-trailer-top\`, \`sedan-side\` (chuẩn tầm nhìn S1), \`truck-side\`, \`tour-bus-side\`, \`excavator-side\`, \`bridge-girder-section\`
+  • Xây dựng – Kiến trúc – Nội thất: \`tower-crane\`, \`building-elevation\`, \`tree-plan\`, \`tree-elevation\`, \`human-scale-side\` (1.70m), \`sofa-plan\`, \`desk-plan\`
+  • Điện – Điện tử: \`transformer-unit\`, \`electric-motor\`, \`solar-panel-array\`, \`oscilloscope-unit\`
+  • Logistics – Du lịch – CNTT: \`container-ship-side\`, \`warehouse-dock\`, \`forklift-side\`, \`airplane-top\`, \`hotel-resort\`, \`server-rack\`
+- **BÁM QUỸ ĐẠO CHÍNH XÁC (TUYỆT ĐỐI CẤM nhẩm tọa độ làm xe bay lơ lửng ngoài mặt đường!):**
+  • \`SceneAssets.placeOnPath(spriteEl, svgPathEl, t, { lateralOffset, reverse })\` — khóa chặt xe chạy/đỗ đúng tim làn đường cong hoặc thẳng tại tiến độ \`t ∈ [0..1]\` (dùng \`reverse: true\` cho xe đi ngược chiều!).
+  • \`SceneAssets.placeOffTracking(truckEl, frontPathEl, rearPathEl, t)\` — khóa trục bánh trước bám cung ngoài \`frontPathEl\`, trục bánh sau lệch vào bụng cong \`rearPathEl\`, tự động xoay thân xe & đánh lái bánh trước cực kỳ chân thực!`,
     );
   }
 

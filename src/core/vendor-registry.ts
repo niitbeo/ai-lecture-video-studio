@@ -87,6 +87,13 @@ export const VENDOR_REGISTRY: readonly VendorPluginSpec[] = [
     injectedMarker: 'domain-icons.js',
   },
   {
+    id: 'scene-assets',
+    globalName: 'SceneAssets',
+    jsFiles: ['scene-assets.js'],
+    detectRe: /\bSceneAssets\b|scene-assets\.js/,
+    injectedMarker: 'scene-assets.js',
+  },
+  {
     id: 'metaphor',
     globalName: 'MetaphorViz',
     jsFiles: ['metaphor-viz.js'],
@@ -314,7 +321,7 @@ export function resolveRequiredVendorSpecs(
   return matched;
 }
 
-export const VENDOR_BUNDLE_VERSION = '20261214v4';
+export const VENDOR_BUNDLE_VERSION = '20261217v5';
 
 /**
  * Builds ordered `<link>` and `<script>` tags for every vendor plugin needed by `html`
