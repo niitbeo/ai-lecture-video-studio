@@ -330,6 +330,24 @@ const ENG_CIVIL_TOURISM_CLO_PRESETS: ReadonlyArray<{
     prompt:
       'Tạo bài giảng đại học chuẩn đầu ra học phần (CLO) cho sinh viên ngành Kỹ thuật Xây dựng Công trình Giao thông (CTĐT 7580205 · Khóa K26 · ĐH Kiến trúc Đà Nẵng): Môn học RGD347 — Thiết kế hình học và khảo sát đường Ôtô (3 TC · HK5). Bám sát chuẩn CLO1–CLO4: (1) Trình tự công tác khảo sát địa hình, địa chất, thủy văn phục vụ thiết kế tuyến đường ô tô; (2) Ba hình chiếu cốt lõi trong hồ sơ thiết kế đường theo TCVN 4054: Bình đồ (mặt bằng tuyến), Trắc dọc (độ dốc dọc i) và Trắc ngang (mặt cắt ngang nền–mặt đường, lề đường, rãnh biên); (3) Nguyên lý vật lý và tính toán hình học an toàn: bán kính đường cong nằm R, độ dốc siêu cao i_sc chống lực ly tâm, mở rộng mặt đường trong đường cong, đường cong đứng lồi/lõm và tầm nhìn hãm xe S1; (4) So sánh lựa chọn phương án tuyến hợp lý dựa trên địa hình và chỉ tiêu kinh tế – kỹ thuật.',
   },
+  {
+    id: 'dau-clo-hbs352',
+    courseCode: 'HBS352',
+    programTag: 'Kỹ thuật Xây dựng · 7580201',
+    title: 'Kết cấu Nhà cao tầng (Hệ kết cấu, Gió–Động đất & ETABS)',
+    cloSummary: 'CLO1–4 · Khung–Vách–Lõi–Ống · Tải trọng Gió TCVN 2737 & Động đất TCVN 9386 · Kiểm tra chuyển vị',
+    prompt:
+      'Tạo bài giảng đại học chuẩn đầu ra học phần (CLO) cho sinh viên ngành Kỹ thuật Xây dựng (CTĐT 7580201 · Khóa K26 · ĐH Kiến trúc Đà Nẵng): Môn học HBS352 — Kết cấu nhà cao tầng (2 TC · HK7). Bám sát chuẩn CLO1–CLO4: (1) Đặc điểm chịu lực của nhà cao tầng (tải trọng ngang chi phối độ cứng và chuyển vị đỉnh Δ/H) và phân loại các hệ kết cấu chịu lực chính: Hệ khung, Hệ vách cứng, Hệ khung–vách kết hợp, Hệ lõi cứng và Hệ ống (Tube / Outrigger) kèm nguyên tắc bố trí mặt bằng đối xứng tránh xoắn; (2) Xác định tải trọng đứng và tải trọng ngang theo tiêu chuẩn hiện hành: Tải trọng gió (TCVN 2737 — gió tăng phi tuyến theo chiều cao, thành phần tĩnh & động) và Tải trọng động đất (TCVN 9386 — lực cắt đáy, phổ phản ứng và chu kỳ dao động riêng T1); (3) Tính toán, kiểm tra các cấu kiện chính (cột, dầm, vách cứng, lõi thang máy) và giới hạn chuyển vị đỉnh / lệch tầng với phần mềm phân tích kết cấu ETABS.',
+  },
+  {
+    id: 'dau-clo-poe201',
+    courseCode: 'POE201',
+    programTag: 'Điện – Điện tử · 7510301',
+    title: 'Điện tử Công suất (IGBT/SCR, Chỉnh lưu, DC–DC & Biến tần)',
+    cloSummary: 'CLO2–4 · Linh kiện Diode/SCR/MOSFET/IGBT · Chỉnh lưu · Buck/Boost · Nghịch lưu PWM & Biến tần',
+    prompt:
+      'Tạo bài giảng đại học chuẩn đầu ra học phần (CLO) cho sinh viên ngành Công nghệ Kỹ thuật Điện, Điện tử (CTĐT 7510301 · Khóa K26 · ĐH Kiến trúc Đà Nẵng): Môn học POE201 — Điện tử công suất (3 TC · HK4). Bám sát chuẩn CLO2–CLO4: (1) Cấu tạo, đặc tuyến V–I, vùng làm việc và lựa chọn linh kiện bán dẫn công suất công nghiệp (Diode công suất, Thyristor SCR điều khiển góc kích α, MOSFET tần số cao, IGBT công suất lớn); (2) Nguyên lý hoạt động và dạng sóng của 3 nhóm mạch biến đổi cốt lõi: Mạch chỉnh lưu AC→DC (cầu 1 pha, cầu 3 pha, chỉnh lưu có điều khiển), Mạch biến đổi DC→DC (Buck hạ áp, Boost tăng áp bằng xung PWM chu kỳ nhiệm vụ D) và Mạch nghịch lưu DC→AC & Biến tần điều tốc động cơ 3 pha (SPWM, quy luật V/f = const); (3) Ví dụ phân tích, tính toán thông số kỹ thuật thực chiến: điện áp chỉnh lưu trung bình U_d, điện áp ra V_out = D·V_in, chọn khóa van và bảo vệ quá áp/nhiệt trong công nghiệp.',
+  },
 ];
 
 const LANGUAGE_CLO_PRESETS: ReadonlyArray<{
@@ -740,6 +758,15 @@ const ECON_CLO_PRESETS: ReadonlyArray<{
     cloSummary: 'CLO1–4 · Logistics vs SCM · 1PL–5PL · Dự trữ EOQ · 5 Phương thức vận tải & Kho bãi',
     prompt:
       'Tạo bài giảng đại học chuẩn đầu ra học phần (CLO) cho sinh viên ngành Logistics và Quản lý chuỗi cung ứng (CTĐT 7510605 · Khóa K26 · ĐH Kiến trúc Đà Nẵng): Môn học LOG304 — Logistics (3 TC · HK2). Bám sát chuẩn CLO1–CLO4: (1) Khái niệm, vai trò, phân loại 1PL–5PL và phân biệt Logistics với Quản lý chuỗi cung ứng (SCM); (2) 6 hoạt động logistics cốt lõi (dịch vụ khách hàng, quản trị dự trữ, kho bãi, vận tải, bao bì, hệ thống thông tin) và đánh đổi chi phí (Cost Trade-off); (3) Vận dụng mô hình lượng đặt hàng kinh tế EOQ giải bài toán dự trữ, so sánh 5 phương thức vận tải (Đường bộ, Đường biển, Đường sắt, Hàng không, Đường ống) theo chi phí–tốc độ–độ tin cậy và phương pháp trọng tâm chọn vị trí kho; (4) Phân tích thực trạng chi phí logistics và đề xuất giải pháp cải tiến cho doanh nghiệp.',
+  },
+  {
+    id: 'dau-clo-mkm303',
+    courseCode: 'MKM303',
+    programTag: 'Quản trị Kinh doanh · 7340101',
+    title: 'Quản trị Marketing (Hành vi KH, Chiến lược STP–4P & Kế hoạch)',
+    cloSummary: 'CLO2–4 · Môi trường PESTEL & Hành vi KH · Chiến lược STP–4P/7P · Đề xuất Kế hoạch & KPI',
+    prompt:
+      'Tạo bài giảng đại học chuẩn đầu ra học phần (CLO) cho sinh viên ngành Quản trị kinh doanh tổng hợp (CTĐT 7340101 · Khóa K26 · ĐH Kiến trúc Đà Nẵng): Môn học MKM303 — Quản trị marketing (2 TC · HK5). Bám sát chuẩn CLO2–CLO4: (1) Phân tích môi trường Marketing (vĩ mô PESTEL, vi mô 5 áp lực cạnh tranh & ma trận SWOT) và mô hình 5 bước hành trình ra quyết định mua hàng của khách hàng (Nhận biết nhu cầu → Tìm kiếm thông tin → Đánh giá phương án → Quyết định mua → Hành vi sau mua); (2) Phân tích và đánh giá chiến lược Marketing cốt lõi STP (Phân khúc Segmentation – Thị trường mục tiêu Targeting – Bản đồ định vị Positioning 2 trục) cùng bộ công cụ Marketing Mix 4P/7P; (3) Đề xuất kế hoạch Marketing thực chiến cho doanh nghiệp dựa trên đánh giá chiến lược hiện tại: phễu chuyển đổi khách hàng, phân bổ ngân sách theo kênh, đo lường KPI (CAC, LTV, ROAS) và ví dụ tình huống doanh nghiệp cụ thể.',
   },
 ];
 

@@ -656,7 +656,7 @@ export function detectBeatDomainSimCandidates(
   if (
     !is3dCadFileModel &&
     physClass.route === 'cad-3d-physical' &&
-    !/đường cong đứng|tầm nhìn hãm xe|trắc dọc|tuyến đường ô\s*tô/i.test(t)
+    !/đường cong đứng|tầm nhìn hãm xe|trắc dọc|tuyến đường ô\s*tô|biến tần|quy luật\s*v\/f|điều tốc động cơ|nghịch lưu|spwm|chỉnh lưu|điện tử công suất/i.test(t)
   ) {
     push('Cad3DViz.assemble');
   }
@@ -670,7 +670,11 @@ export function detectBeatDomainSimCandidates(
   if (isExplicitOscilloscope) push('PhysicsViz.oscilloscope');
   if (/cầu\s*h(?![\p{L}\p{N}])|h-?bridge|đảo chiều.*động cơ/iu.test(t)) push('PhysicsViz.hBridge');
   if (/buck\s*converter|mạch\s*buck|nguồn xung hạ áp|mạch hạ áp|giảm áp\s*dc/i.test(t)) push('PhysicsViz.buckConverter');
-  if (!/buck\s*converter|mạch\s*buck|\bbuck\b|nguồn xung hạ áp|mạch hạ áp|cầu\s*h(?![\p{L}\p{N}])|h-?bridge/iu.test(t) && /mosfet|transistor khóa|cực cổng|r_?gate/i.test(t)) {
+  if (
+    !/buck\s*converter|mạch\s*buck|\bbuck\b|nguồn xung hạ áp|mạch hạ áp|cầu\s*h(?![\p{L}\p{N}])|h-?bridge/iu.test(t) &&
+    !((/thyristor|\bscr\b|góc kích|diode công suất/i.test(t)) && !/\bmosfet\b/i.test(t)) &&
+    /mosfet|transistor khóa|cực cổng|r_?gate/i.test(t)
+  ) {
     push('PhysicsViz.mosfetSwitch');
   }
   if (/op-?amp|khuếch đại thuật toán|khuếch đại\s*(?:đảo|không đảo|vi sai)|mạch đệm lặp điện áp|voltage follower/i.test(t)) {
@@ -687,7 +691,7 @@ export function detectBeatDomainSimCandidates(
     push('PhysicsViz.oscilloscope');
   }
   if (
-    !/móng\s*(?:đơn|băng|bè|cọc|nông|sâu)|chống chọc thủng|áp lực đáy móng|chân cột/i.test(t) &&
+    !/móng\s*(?:đơn|băng|bè|cọc|nông|sâu)|chống chọc thủng|áp lực đáy móng|chân cột|động đất|tcvn\s*9386|chu kỳ\s*(?:dao động|t1)|lực cắt đáy|lực quán tính|nhà cao tầng/i.test(t) &&
     /dầm chịu|mô-?men uốn|lực cắt|độ võng|sức bền vật liệu/i.test(t) &&
     subjectEngineAllowed('PhysicsViz.beamStress', t)
   ) {
@@ -958,7 +962,7 @@ export function detectBeatDomainSimCandidates(
     push('DesignViz.colorWheel');
   }
   if (
-    !/định dạng\s*font|otf.*ttf|quy trình.*sáng tạo|ứng dụng.*đồ án/i.test(t) &&
+    !/định dạng\s*font|otf.*ttf|quy trình.*sáng tạo|ứng dụng.*đồ án|khung[\s–-]*vách|nhà cao tầng|biến dạng|chuyển vị|vách cứng|kết cấu|động đất|địa hình/i.test(t) &&
     /đường cong\s*(?:bézier|chữ\s*s)|bezier|de\s*casteljau|điểm neo\s*cực trị|tay đòn.*(?:điều khiển|tiếp tuyến)|điểm neo.*tay đòn/i.test(t)
   ) {
     push('DesignViz.bezierLab');
