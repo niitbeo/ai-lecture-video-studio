@@ -1827,6 +1827,60 @@ async function inspectPageGeometryAtProgress(
                   }
                 }
               }
+              // Check orthogonal/polyline elbow arrows for cramped final leg (<12px) or elbow corner buried inside target box (e.g. L278 128 L278 214 L280 214 into box x=276)!
+              if (hitTarget && tag === 'path' && !isCurvedIllustrationArrow && dStr) {
+                const segPts: Array<[number, number]> = [];
+                const cmdRe = /([MLHV])\s*([-\d.,\s]+)/gi;
+                let curX = 0;
+                let curY = 0;
+                let cm: RegExpExecArray | null;
+                while ((cm = cmdRe.exec(dStr)) !== null) {
+                  const cmd = cm[1].toUpperCase();
+                  const nums = (cm[2].match(/-?\d*\.?\d+/g) || []).map(Number);
+                  if (cmd === 'M' || cmd === 'L') {
+                    for (let k = 0; k + 1 < nums.length; k += 2) {
+                      curX = nums[k];
+                      curY = nums[k + 1];
+                      segPts.push([curX, curY]);
+                    }
+                  } else if (cmd === 'H') {
+                    for (const nx of nums) { curX = nx; segPts.push([curX, curY]); }
+                  } else if (cmd === 'V') {
+                    for (const ny of nums) { curY = ny; segPts.push([curX, curY]); }
+                  }
+                }
+                if (segPts.length >= 3) {
+                  const pPrev = segPts[segPts.length - 2];
+                  const pEnd = segPts[segPts.length - 1];
+                  const ctm2 = (arr as unknown as SVGGraphicsElement).getScreenCTM?.();
+                  if (ctm2) {
+                    const prevSx = ctm2.a * pPrev[0] + ctm2.c * pPrev[1] + ctm2.e;
+                    const prevSy = ctm2.b * pPrev[0] + ctm2.d * pPrev[1] + ctm2.f;
+                    const endSx = ctm2.a * pEnd[0] + ctm2.c * pEnd[1] + ctm2.e;
+                    const endSy = ctm2.b * pEnd[0] + ctm2.d * pEnd[1] + ctm2.f;
+                    const finalLegPx = Math.hypot(endSx - prevSx, endSy - prevSy);
+                    const elbowInsideTarget = diagramTargets.some((dt) => {
+                      const r = dt.rect;
+                      return (
+                        r.width >= 48 &&
+                        r.height >= 28 &&
+                        prevSx > r.left + 1 &&
+                        prevSx < r.right - 1 &&
+                        prevSy > r.top + 1 &&
+                        prevSy < r.bottom - 1 &&
+                        !(sx > r.left + 2 && sx < r.right - 2 && sy > r.top + 2 && sy < r.bottom - 2)
+                      );
+                    });
+                    if (finalLegPx < 11 || elbowInsideTarget) {
+                      danglingCount += 1;
+                      out.push({
+                        code: 'SVG_DANGLING_ARROW',
+                        messageVi: `[${vp}] Mũi tên gấp khúc SVG có góc gấp đè vào trong hộp đích hoặc đoạn cuối quá ngắn (${finalLegPx.toFixed(0)}px < 11px) làm bẹp đầu mũi tên — hãy đặt đoạn gãy ở chính giữa khoảng trống giữa hai hộp!`,
+                      });
+                    }
+                  }
+                }
+              }
               if (!hitTarget) {
                 danglingCount += 1;
                 out.push({
