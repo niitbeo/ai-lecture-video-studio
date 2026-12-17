@@ -811,16 +811,22 @@
     if (host.clientHeight < 120) host.style.minHeight = '230px';
     var svg = svgEl('svg', { viewBox: '0 0 ' + W + ' ' + H, style: 'width:100%;height:100%;display:block;' });
 
+    var uid = 'pv-' + Math.random().toString(36).slice(2, 7);
     var defs = svgEl('defs');
-    var allCols = palette.concat(['#F59E0B']);
-    allCols.forEach(function (col, idx) {
+    parsed.forEach(function (v, idx) {
       var m = svgEl('marker', {
-        id: 'pv-arr-' + idx, viewBox: '0 0 10 10', refX: 8.5, refY: 5,
-        markerWidth: 6.5, markerHeight: 6.5, orient: 'auto-start-reverse',
+        id: uid + '-v-' + idx, viewBox: '0 0 10 10', refX: 7.5, refY: 5,
+        markerWidth: 6.5, markerHeight: 6.5, orient: 'auto',
       });
-      m.appendChild(svgEl('path', { d: 'M 0 1 L 10 5 L 0 9 z', fill: col }));
+      m.appendChild(svgEl('path', { d: 'M 0 1 L 9 5 L 0 9 z', fill: v.color }));
       defs.appendChild(m);
     });
+    var mRes = svgEl('marker', {
+      id: uid + '-res', viewBox: '0 0 10 10', refX: 7.5, refY: 5,
+      markerWidth: 6.5, markerHeight: 6.5, orient: 'auto',
+    });
+    mRes.appendChild(svgEl('path', { d: 'M 0 1 L 9 5 L 0 9 z', fill: '#F59E0B' }));
+    defs.appendChild(mRes);
     svg.appendChild(defs);
 
     if (opts.title) {
@@ -855,9 +861,9 @@
         fill: dark ? 'rgba(148,163,184,0.12)' : 'rgba(148,163,184,0.22)',
         stroke: axisCol, 'stroke-width': 1.8, 'stroke-linejoin': 'round',
       }));
-      // Angle α badge tucked safely inside bottom-right acute wedge corner
+      // Angle α badge placed cleanly right beneath the acute corner so shallow slopes (5°–12°) never intersect the text
       var angTxt = svgEl('text', {
-        x: (toeX - 54).toFixed(1), y: (toeY - 8).toFixed(1), 'text-anchor': 'end', fill: muted,
+        x: (toeX - 28).toFixed(1), y: (toeY + 14).toFixed(1), 'text-anchor': 'end', fill: muted,
         'font-size': 11, 'font-weight': 800, 'font-family': 'ui-monospace, monospace',
       });
       angTxt.textContent = 'α = ' + inclineDeg + '°';
@@ -897,144 +903,207 @@
     svg.appendChild(dynLayer);
     host.appendChild(svg);
 
+    // Pre-compute full vector geometry & final non-overlapping label positions ONCE
+    // so labels fade in cleanly at their resting positions instead of sliding/jittering while arrows grow!
+    var geom = parsed.map(function (v, idx) {
+      var fullDx = v.vx * scale;
+      var fullDy = -v.vy * scale;
+      var fullLen = Math.hypot(fullDx, fullDy);
+      if (fullLen > 0.01 && fullLen < 56 && !showResultant) {
+        var boost = 56 / fullLen;
+        fullDx *= boost;
+        fullDy *= boost;
+        fullLen = 56;
+      }
+      var ux = fullLen > 0.01 ? fullDx / fullLen : 1;
+      var uy = fullLen > 0.01 ? fullDy / fullLen : 0;
+      var wEst = Math.max(48, Math.round(v.label.length * 7.2 + 18));
+      var hEst = 22;
+      return {
+        idx: idx,
+        v: v,
+        fullDx: fullDx,
+        fullDy: fullDy,
+        fullLen: fullLen,
+        ux: ux,
+        uy: uy,
+        labelBox: {
+          cx: ox + fullDx + ux * (18 + wEst * 0.38),
+          cy: oy + fullDy + uy * 20,
+          w: wEst,
+          h: hEst,
+          text: v.label,
+          color: v.color,
+          bold: false,
+          ownerIdx: idx,
+        },
+      };
+    });
+
+    var resFullDx = sumRawX * scale;
+    var resFullDy = -sumRawY * scale;
+    var resFullLen = Math.hypot(resFullDx, resFullDy);
+    var resLabelBox = null;
+    if (showResultant && resFullLen > 0.01) {
+      var rTxt0 = _clipLabel(opts.resultantLabel || 'F_hl (Hợp lực)', 22);
+      var rux0 = resFullDx / resFullLen, ruy0 = resFullDy / resFullLen;
+      var rw0 = Math.max(54, Math.round(rTxt0.length * 7.4 + 18));
+      resLabelBox = {
+        cx: ox + resFullDx + rux0 * (18 + rw0 * 0.38),
+        cy: oy + resFullDy + ruy0 * 20,
+        w: rw0,
+        h: 22,
+        text: rTxt0,
+        color: '#F59E0B',
+        bold: true,
+        ownerIdx: -1,
+      };
+    }
+
+    var allFinalBoxes = geom.map(function (g) { return g.labelBox; });
+    if (resLabelBox) allFinalBoxes.push(resLabelBox);
+    var obstacleBox = {
+      cx: ox,
+      cy: oy,
+      w: inclineDeg > 0 ? 72 : 28,
+      h: inclineDeg > 0 ? 54 : 28,
+    };
+    for (var pass = 0; pass < 12; pass++) {
+      for (var i = 0; i < allFinalBoxes.length; i++) {
+        var a = allFinalBoxes[i];
+        var mOvX = (a.w + obstacleBox.w) / 2 + 10 - Math.abs(a.cx - obstacleBox.cx);
+        var mOvY = (a.h + obstacleBox.h) / 2 + 10 - Math.abs(a.cy - obstacleBox.cy);
+        if (mOvX > 0 && mOvY > 0) {
+          if (mOvY <= mOvX) a.cy += (a.cy < obstacleBox.cy ? -1 : 1) * (mOvY + 2);
+          else a.cx += (a.cx < obstacleBox.cx ? -1 : 1) * (mOvX + 2);
+        }
+        for (var j = i + 1; j < allFinalBoxes.length; j++) {
+          var b = allFinalBoxes[j];
+          var ovX = (a.w + b.w) / 2 + 10 - Math.abs(a.cx - b.cx);
+          var ovY = (a.h + b.h) / 2 + 8 - Math.abs(a.cy - b.cy);
+          if (ovX > 0 && ovY > 0) {
+            if (ovY <= ovX) {
+              var dirY = a.cy <= b.cy ? -1 : 1;
+              a.cy += dirY * (ovY * 0.55);
+              b.cy -= dirY * (ovY * 0.55);
+            } else {
+              var dirX = a.cx <= b.cx ? -1 : 1;
+              a.cx += dirX * (ovX * 0.55);
+              b.cx -= dirX * (ovX * 0.55);
+            }
+          }
+        }
+        a.cx = Math.max(12 + a.w / 2, Math.min(W - 12 - a.w / 2, a.cx));
+        a.cy = Math.max(40 + a.h / 2, Math.min(H - 16 - a.h / 2, a.cy));
+      }
+    }
+
+    function easeOutCubic(u) {
+      var c = Math.max(0, Math.min(1, u));
+      return 1 - Math.pow(1 - c, 3);
+    }
+
     function setProgress(p) {
       var prog = clamp01(p);
       dynLayer.innerHTML = '';
-      var vProg = Math.min(1, Math.max(0.08, prog / 0.56));
-      var rProg = Math.max(0, Math.min(1, (prog - 0.42) / 0.44));
-
-      var labelBoxes = [];
-      var obstacleBox = {
-        cx: ox,
-        cy: oy,
-        w: inclineDeg > 0 ? 64 : 24,
-        h: inclineDeg > 0 ? 48 : 24,
-      };
-      var segments = [];
+      var nVec = geom.length;
+      var rProg = easeOutCubic((prog - 0.44) / 0.36);
 
       // 1. Parallelogram dashed guides (behind vector arrows)
-      if (showResultant && parsed.length >= 2 && rProg > 0.08) {
-        var p0x = parsed[0].vx * scale, p0y = parsed[0].vy * scale;
-        var p1x = parsed[1].vx * scale, p1y = parsed[1].vy * scale;
-        var psx = sumRawX * scale, psy = sumRawY * scale;
+      if (showResultant && nVec >= 2 && rProg > 0.05) {
+        var p0x = geom[0].fullDx, p0y = geom[0].fullDy;
+        var p1x = geom[1].fullDx, p1y = geom[1].fullDy;
         dynLayer.appendChild(svgEl('line', {
-          x1: (ox + p0x).toFixed(1), y1: (oy - p0y).toFixed(1), x2: (ox + psx).toFixed(1), y2: (oy - psy).toFixed(1),
+          x1: (ox + p0x).toFixed(1), y1: (oy + p0y).toFixed(1), x2: (ox + resFullDx).toFixed(1), y2: (oy + resFullDy).toFixed(1),
           stroke: axisCol, 'stroke-width': 1.4, 'stroke-dasharray': '5 5', opacity: rProg.toFixed(2),
         }));
         dynLayer.appendChild(svgEl('line', {
-          x1: (ox + p1x).toFixed(1), y1: (oy - p1y).toFixed(1), x2: (ox + psx).toFixed(1), y2: (oy - psy).toFixed(1),
+          x1: (ox + p1x).toFixed(1), y1: (oy + p1y).toFixed(1), x2: (ox + resFullDx).toFixed(1), y2: (oy + resFullDy).toFixed(1),
           stroke: axisCol, 'stroke-width': 1.4, 'stroke-dasharray': '5 5', opacity: rProg.toFixed(2),
         }));
       }
 
-      // 2. Individual force/velocity vector shafts (enforce min full-grown shaft >= 48px so small friction vectors clear the mass block!)
-      parsed.forEach(function (v, idx) {
-        var colIdx = palette.indexOf(v.color);
-        var mIdx = colIdx >= 0 ? colIdx : (idx % palette.length);
-        var fullDx = v.vx * scale;
-        var fullDy = -v.vy * scale;
-        var fullLen = Math.hypot(fullDx, fullDy);
-        if (fullLen > 0.01 && fullLen < 48 && !showResultant) {
-          var boost = 48 / fullLen;
-          fullDx *= boost;
-          fullDy *= boost;
-        }
-        var dx = fullDx * vProg;
-        var dy = fullDy * vProg;
+      // 2. Individual force/velocity vectors: smooth staggered reveal from origin (no snapping arrowheads or sliding pills!)
+      var spanTotal = showResultant ? 0.48 : 0.72;
+      var durEach = nVec <= 2 ? 0.28 : Math.max(0.18, Math.min(0.26, spanTotal / (nVec * 0.72)));
+      var stepStart = nVec > 1 ? (spanTotal - durEach) / (nVec - 1) : 0;
+
+      geom.forEach(function (g, idx) {
+        var t0 = 0.04 + idx * stepStart;
+        var rawU = Math.max(0, Math.min(1, (prog - t0) / Math.max(0.08, durEach)));
+        if (rawU <= 0.01) return;
+        var u = easeOutCubic(rawU);
+        var alpha = Math.min(1, rawU / 0.18);
+        var dx = g.fullDx * u;
+        var dy = g.fullDy * u;
         var lenPx = Math.hypot(dx, dy);
         var tx = ox + dx;
         var ty = oy + dy;
 
         var lineAttrs = {
           x1: ox, y1: oy, x2: tx.toFixed(1), y2: ty.toFixed(1),
-          stroke: v.color, 'stroke-width': 3.2, 'stroke-linecap': 'round',
+          stroke: g.v.color, 'stroke-width': 3.2, 'stroke-linecap': 'butt',
+          opacity: alpha.toFixed(2),
         };
-        if (lenPx >= 14) lineAttrs['marker-end'] = 'url(#pv-arr-' + mIdx + ')';
+        if (lenPx >= 10) lineAttrs['marker-end'] = 'url(#' + uid + '-v-' + idx + ')';
         dynLayer.appendChild(svgEl('line', lineAttrs));
-        segments.push({ x1: ox, y1: oy, x2: tx, y2: ty });
 
-        if (vProg > 0.36 && lenPx >= 12) {
-          var ux = dx / lenPx, uy = dy / lenPx;
-          var wEst = Math.max(44, Math.round(v.label.length * 7.2 + 16));
-          var hEst = 21;
-          var cxL = tx + ux * (18 + wEst * 0.36);
-          var cyL = ty + uy * 20;
-          labelBoxes.push({ cx: cxL, cy: cyL, w: wEst, h: hEst, text: v.label, color: v.color });
+        // Smooth opacity fade-in at FINAL resting label position once arrow passes 55%
+        var lblAlpha = Math.max(0, Math.min(1, (rawU - 0.50) / 0.35));
+        if (lblAlpha > 0.02) {
+          var lb = g.labelBox;
+          var lg = svgEl('g', { opacity: lblAlpha.toFixed(2) });
+          lg.appendChild(svgEl('rect', {
+            x: (lb.cx - lb.w / 2).toFixed(1), y: (lb.cy - lb.h / 2).toFixed(1),
+            width: lb.w, height: lb.h, rx: 6,
+            fill: pillBg, stroke: lb.color, 'stroke-width': 1.2,
+          }));
+          var tEl = svgEl('text', {
+            x: lb.cx.toFixed(1), y: (lb.cy + 4.2).toFixed(1), 'text-anchor': 'middle',
+            fill: lb.color, 'font-size': 11.5, 'font-weight': 800,
+            'font-family': 'Be Vietnam Pro, system-ui, sans-serif',
+          });
+          tEl.textContent = lb.text;
+          lg.appendChild(tEl);
+          dynLayer.appendChild(lg);
         }
       });
 
       // 3. Resultant vector F_hl
-      if (showResultant && rProg > 0.08) {
-        var rdx = sumRawX * scale * rProg;
-        var rdy = -sumRawY * scale * rProg;
+      if (showResultant && rProg > 0.03) {
+        var rdx = resFullDx * rProg;
+        var rdy = resFullDy * rProg;
         var rLen = Math.hypot(rdx, rdy);
         var rx = ox + rdx, ry = oy + rdy;
+        var rAlpha = Math.min(1, rProg / 0.18);
         var rAttrs = {
           x1: ox, y1: oy, x2: rx.toFixed(1), y2: ry.toFixed(1),
-          stroke: '#F59E0B', 'stroke-width': 3.8, 'stroke-linecap': 'round',
+          stroke: '#F59E0B', 'stroke-width': 3.8, 'stroke-linecap': 'butt',
+          opacity: rAlpha.toFixed(2),
         };
-        if (rLen >= 14) rAttrs['marker-end'] = 'url(#pv-arr-' + palette.length + ')';
+        if (rLen >= 10) rAttrs['marker-end'] = 'url(#' + uid + '-res)';
         dynLayer.appendChild(svgEl('line', rAttrs));
-        segments.push({ x1: ox, y1: oy, x2: rx, y2: ry });
 
-        if (rProg > 0.32 && rLen >= 14) {
-          var rTxt = _clipLabel(opts.resultantLabel || 'F_hl (Hợp lực)', 22);
-          var rux = rdx / rLen, ruy = rdy / rLen;
-          var rw = Math.max(54, Math.round(rTxt.length * 7.4 + 18));
-          labelBoxes.push({
-            cx: rx + rux * (18 + rw * 0.36),
-            cy: ry + ruy * 19,
-            w: rw, h: 22, text: rTxt, color: '#F59E0B', bold: true,
-          });
+        if (resLabelBox) {
+          var rlAlpha = Math.max(0, Math.min(1, (rProg - 0.50) / 0.35));
+          if (rlAlpha > 0.02) {
+            var rlg = svgEl('g', { opacity: rlAlpha.toFixed(2) });
+            rlg.appendChild(svgEl('rect', {
+              x: (resLabelBox.cx - resLabelBox.w / 2).toFixed(1), y: (resLabelBox.cy - resLabelBox.h / 2).toFixed(1),
+              width: resLabelBox.w, height: resLabelBox.h, rx: 6,
+              fill: pillBg, stroke: '#F59E0B', 'stroke-width': 1.5,
+            }));
+            var rtEl = svgEl('text', {
+              x: resLabelBox.cx.toFixed(1), y: (resLabelBox.cy + 4.2).toFixed(1), 'text-anchor': 'middle',
+              fill: '#F59E0B', 'font-size': 12, 'font-weight': 900,
+              'font-family': 'Be Vietnam Pro, system-ui, sans-serif',
+            });
+            rtEl.textContent = resLabelBox.text;
+            rlg.appendChild(rtEl);
+            dynLayer.appendChild(rlg);
+          }
         }
       }
-
-      // 4. Multi-pass AABB repulsion (against each other AND center mass block!) + viewBox clamping!
-      for (var pass = 0; pass < 10; pass++) {
-        for (var i = 0; i < labelBoxes.length; i++) {
-          var a = labelBoxes[i];
-          var mOvX = (a.w + obstacleBox.w) / 2 + 8 - Math.abs(a.cx - obstacleBox.cx);
-          var mOvY = (a.h + obstacleBox.h) / 2 + 8 - Math.abs(a.cy - obstacleBox.cy);
-          if (mOvX > 0 && mOvY > 0) {
-            if (mOvY <= mOvX) a.cy += (a.cy < obstacleBox.cy ? -1 : 1) * (mOvY + 2);
-            else a.cx += (a.cx < obstacleBox.cx ? -1 : 1) * (mOvX + 2);
-          }
-          for (var j = i + 1; j < labelBoxes.length; j++) {
-            var b = labelBoxes[j];
-            var ovX = (a.w + b.w) / 2 + 8 - Math.abs(a.cx - b.cx);
-            var ovY = (a.h + b.h) / 2 + 6 - Math.abs(a.cy - b.cy);
-            if (ovX > 0 && ovY > 0) {
-              if (ovY <= ovX) {
-                var dirY = a.cy <= b.cy ? -1 : 1;
-                a.cy += dirY * (ovY * 0.55);
-                b.cy -= dirY * (ovY * 0.55);
-              } else {
-                var dirX = a.cx <= b.cx ? -1 : 1;
-                a.cx += dirX * (ovX * 0.55);
-                b.cx -= dirX * (ovX * 0.55);
-              }
-            }
-          }
-          a.cx = Math.max(12 + a.w / 2, Math.min(W - 12 - a.w / 2, a.cx));
-          a.cy = Math.max(38 + a.h / 2, Math.min(H - 14 - a.h / 2, a.cy));
-        }
-      }
-
-      // 5. Render haloed label pills on top
-      labelBoxes.forEach(function (b) {
-        dynLayer.appendChild(svgEl('rect', {
-          x: (b.cx - b.w / 2).toFixed(1), y: (b.cy - b.h / 2).toFixed(1),
-          width: b.w, height: b.h, rx: 6,
-          fill: pillBg, stroke: b.color, 'stroke-width': b.bold ? 1.5 : 1.1,
-        }));
-        var tEl = svgEl('text', {
-          x: b.cx.toFixed(1), y: (b.cy + 4.2).toFixed(1), 'text-anchor': 'middle',
-          fill: b.color, 'font-size': b.bold ? 12 : 11.5, 'font-weight': b.bold ? 900 : 800,
-          'font-family': 'Be Vietnam Pro, system-ui, sans-serif',
-        });
-        tEl.textContent = b.text;
-        dynLayer.appendChild(tEl);
-      });
     }
 
     setProgress(0.85);
