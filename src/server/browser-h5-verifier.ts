@@ -1,3 +1,4 @@
+import { readingFloorMs } from '@/core/lesson-timing';
 import type {RelationSource} from '@/core/relation-flow-source';
 import {relationsMatch} from './relation-flow-proof';
 import type {CashflowReference} from '@/core/cashflow-source';
@@ -102,6 +103,7 @@ export type BrowserH5IssueCode =
   | 'OPAQUE_BOX_COVERING_TEXT'
   | 'STROKE_IN_CAPTION_BAND'
   | 'LOW_COLOR_CONTRAST'
+  | 'SOURCE_CONFLICT'
   | 'MATH_MISMATCH'
   | 'PERCENTAGE_SUM_MISMATCH'
   | 'LEDGER_IMBALANCE'
@@ -118,6 +120,7 @@ export interface BrowserH5Issue {
 }
 
 export interface ReadingTimeCheckResult {
+  minimumMs?: number;
   totalChars: number;
   requiredReadSec: number;
   availableHoldSec: number;
@@ -187,6 +190,7 @@ export interface VerifyH5InBrowserOptions {
   requireFunctionSurface?: boolean;
   /** Optional beat duration in milliseconds for readcheck.mjs hold-time audit */
   beatDurationMs?: number;
+  simPhaseStarts?: number[];
   narration?: string;
   /** Default true: checks both 16:9 (960x540) and 9:16 (540x960) */
   checkBothAspectRatios?: boolean;
@@ -1781,16 +1785,16 @@ async function inspectPageGeometryAtProgress(
                 isStraightLine && totalSpanX <= 3 && svgBox.height > 80 && totalSpanY >= svgBox.height * 0.42;
               if (isHorizontalAxis || isVerticalAxis) continue;
 
-              // 2) Short mathematical / physics symbol label (x, y, z, t, O, f(x), F1, v...) placed within 32px around the arrow tip
+              // 2) Short mathematical / physics / civil engineering vector label (x, y, z, F1..F9, F_b, W, E, N, G, kN, kPa, I_F...) placed near arrow tip or tail
               const hasNearbyMathTipLabel = visTexts.some((vt) => {
                 const label = vt.txt.trim();
-                if (!label || label.length > 8) return false;
-                if (!/^(?:[xyzuvwtOFPQMNAB]|Ox|Oy|Oz|[fgh]\([xyt]\)|Δ[xy]|[FvaEBM]_[0-9a-zA-Z]+|[FvaEBM][0-9₁₂₃])$/.test(label)) {
+                if (!label || label.length > 14) return false;
+                if (!/^(?:[xyzuvwtOFPQMNABWGEIR]|Ox|Oy|Oz|[fghu]\([xyt]\)|Δ[xyH]?|[FvaEBMIQW]_[0-9a-zA-Z]+|[FvaEBMIQW][0-9₁₂₃₄₅₆₇₈₉]+(?:\s*\(max\))?|\d+(?:[.,]\d+)?\s*(?:kN|kPa|MPa|N|V|A|Hz))$/.test(label)) {
                   return false;
                 }
                 const cx = (vt.rect.left + vt.rect.right) * 0.5;
                 const cy = (vt.rect.top + vt.rect.bottom) * 0.5;
-                return Math.hypot(cx - ex, cy - ey) <= 34;
+                return Math.hypot(cx - ex, cy - ey) <= 44 || Math.hypot(cx - sx, cy - sy) <= 44;
               });
               if (hasNearbyMathTipLabel) continue;
 
@@ -1801,7 +1805,8 @@ async function inspectPageGeometryAtProgress(
               ].filter((r) => !(sx > r.left + 4 && sx < r.right - 4 && sy > r.top + 4 && sy < r.bottom - 4));
 
               const dStr = tag === 'path' ? (arr.getAttribute('d') || '') : '';
-              const isCurvedIllustrationArrow = tag === 'path' && /[qcaQCA]/.test(dStr);
+              const isCurvedIllustrationArrow = tag === 'path' && (/[qcaQCA]/.test(dStr) ||
+                (arr as SVGPathElement & {__studioSampledCurve?:boolean}).__studioSampledCurve === true);
 
               // Cast a forward ray from the arrow tip (0..54px along the arrowhead's pointing vector)
               const probeDists = [0, 8, 18, 28, 40, 54];
@@ -2976,7 +2981,7 @@ async function inspectPageGeometryAtProgress(
         const dslSkin = document.body?.getAttribute('data-dsl-skin') || document.documentElement.getAttribute('data-dsl-skin') || '';
         const isCompiledTemplate = Boolean(dslSkin && dslSkin !== 'creative-h5');
         if (!isCompiledTemplate) {
-          // 4b. Check for wide SVGs whose scaled text drops below phone-readable threshold (< 7.1px on 540x960)
+          // 4b. Check for wide SVGs whose scaled text drops below phone-readable threshold (< 11px on 540x960)
           for (const svg of Array.from(document.querySelectorAll('svg[viewBox]'))) {
             if (svg.hasAttribute('data-vendor-viz')) continue;
             const sr = svg.getBoundingClientRect();
@@ -2993,8 +2998,9 @@ async function inspectPageGeometryAtProgress(
               if (txt.length < 4 || getEffOpacity(t) < 0.35) continue;
               const rawFs = parseFloat(window.getComputedStyle(t).fontSize || '0');
               if (!Number.isFinite(rawFs) || rawFs <= 0) continue;
-              const renderedPx = rawFs * scaleX;
-              if (renderedPx < 7.1) {
+              const ctm = t.getScreenCTM();
+              const renderedPx = rawFs * (ctm ? Math.hypot(ctm.c, ctm.d) : scaleX);
+              if (renderedPx < 11) {
                 tinyLabels.push({ txt: txt.slice(0, 26), px: renderedPx });
               }
             }
@@ -3498,7 +3504,7 @@ export async function verifyH5InBrowser(
 
       await page.setViewportSize({ width: vp.width, height: vp.height });
       const themedHtml = applyThemeToH5Html(html, opts.themeId, {
-        narration: opts.narration, beatDurationMs: opts.beatDurationMs,
+        narration: opts.narration, beatDurationMs: opts.beatDurationMs, simPhaseStarts: opts.simPhaseStarts,
         gsapUrl: `${LOCAL_VENDOR_ORIGIN}/vendor/gsap.min.js`,
         mathVendorBaseUrl: `${LOCAL_VENDOR_ORIGIN}/vendor`,
         aspectRatio: vp.aspectRatio,
@@ -3652,7 +3658,10 @@ export async function verifyH5InBrowser(
           const tightenRatio = isBilingualAnnotated ? 0.52 : textMetrics.hasVisualScene ? 0.56 : 0.72;
           const charThreshold = isBilingualAnnotated ? 360 : 210;
           const tight = textMetrics.total >= charThreshold && availableHoldSec < requiredReadSec * tightenRatio;
-          if (!readingTimeCheck || requiredReadSec > readingTimeCheck.requiredReadSec) readingTimeCheck = {
+          const minimumMs = readingFloorMs(textMetrics.total, requiredReadSec, isBilingualAnnotated, textMetrics.hasVisualScene);
+          if (!readingTimeCheck || minimumMs > (readingTimeCheck.minimumMs ?? 0) ||
+              (minimumMs === readingTimeCheck.minimumMs && requiredReadSec > readingTimeCheck.requiredReadSec)) readingTimeCheck = {
+            minimumMs,
             totalChars: textMetrics.total,
             requiredReadSec,
             availableHoldSec,
@@ -3884,6 +3893,12 @@ export async function verifyH5InBrowser(
       if (!pageErrors.length && opts.expectedBezier && !await bezierRenderMatches(page,opts.expectedBezier)) {
         issues.unshift({code:'VENDOR_CONTRACT_ERROR', viewport:vp.label, progress:1, messageVi:'Điểm điều khiển, tọa độ B(t) hoặc nét Bézier không khớp học liệu.'});
       }
+      if (!pageErrors.length && html.includes('data-wcag-specimen')) {
+        const clipped = await page.evaluate(() => [...document.querySelectorAll<HTMLElement>('[data-wcag-specimen="1"]')]
+          .some(el => el.clientWidth > 0 && getComputedStyle(el).overflowX !== 'visible' && el.scrollWidth > el.clientWidth + 1));
+        if (clipped) issues.unshift({code:'VENDOR_CONTRACT_ERROR', viewport:vp.label, progress:1,
+          messageVi:'Mẫu chữ thử màu bị cắt. Dùng cùng một câu ngắn, cho xuống dòng, bỏ ellipsis.'});
+      }
       if (!pageErrors.length && opts.expectedContrast?.length) {
         for (const progress of [0, 0.5, 1]) {
           const matches = await page.evaluate(async ({ pairs, progress }) => {
@@ -3892,12 +3907,15 @@ export async function verifyH5InBrowser(
             const cards = [...document.querySelectorAll('[data-design-pair]')];
             return cards.length === pairs.length && pairs.every(pair => {
               const index = cards.findIndex(card => {
-                const grade = card.firstElementChild, sample = card.lastElementChild;
+                const grade = card.parentElement?.querySelector('[data-wcag-grade]');
                 const result = card.parentElement?.querySelector('[data-wcag-ratio]');
-                return grade && sample && result?.checkVisibility({checkOpacity: true, checkVisibilityCSS: true}) &&
-                  getComputedStyle(grade).color === pair.foreground && getComputedStyle(sample).color === pair.foreground &&
+                const label = {AAA:'ĐẠT AAA', AA:'ĐẠT AA', 'AA Large':'CHỮ LỚN', FAIL:'KHÔNG ĐẠT'}[pair.grade];
+                const visible = (el: Element) => el.checkVisibility({checkOpacity: true, checkVisibilityCSS: true});
+                return grade && result && visible(grade) && visible(result) && visible(card) &&
+                  card.textContent?.trim() && getComputedStyle(card).color === pair.foreground &&
                   getComputedStyle(card).backgroundColor === pair.background &&
-                  grade.textContent === pair.grade && result.textContent === pair.displayed;
+                  grade.getAttribute('data-wcag-grade') === pair.grade &&
+                  grade.textContent === label && result.textContent === pair.displayed;
               });
               if (index < 0) return false;
               cards.splice(index, 1);
@@ -4018,6 +4036,27 @@ export async function verifyH5InBrowser(
         }
         for (const detail of new Set(errors)) issues.unshift({code:'VENDOR_CONTRACT_ERROR', viewport:vp.label,
           progress:.76, messageVi:'[' + vp.label + '] ' + detail});
+      }
+      if (!pageErrors.length && opts.html.includes('data-jump')) {
+        const aligned = await page.evaluate(() => {
+          (window as unknown as {__seek?: (p:number)=>void}).__seek?.(1);
+          const groups = new Map<string, number[][]>();
+          for (const node of document.querySelectorAll('svg circle[data-jump]')) {
+            const box = node.getBoundingClientRect();
+            if (!box.width || !box.height) continue;
+            const id = node.getAttribute('data-jump')!;
+            const group = groups.get(id) ?? [];
+            group.push([box.x + box.width / 2, box.y + box.height / 2]);
+            groups.set(id, group);
+          }
+          for (const points of groups.values()) {
+            if (points.length !== 2 || Math.abs(points[0][0]-points[1][0]) > 1 ||
+                Math.abs(points[0][1]-points[1][1]) < 1) return false;
+          }
+          return groups.size > 0;
+        });
+        if (!aligned) issues.unshift({code:'VENDOR_CONTRACT_ERROR', viewport:vp.label, progress:1,
+          messageVi:'['+vp.label+'] Hai đầu mỗi bước nhảy phải có cùng hoành độ và khác tung độ. Kiểm tra circle[data-jump] sau khi áp dụng phép biến đổi.'});
       }
       if (!pageErrors.length && opts.requiredVendorMethod) {
         const vendorMounted = await page.evaluate(() => {

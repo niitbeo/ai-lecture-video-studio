@@ -1,8 +1,13 @@
 import {hasLearningControls} from '@/core/h5-learning-controls';
 import fs from 'node:fs/promises';
 import fsSync from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+
+const execFileAsync = promisify(execFile);
 import {
   applyThemeToH5Html,
   computeSimulationPhaseStarts,
@@ -112,11 +117,35 @@ async function readVendorFile(relPath: string): Promise<string> {
   return fs.readFile(full, 'utf8');
 }
 
+async function transcodeMp3ForCompactLms(rawMp3: Buffer): Promise<Buffer> {
+  // Already tiny (< 48KB) or non-standard buffer: skip transcode overhead
+  if (rawMp3.length < 48 * 1024) return rawMp3;
+  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'lms-audio-'));
+  const inPath = path.join(tmpDir, 'in.mp3');
+  const outPath = path.join(tmpDir, 'out.mp3');
+  try {
+    await fs.writeFile(inPath, rawMp3);
+    // 24kbps 24kHz mono MP3: crisp human voiceover, 100% browser/iOS/Moodle compatible, 4-5x smaller than 128kbps!
+    await execFileAsync('ffmpeg', [
+      '-y', '-v', 'error', '-i', inPath,
+      '-ac', '1', '-ar', '24000', '-c:a', 'libmp3lame', '-b:a', '24k',
+      outPath,
+    ], { timeout: 15_000 });
+    const compact = await fs.readFile(outPath);
+    return compact.length >= 256 && compact.length < rawMp3.length ? compact : rawMp3;
+  } catch {
+    return rawMp3;
+  } finally {
+    await fs.rm(tmpDir, { recursive: true, force: true }).catch(() => {});
+  }
+}
+
 async function readBeatAudioDataUrl(beat: VideoBeat): Promise<string | null> {
   if (!beat.audioId) return null;
   const buf = await readAudioBufferStorage(TTS_CACHE_DIR, beat.audioId);
   if (!buf || buf.length < 256) return null;
-  return `data:audio/mpeg;base64,${buf.toString('base64')}`;
+  const compactBuf = await transcodeMp3ForCompactLms(buf);
+  return `data:audio/mpeg;base64,${compactBuf.toString('base64')}`;
 }
 
 export interface LmsHtmlExportResult {
@@ -150,7 +179,7 @@ function slugifyTitle(title: string): string {
  */
 export async function buildStandaloneLmsHtml(
   project: LectureVideoProject,
-  options?: { shareUrl?: string; requireAudio?: boolean },
+  options?: { shareUrl?: string; requireAudio?: boolean; preview?: boolean },
 ): Promise<LmsHtmlExportResult> {
   const theme = resolveEffectiveVideoTheme(project.themeId, project.brandPaletteId, project.artStyleId);
   const sp = project.subtitlePreset;
@@ -385,10 +414,21 @@ export async function buildStandaloneLmsHtml(
     }
   }
 
-  // Gzip-compress shared runtime blocks + vendor libraries ONCE on server (cuts 2–3MB JS/CSS down to ~400–600KB!)
+  // Move per-beat h5Html into gzipped bundleGz too (compresses ~220KB raw HTML/SVG/CSS down to ~30KB!)
+  const beatHtmls: Record<string, string> = {};
+  if (!singleStageSim) {
+    for (const b of compiledBeats) {
+      if (b.h5Html) {
+        beatHtmls[b.id] = b.h5Html;
+        b.h5Html = null;
+      }
+    }
+  }
+
+  // Gzip-compress shared runtime blocks + vendor libraries + beat H5 HTML ONCE on server (cuts 2–3MB JS/CSS/HTML down to ~400–550KB!)
   // Browser inflates asynchronously in ~15ms via native DecompressionStream('gzip') right before mounting iframes.
   const bundleGz = zlib
-    .gzipSync(Buffer.from(JSON.stringify({ sharedBlocks, vendors: compactVendors }), 'utf8'), { level: 9 })
+    .gzipSync(Buffer.from(JSON.stringify({ sharedBlocks, vendors: compactVendors, beatHtmls }), 'utf8'), { level: 9 })
     .toString('base64');
 
   const hasSourceDocs = (project.assets || []).some((a) => Boolean(a.extractedText && a.extractedText.trim().length > 20));
@@ -489,7 +529,7 @@ export async function buildStandaloneLmsHtml(
 
   const bundledVendorGlobals = [
     'gsap',
-    ...VENDOR_REGISTRY.filter((v) => v.jsFiles.some((f) => Boolean(compactVendors[f]))).map((v) => v.globalName),
+    ...VENDOR_REGISTRY.filter((v) => v.jsFiles.every((f) => Boolean(compactVendors[f]))).map((v) => v.globalName),
   ];
 
   const html = `<!DOCTYPE html>
@@ -1347,6 +1387,7 @@ export async function buildStandaloneLmsHtml(
   <div class="lms-body">
     <div class="stage-viewport" id="stage-viewport">
       <div class="stage-frame" id="stage-frame">
+        ${options?.preview ? '<div style="position:absolute;left:1%;top:1%;z-index:10000;background:#192437dd;color:#fff;font:600 12px sans-serif;padding:4px 8px;pointer-events:none">BẢN XEM TRƯỚC</div>' : ''}
         <div class="stage-logical" id="stage-logical">
           <div class="top-progress"><div class="top-progress-fill" id="top-progress-fill"></div></div>
           <div id="brand-kit-slot"></div>
@@ -1443,6 +1484,12 @@ export async function buildStandaloneLmsHtml(
     return new Response(stream).text().then(function(txt) {
       var parsed = JSON.parse(txt);
       SHARED_BLOCKS = parsed.sharedBlocks || {};
+      var beatHtmls = parsed.beatHtmls || {};
+      if (DATA && Array.isArray(DATA.beats)) {
+        DATA.beats.forEach(function(b) {
+          if (!b.h5Html && beatHtmls[b.id]) b.h5Html = beatHtmls[b.id];
+        });
+      }
       var rawV = parsed.vendors || {};
       Object.keys(rawV).forEach(function(k) {
         var mime = k.endsWith('.css') ? 'text/css;charset=utf-8' : 'text/javascript;charset=utf-8';
@@ -2063,7 +2110,7 @@ export async function buildStandaloneLmsHtml(
         ctx.clip();
         var iR = node.img.naturalWidth / Math.max(1, node.img.naturalHeight);
         var bR = pBox.w / Math.max(1, pBox.h);
-        var isWideDiag = isPdfFigure || (beat.imageSource !== 'wikimedia' && beat.imageSource !== 'ai-generated' && iR > Math.max(1.62, bR * 1.35));
+        var isWideDiag = isPdfFigure || ((!beat.imageSource || beat.imageSource === 'upload') && iR > Math.max(1.62, bR * 1.35));
         var dX = pBox.x, dY = pBox.y, dW = pBox.w, dH = pBox.h;
         if (isWideDiag) {
           ctx.fillStyle = '#FFFFFF'; ctx.fillRect(pBox.x, pBox.y, pBox.w, pBox.h);
@@ -3268,7 +3315,7 @@ export async function buildStandaloneLmsHtml(
     var htmlParts = [];
     htmlParts.push(
       '<div class="ev-badge ' + (ev.reviewedByTeacher ? 'ok' : 'note') + '">' +
-        (ev.reviewedByTeacher ? '✓ Giảng viên đã kiểm duyệt nội dung' : 'ℹ Bản xem trước — đối chứng phạm vi mô hình') +
+        (ev.reviewedByTeacher ? '✓ Giảng viên đã kiểm duyệt nội dung' : 'ℹ Đối chứng phạm vi mô hình') +
       '</div>',
     );
     if (curEv) {

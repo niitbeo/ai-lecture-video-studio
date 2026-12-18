@@ -288,13 +288,13 @@ async function applyBroadcastVocalPolish(rawMp3: Buffer): Promise<Buffer> {
       '-af',
       'highpass=f=80,equalizer=f=185:t=q:w=1.2:g=2.4,equalizer=f=3200:t=q:w=1.4:g=-1.8,acompressor=threshold=-18dB:ratio=2.4:attack=15:release=180,volume=1.08',
       '-ar',
-      '44100',
+      '24000',
       '-ac',
       '1',
       '-c:a',
       'libmp3lame',
       '-b:a',
-      '128k',
+      '48k',
       outPath,
     ]);
     return await fs.readFile(outPath);
@@ -358,7 +358,7 @@ async function synthesizeWithStudioTtsProvider(
       const wavBuf = Buffer.from(await res.arrayBuffer());
       if (wavBuf.byteLength <= 512) return null;
 
-      // Convert 48kHz local WAV -> crisp 128kbps 44.1kHz MP3 (+ optional speed adjustment)
+      // Convert 48kHz local WAV -> crisp 48kbps 24kHz mono speech MP3 (2.7x lighter server storage, identical vocal clarity)
       const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'ai-video-vieneu-'));
       const wavPath = path.join(tmpDir, 'in.wav');
       const mp3Path = path.join(tmpDir, 'out.mp3');
@@ -376,13 +376,13 @@ async function synthesizeWithStudioTtsProvider(
           '-af',
           filters.join(','),
           '-ar',
-          '44100',
+          '24000',
           '-ac',
           '1',
           '-c:a',
           'libmp3lame',
           '-b:a',
-          '128k',
+          '48k',
           mp3Path,
         ]);
         const mp3Buf = await fs.readFile(mp3Path);
@@ -498,7 +498,7 @@ async function synthesizeWithStudioTtsProvider(
       const mp3Path = path.join(tmpDir, 'out.mp3');
       try {
         await fs.writeFile(pcmPath, pcmBuf);
-        await execFileAsync('ffmpeg', ['-y', '-f', 's16le', '-ar', '24000', '-ac', '1', '-i', pcmPath, '-c:a', 'libmp3lame', '-b:a', '128k', mp3Path]);
+        await execFileAsync('ffmpeg', ['-y', '-f', 's16le', '-ar', '24000', '-ac', '1', '-i', pcmPath, '-c:a', 'libmp3lame', '-b:a', '48k', mp3Path]);
         const buf = await fs.readFile(mp3Path);
         return buf.byteLength > 256 ? { buffer: buf, provider: 'gemini-tts' } : null;
       } finally {
