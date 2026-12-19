@@ -786,6 +786,58 @@
       if (v.vx < -0.06 * maxSingleLen || v.vy < -0.06 * maxSingleLen) hasNegative = true;
     });
     var sumLen = Math.hypot(sumRawX, sumRawY);
+    // A shared origin hides parallel arrows. For a closed vertical sum,
+    // carry each endpoint across to the next column, on a single scale.
+    // The columns are terms of the sum, not points of application.
+    if (!inclineDeg && parsed.length >= 3 && parsed.length <= 4 &&
+        sumLen <= maxSingleLen * 1e-9 &&
+        parsed.every(function(v){ return Math.abs(v.vx) <= maxSingleLen * 1e-9; })) {
+      var levels = [0];
+      parsed.forEach(function(v){levels.push(levels[levels.length - 1] + v.vy);});
+      var topLevel = Math.max.apply(null, levels);
+      var range = topLevel - Math.min.apply(null, levels);
+      if (range > 0) {
+        var panel = svgEl('svg', {viewBox:'0 0 600 450',role:'img',
+          'aria-label':opts.title || 'Tổng các vectơ thẳng đứng',style:'width:100%;height:100%;display:block'});
+        host.replaceChildren(panel);
+        var col = 600 / parsed.length;
+        var ys = levels.map(function(y){return 78 + 246 * ((topLevel-y) / range);});
+        var textColor = dark ? '#F8FAFC' : '#0F172A';
+        function caption(parent,x,y,str,size,limit) {
+          var label = svgEl('text',{x:x,y:y,'font-size':size,'font-weight':700,
+            'font-family':'system-ui,sans-serif',fill:textColor,'text-anchor':'middle'});
+          label.textContent = str;
+          parent.appendChild(label);
+          if (label.getComputedTextLength() > limit) {
+            label.setAttribute('textLength',limit);
+            label.setAttribute('lengthAdjust','spacingAndGlyphs');
+          }
+        }
+        caption(panel,300,40,opts.title || 'Cộng vectơ theo phương đứng',24,560);
+        var steps = parsed.map(function(v,i){
+          var g=svgEl('g',{'data-vector-term':i});
+          panel.appendChild(g);
+          var x=col*(i+.5), y=ys[i], end=ys[i+1];
+          if (i) g.appendChild(svgEl('line',{x1:x-col,y1:y,x2:x,y2:y,
+            stroke:textColor,'stroke-width':2,'stroke-dasharray':'5 5',opacity:.45}));
+          var head=Math.sign(end-y)*Math.min(16,Math.abs(end-y)*.45);
+          if (head) g.appendChild(svgEl('path',{d:'M'+x+' '+y+'V'+end+'m'+(-head*.6)+' '+(-head)+'l'+(head*.6)+' '+head+'l'+(head*.6)+' '+(-head),
+            fill:'none',stroke:v.color,'stroke-width':5,'stroke-linejoin':'round'}));
+          else g.appendChild(svgEl('circle',{cx:x,cy:y,r:4,fill:v.color}));
+          caption(g,x,372,v.label,22,col-12);
+          return g;
+        });
+        var result=svgEl('g',{'data-vector-sum':''});
+        panel.appendChild(result);
+        caption(result,300,423,opts.equilibriumLabel || 'Σy = 0',25,550);
+        function seekSum(p){
+          steps.forEach(function(g,i){g.style.opacity=String(Math.max(0,Math.min(1,(p*parsed.length/.75-i)*2)));});
+          result.style.opacity=String(Math.max(0,Math.min(1,(p-.75)*10)));
+        }
+        seekSum(.85);
+        return {setProgress:seekSum,update:seekSum};
+      }
+    }
     // Show resultant parallelogram by default ONLY for 2-vector composition (unless explicitly requested),
     // and suppress near-zero equilibrium resultant (∑F ≈ 0) or >=3-force free-body diagrams unless showResultant === true!
     var showResultant = opts.showResultant === true
@@ -889,13 +941,13 @@
       svg.appendChild(svgEl('circle', { cx: ox, cy: oy, r: 2.8, fill: ink }));
     }
 
-    // Equilibrium badge ONLY when explicitly provided OR genuine static equilibrium on flat/free space
-    if (opts.equilibriumLabel || (!showResultant && inclineDeg === 0 && parsed.length >= 3 && sumLen <= 0.08 * maxSingleLen)) {
+    // A nearly closed polygon does not establish static equilibrium.
+    if (opts.equilibriumLabel || (!showResultant && inclineDeg === 0 && parsed.length >= 3 && sumLen <= 1e-9 * maxSingleLen)) {
       var eqPill = svgEl('text', {
         x: W - 18, y: H - 14, 'text-anchor': 'end', fill: dark ? '#34D399' : '#047857',
         'font-size': 11, 'font-weight': 800, 'font-family': 'ui-monospace, monospace',
       });
-      eqPill.textContent = _clipLabel(opts.equilibriumLabel || 'Cân bằng tĩnh: ∑F = 0', 30);
+      eqPill.textContent = _clipLabel(opts.equilibriumLabel || 'Tổng vectơ bằng 0', 30);
       svg.appendChild(eqPill);
     }
 
@@ -909,12 +961,6 @@
       var fullDx = v.vx * scale;
       var fullDy = -v.vy * scale;
       var fullLen = Math.hypot(fullDx, fullDy);
-      if (fullLen > 0.01 && fullLen < 56 && !showResultant) {
-        var boost = 56 / fullLen;
-        fullDx *= boost;
-        fullDy *= boost;
-        fullLen = 56;
-      }
       var ux = fullLen > 0.01 ? fullDx / fullLen : 1;
       var uy = fullLen > 0.01 ? fullDy / fullLen : 0;
       var wEst = Math.max(48, Math.round(v.label.length * 7.2 + 18));
@@ -2735,7 +2781,86 @@
     return { setProgress: setProgressG, update: setProgressG };
   }
 
+
+  // Two parallel ideal resistors across a DC supply. Conventional current.
+  function parallelCircuit(target, opts) {
+    const el = typeof target === 'string' ? document.querySelector(target) : target;
+    const {volts, r1, r2, show} = opts;
+    if (!el || ![volts,r1,r2].every(n => Number.isFinite(n) && n > 0))
+      throw new Error('parallelCircuit requires positive volts, r1 and r2');
+    const i1 = volts/r1, i2 = volts/r2, total = i1+i2, equivalent = volts/total;
+    const fmt = n => Number(n.toPrecision(4)).toLocaleString('vi-VN',{maximumSignificantDigits:4});
+    const branch = (x, i, r, amps) => `
+      <path d="M${x} 52V124M${x} 186V252"/>
+      <circle cx="${x}" cy="52" r="5" fill="currentColor"/>
+      <circle cx="${x}" cy="252" r="5" fill="currentColor"/>
+      <rect x="${x-12}" y="124" width="24" height="62" fill="#fef3c7"/>
+      <text x="${x+23}" y="162">R${i} = ${fmt(r)} Ω</text>
+      <g data-current><path d="M${x+18} 72v31l-6 -9m6 9l6 -9" stroke="#0d9488"/>
+      <text x="${x+32}" y="93">${fmt(amps)} A</text></g>
+      <circle data-charge cx="${x}" cy="52" r="6" stroke="none" fill="#f97316"/>`;
+    el.innerHTML = `<svg role="img" aria-label="Hai nhánh điện trở song song" viewBox="0 0 600 310"
+      style="width:100%;height:100%;display:block" stroke="currentColor" stroke-width="3" fill="none">
+      <style>svg[data-parallel] text{font:600 18px system-ui;stroke:none;fill:currentColor}</style>
+      <path d="M76 142V52H430M76 168V252H430M48 142H104M62 168H90"/>
+      <text x="100" y="133">+</text><text x="100" y="181">−</text>
+      <text x="10" y="110">${fmt(volts)} V</text>
+      ${branch(207,1,r1,i1)}${branch(430,2,r2,i2)}
+      <text x="300" y="29" text-anchor="middle" data-result></text></svg>`;
+    el.firstElementChild.setAttribute('data-parallel','');
+    const charges = el.querySelectorAll('[data-charge]');
+    function setProgress(p) {
+      const t = Math.max(0, Math.min(1,p));
+      charges.forEach((e,i) => {
+        const phase = (t * 3 * (i ? i2 : i1)/Math.max(i1,i2)) % 1;
+        e.setAttribute('cy',52 + 200*phase);
+        e.style.opacity = t && t<1 ? 1 : 0;
+      });
+      el.querySelectorAll('[data-current]').forEach((g,i)=>g.style.opacity = show!=='resistance' && t >= .24+i*.18 ? 1 : 0);
+      // Reserve the final equation's bounds before the first fit/seek.
+      const result = el.querySelector('[data-result]');
+      result.style.opacity = t < .65 ? '0' : '1';
+      result.textContent = show==='resistance'
+        ? 'Rₜđ ≈ '+fmt(equivalent)+' Ω' : 'I = I₁ + I₂ ≈ '+fmt(total)+' A';
+    }
+    setProgress(0);
+    return {setProgress, i1, i2, total, equivalent};
+  }
+
+
+  // Two uniform motions, signed velocities, shared origin and time unit.
+  function linearMotion(target, {x1,x2,v1,v2,duration,distanceUnit,timeUnit}) {
+    const el=typeof target==='string'?document.querySelector(target):target;
+    if(!el || ![x1,x2,v1,v2,duration].every(Number.isFinite) || duration<=0 || !distanceUnit || !timeUnit)
+      throw new Error('linearMotion requires initial positions, velocities, duration and consistent units');
+    const ends=[x1,x2,x1+v1*duration,x2+v2*duration],lo=Math.min(...ends),hi=Math.max(...ends);
+    const tracks=['A','B'].map((name,i)=>{
+      const row=document.createElement('div'),dot=document.createElement('span'),label=document.createElement('div');
+      row.style.cssText='height:8px;position:relative;background:#94a3b84d;border-radius:10px;margin:24px 20px';
+      dot.style.cssText='position:absolute;top:-9px;transform:translateX(-50%);text-align:center;border-radius:50%;width:26px;color:white;font:700 16px/26px system-ui;background:'+(i?'#b45309':'#0369a1');
+      dot.textContent=name;row.append(dot);return {row,label,dot};
+    });
+    const clock=document.createElement('strong');
+    const panel=document.createElement('div');
+    panel.style.cssText='width:100%;min-width:0;text-align:center;font:600 17px/1.25 system-ui';
+    panel.append(clock,...tracks.flatMap(t=>[t.row,t.label]));
+    el.replaceChildren(panel);
+    const fmt=v=>v.toLocaleString('vi-VN',{maximumFractionDigits:3});
+    function setProgress(p){
+      const t=duration*Math.min(1,Math.max(0,p*1.2));
+      clock.textContent='t ≈ '+fmt(t)+' '+timeUnit;
+      tracks.forEach(({dot,label},i)=>{
+        const x=i?x2+v2*t:x1+v1*t;
+        dot.style.left=(hi===lo?50:100*(x-lo)/(hi-lo))+'%';
+        label.textContent=dot.textContent+' ≈ '+fmt(x)+' '+distanceUnit;
+      });
+    }
+    setProgress(0);return {setProgress,meetingTime:v1===v2?null:(x2-x1)/(v1-v2)};
+  }
+
   global.PhysicsViz = {
+    linearMotion: linearMotion,
+    parallelCircuit: parallelCircuit,
     circuit: circuit,
     oscilloscope: oscilloscope,
     vectorDiagram: vectorDiagram,

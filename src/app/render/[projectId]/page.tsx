@@ -13,7 +13,7 @@ export default async function RenderProjectPage(props: {
   const sp = props.searchParams ? await props.searchParams : {};
   const project = await getProjectById(projectId);
   if (!project) notFound();
-  if (sp.revision !== undefined && sp.revision !== String(project.revision ?? 0)) throw new Error('Dự án đã đổi phiên bản trong lúc xuất; hãy kiểm tra và duyệt lại.');
+  if (sp.revision !== undefined && sp.revision !== String(project.revision ?? 0)) throw new Error('Dự án đã đổi phiên bản trong lúc xuất; hãy xuất lại phiên bản hiện tại.');
   const overrideAspect =
     sp.aspect === '9:16' || sp.aspect === '16:9' ? sp.aspect : project.aspectRatio;
   return <HeadlessRenderStage project={{ ...await authorizeProjectMedia(project), aspectRatio: overrideAspect }} hideSubtitles={sp.format === 'pdf'} />;

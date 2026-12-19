@@ -33,6 +33,7 @@
   function buildEmbedUrl(opts) {
     var base = (opts.baseUrl || defaultBaseUrl).replace(/\/+$/, '');
     var qs = new URLSearchParams();
+    if (opts.version) qs.set('version', opts.version);
     if (opts.ratio) qs.set('ratio', opts.ratio);
     if (opts.sub) qs.set('sub', opts.sub);
     if (opts.controls === false || opts.controls === '0') qs.set('controls', '0');
@@ -144,6 +145,7 @@
       node.setAttribute('data-alv-mounted', '1');
       mount(node, {
         projectId: node.getAttribute('data-alv-project'),
+        version: node.getAttribute('data-alv-version'),
         baseUrl: node.getAttribute('data-base-url') || defaultBaseUrl,
         ratio: node.getAttribute('data-ratio') || '16:9',
         sub: node.getAttribute('data-sub') || 'vi',

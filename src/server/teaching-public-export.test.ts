@@ -15,11 +15,14 @@ vi.mock('@/server/public-api-auth',()=>({
 import {POST as mp4} from '@/app/api/v1/projects/[id]/mp4/route';
 import {GET as html} from '@/app/api/v1/projects/[id]/html/route';
 import {GET as embed} from '@/app/api/v1/projects/[id]/embed-code/route';
-describe('Public API respects lecture approval',()=>{
- it.each([['MP4',mp4],['HTML',html],['embed',embed]] as const)('blocks unreviewed %s without enqueue/render',async(name,handler)=>{
+describe('Public API checks media without mandatory approval',()=>{
+ it.each([['MP4',mp4],['HTML',html],['embed',embed]] as const)('blocks incomplete %s without enqueue/render',async(name,handler)=>{
   state.project={...createStarterReelProject(),assets:[],groundingMode:'open-knowledge',reviewedByTeacher:false};
   const response=await handler(new NextRequest('http://localhost:3100/api/v1/projects/p/'+name),{params:Promise.resolve({id:'p'})});
   expect(response.status).toBe(422);
+  const {message}=await response.json();
+  expect(message).toMatch(/giọng đọc|âm thanh/);
+  expect(message).not.toMatch(/đánh dấu đã duyệt/);
   expect(state.queue).not.toHaveBeenCalled();expect(state.html).not.toHaveBeenCalled();
  });
 });

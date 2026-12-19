@@ -121,6 +121,10 @@
         '.ev-tl-item{display:flex;flex-direction:column;align-items:stretch;gap:8px;min-width:0;position:relative;}' +
         '.ev-tl-dot{width:18px;height:18px;border-radius:999px;margin:0 auto;box-sizing:border-box;position:relative;z-index:2;}' +
         '.ev-tl-card{flex:1 1 auto;padding:10px 12px;border-radius:12px;display:flex;flex-direction:column;gap:4px;}' +
+        '.ev-tl-scaled{padding-top:38px !important;}' +
+        '.ev-tl-axis{position:absolute;top:21px;left:12%;right:12%;height:4px;}' +
+        '.ev-tl-axis .ev-tl-track{display:block !important;inset:0;width:100%;height:100%;}' +
+        '.ev-tl-axis .ev-tl-dot{display:block !important;position:absolute;left:var(--tick);top:50%;margin:0;transform:translate(-50%,-50%);}' +
         '@media (max-aspect-ratio: 1/1){' +
           '.ev-tl-rail-wrap{padding-top:0 !important;padding-left:22px;}' +
           '.ev-tl-track{display:block !important;top:14px;bottom:14px;left:8px;right:auto;width:4px;height:auto;}' +
@@ -128,6 +132,9 @@
           '.ev-tl-grid{grid-template-columns:1fr !important;gap:8px !important;}' +
           '.ev-tl-item{flex-direction:row;align-items:flex-start;gap:10px;}' +
           '.ev-tl-dot{display:block !important;position:absolute;left:-21px;margin:10px 0 0 0;flex-shrink:0;}' +
+          '.ev-tl-scaled{padding-top:0 !important;padding-left:28px;}' +
+          '.ev-tl-axis{left:8px;right:auto;width:4px;top:12%;bottom:12%;height:auto;}' +
+          '.ev-tl-axis .ev-tl-dot{top:var(--tick);left:50%;}' +
           '.ev-tl-card{padding:8px 11px !important;}' +
           '.ev-tl-title{font-size:15px !important;}' +
           '.ev-tl-desc{font-size:13.5px !important;line-height:1.38 !important;}' +
@@ -173,7 +180,7 @@
 
     var items = events.map(function (ev, idx) {
       var col = ev.color || ev.tone || palette[idx % palette.length];
-      var evYear = ev.year || ev.badge || ev.step || ev.phase || ev.date || ev.time || ('Mốc ' + (idx + 1));
+      var evYear = ev.year != null ? ev.year : (ev.badge || ev.step || ev.phase || ev.date || ev.time || ('Mốc ' + (idx + 1)));
       var evTitle = ev.title || ev.label || ev.name || ev.heading || '';
       var evDesc = ev.desc || ev.sub || ev.note || ev.detail || ev.body || '';
       var item = document.createElement('div');
@@ -207,6 +214,37 @@
     });
 
     railWrap.appendChild(grid);
+    // The rail represents elapsed time. Keep cards in a separate grid so that
+    // unequal time intervals do not compress descriptions or move the ticks.
+    // Numeric years have a measurable interval even without a planner hint.
+    // Keep ordinal milestones and explicitly categorical sequences unchanged.
+    var elapsed = events.some(function (ev, i) {
+      return i >= 2 && Number(ev.year) - Number(events[i-1].year) !==
+        Number(events[1].year) - Number(events[0].year);
+    });
+    if ((opts.proportional === true || (opts.proportional == null && elapsed)) && items.length >= 2) {
+      var years = events.map(function (ev) {
+        return /^-?\d+$/.test(String(ev.year).trim()) ? Number(ev.year) : NaN;
+      });
+      var start = opts.startYear == null ? years[0] : Number(opts.startYear);
+      var end = opts.endYear == null ? years[years.length - 1] : Number(opts.endYear);
+      if (Number.isFinite(start) && Number.isFinite(end) && end > start &&
+          years.every(function (year, i) {
+            return year >= start && year <= end && (!i || year > years[i - 1]);
+          })) {
+        railWrap.classList.add('ev-tl-scaled');
+        var axis = document.createElement('div');
+        axis.className = 'ev-tl-axis';
+        railWrap.appendChild(axis);
+        axis.appendChild(track);
+        items.forEach(function (item, i) {
+          var position = 100 * (years[i] - start) / (end - start);
+          item.dot.style.setProperty('--tick', position + '%');
+          item.dot.title = String(years[i]);
+          axis.appendChild(item.dot);
+        });
+      }
+    }
     wrap.appendChild(railWrap);
     host.appendChild(wrap);
 

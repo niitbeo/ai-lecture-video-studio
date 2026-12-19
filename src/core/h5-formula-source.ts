@@ -35,7 +35,7 @@ function* delimitedSpans(html:string) {
       const tex=text.slice(begin,end);
       if(!tex.trim())continue;
       if(left==='$' && (/\s$|[\r\n]/.test(tex)||text.charAt(end+1)==='$'||
-        (/^\d/.test(tex) && (/\s\p{L}{2,}/u.test(tex)||/\d/.test(text.charAt(end+1))))))continue;
+        (/^\d/.test(tex) && (/\s\p{L}{2,}/u.test(tex.replace(/\\(?:text|mathrm|operatorname)\s*\{[^{}]*\}/g,''))||/\d/.test(text.charAt(end+1))))))continue;
       yield {tex,start:start+match.index,end:start+end+right.length};
       opening.lastIndex=end+right.length;
     }

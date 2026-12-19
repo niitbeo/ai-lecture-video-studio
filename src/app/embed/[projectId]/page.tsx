@@ -1,4 +1,5 @@
-import { authorizeProjectMedia } from '@/server/studio-access';
+import { hasCurrentApproval, lectureContentHash } from '@/server/lecture-preflight';
+import { authorizeProjectMedia, embedVersionKey } from '@/server/studio-access';
 import React from 'react';
 import type { AspectRatio, SubtitleLanguageMode } from '@/core/video-dsl';
 import { getProjectById } from '@/server/project-repository';
@@ -80,6 +81,10 @@ export default async function EmbedProjectPage({
     );
   }
 
+  const version = pick('version');
+  if (version ? version !== await embedVersionKey(project.id, lectureContentHash(project)) : !hasCurrentApproval(project)) {
+    return <main role="status">Liên kết không khớp bài hiện tại. Hãy lấy mã nhúng mới.</main>;
+  }
   const ratioRaw = pick('ratio');
   const initialRatio: AspectRatio | undefined =
     ratioRaw === '16:9' || ratioRaw === '9:16' ? ratioRaw : undefined;

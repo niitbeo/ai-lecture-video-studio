@@ -1,3 +1,4 @@
+import { sceneDurationMs } from '@/core/lesson-timing';
 import { NextRequest, NextResponse } from 'next/server';
 import { getProjectById, updateProjectFromSnapshot } from '@/server/project-repository';
 import { synthesizeBeatSpeech } from '@/server/tts-ffmpeg';
@@ -113,7 +114,7 @@ export async function POST(req: NextRequest) {
           ...updatedBeats[idx],
           audioId: res.audioId,
           audioUrl: res.audioUrl,
-          durationMs: res.durationMs,
+          durationMs: sceneDurationMs(res.durationMs, updatedBeats[idx].h5Html),
         };
       });
     }

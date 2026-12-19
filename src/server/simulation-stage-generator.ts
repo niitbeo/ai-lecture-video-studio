@@ -3669,6 +3669,7 @@ export async function generateSingleStageHtmlWithSettings(
     aspectRatio: input.aspectRatio,
     themeId: input.themeId,
     beat: syntheticMasterBeat,
+    lessonPrompt: input.prompt,
     beatIndex: 0,
     totalBeats: 1,
     customInstruction: singleStageInstruction,

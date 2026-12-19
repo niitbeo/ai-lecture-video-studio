@@ -1,11 +1,16 @@
+import {representationDirective} from './learning-representation';
+import {asksForFreeBody,selectSubjectModels,subjectModels} from './subject-models';
+import { lessonToolPolicy } from './lesson-tool-policy';
 import {STEP_TOPIC} from './step-response-source';
 import {supportsBodeModel} from './bode-source';
 import {DIGITAL_TIMING_TOPIC} from './wave-timing-source';
 import {classifyPhysicalVsConceptualTopic} from './physical-topic-router';
-import { teachingSceneContent, hasCadFileModel, namedSortAlgorithm, hasExplicitSurfaceEquation, planTeachingDesign, subjectEngineAllowed, observeTeachingOutput, type TeachingDesign } from './teaching-design';
+import {visualRequirement} from './visual-semantics';
+import { teachingSceneContent, hasCadFileModel, namedSortAlgorithm, hasExplicitSurfaceEquation, planTeachingDesign, subjectEngineAllowed, isPrecisionSubjectEngine, observeTeachingOutput, type TeachingDesign } from './teaching-design';
 import { fingerprintH5Composition, compositionSimilarity, continuitySource, continuityGroup, teachingPurpose, type CompositionFingerprint } from './visual-composition';
 import type { SceneDslTemplateId } from '@/core/scene-dsl-compiler';
 import {
+  canonicalPackEngine,
   isEngineAllowedInPack,
   resolveDomainSkillPack,
   resolveSameFamilyFallback,
@@ -301,6 +306,7 @@ const DSL_TEMPLATE_LABELS_VI: Record<string, string> = {
 const KNOWN_SIM_ENGINE_PATTERNS: Array<{ id: string; labelVi: string; re: RegExp }> = [
   { id: 'SimViz.isoStack', labelVi: 'phân tầng 2.5D Isometric (SimViz.isoStack)', re: /\bSimViz\.isoStack\b/ },
   { id: 'SimViz.isoDiorama', labelVi: 'sa bàn khối Isometric (SimViz.isoDiorama)', re: /\bSimViz\.isoDiorama\b/ },
+  ...Object.keys(subjectModels).map(id=>({id,labelVi:id,re:new RegExp('\\b'+id.replace('.', '\\.')+'\\b')})),
   { id: 'SimViz.isotypeGrid', labelVi: 'lưới đếm Isotype 3D (SimViz.isotypeGrid)', re: /\bSimViz\.isotypeGrid\b/ },
   { id: 'SimViz.flowField', labelVi: 'trường dòng chảy RK2 (SimViz.flowField)', re: /\bSimViz\.flowField\b/ },
   { id: 'SimViz.agentSim', labelVi: 'mô phỏng tác tử → biểu đồ (SimViz.agentSim)', re: /\bSimViz\.agentSim\b/ },
@@ -376,6 +382,7 @@ const KNOWN_SIM_ENGINE_PATTERNS: Array<{ id: string; labelVi: string; re: RegExp
   { id: 'AlgoViz.gridSearch', labelVi: 'lưới mê cung tìm đường 2D BFS/DFS/A* (AlgoViz.gridSearch)', re: /\bAlgoViz\.gridSearch\b/ },
   { id: 'AlgoViz.packetEncap', labelVi: 'đóng gói & mở gói tầng mạng OSI/TCP-IP (AlgoViz.packetEncap)', re: /\bAlgoViz\.packetEncap\b/ },
   { id: 'AlgoViz.memoryMap', labelVi: 'bản đồ bộ nhớ Call Stack ↔ Heap & Con trỏ (AlgoViz.memoryMap)', re: /\bAlgoViz\.memoryMap\b/ },
+  { id: 'SketchViz.drawDimensionLine', labelVi: 'Đường kích thước trên bản vẽ', re: /\bSketchViz\.drawDimensionLine\b/ },
   { id: 'SketchViz.drawGoldenRatio', labelVi: 'bố cục tỷ lệ vàng, quy tắc 1/3 & đường chéo động (SketchViz.drawGoldenRatio)', re: /\bSketchViz\.drawGoldenRatio\b/ },
   { id: 'SketchViz.drawPerspectiveBox', labelVi: 'hình họa phối cảnh điểm tụ & sắc độ Chiaroscuro (SketchViz.drawPerspectiveBox)', re: /\bSketchViz\.(?:drawPerspectiveBox|drawPerspectiveGrid|drawChiaroscuro)\b/ },
   { id: 'SketchViz.drawHumanScale', labelVi: 'thước tỷ lệ con người nhân trắc (SketchViz.drawHumanScale)', re: /\bSketchViz\.drawHumanScale\b/ },
@@ -383,6 +390,7 @@ const KNOWN_SIM_ENGINE_PATTERNS: Array<{ id: string; labelVi: string; re: RegExp
   { id: 'MathViz.plotTangent', labelVi: 'tiếp tuyến trượt đạo hàm (MathViz.plotTangent)', re: /\bMathViz\.plotTangent\b/ },
   { id: 'MathViz.drawMatrixGrid', labelVi: 'lưới biến đổi tuyến tính ma trận (MathViz.drawMatrixGrid)', re: /\bMathViz\.drawMatrixGrid\b/ },
   { id: 'MathViz.drawPolyhedron', labelVi: 'hình không gian nét đứt chuẩn SGK (MathViz.drawPolyhedron)', re: /\bMathViz\.drawPolyhedron\b/ },
+  { id: 'MathViz.plotFunction', labelVi: 'đồ thị hàm số', re: /\bMathViz\.plotFunction\b/ },
   { id: 'MathViz.createAxes2D', labelVi: 'hệ trục tọa độ & đồ thị giải tích (MathViz.createAxes2D)', re: /\bMathViz\.createAxes2D\b/ },
   { id: 'MathViz.renderTex', labelVi: 'biểu thức toán học KaTeX sắc nét (MathViz.renderTex)', re: /\bMathViz\.renderTex\b/ },
   { id: 'FlowLayout.erdDiagram', labelVi: 'lược đồ quan hệ bảng CSDL PK/FK (FlowLayout.erdDiagram)', re: /\bFlowLayout\.erdDiagram\b/ },
@@ -518,7 +526,7 @@ const ENGINE_HINT_ALIAS_MAP: Record<string, string> = {
 };
 
 export function normalizeEngineHint(rawHint?: string | null): string {
-  const trimmed = (rawHint || '').trim();
+  const trimmed = canonicalPackEngine(rawHint || '');
   if (!trimmed) return '';
   return ENGINE_HINT_ALIAS_MAP[trimmed] ?? trimmed;
 }
@@ -596,6 +604,12 @@ export function detectBeatDomainSimCandidates(
     }
   };
 
+  // An orthographic scale exercise needs dimension lines, not perspective.
+  if (/đường kích thước|đường gióng|ghi kích thước|dimension line|(?:đo|t[ỉỷ] lệ).{0,20}bản vẽ|bản vẽ.{0,30}1\s*:\s*\d/u.test(t)
+      && /bản vẽ|mặt bằng|kích thước|dimension line/u.test(t)) push('SketchViz.drawDimensionLine');
+  if (/đồ thị.{0,45}(?:h[oò]a vốn|vị trí|giao điểm)/u.test(t) && /doanh thu|chi phí|vận tốc|tọa độ|vị trí theo thời gian/u.test(t))
+    push('MathViz.plotFunction');
+
   // 0. Genuine 3D Architectural, CAD/BIM (.OBJ/.STL/.GLB), Mechanical, Surface Optimization & Aerodynamic Flow Simulations
   const physClass = classifyPhysicalVsConceptualTopic(t);
   const is3dCadFileModel = hasCadFileModel(t);
@@ -666,7 +680,7 @@ export function detectBeatDomainSimCandidates(
   }
 
   // 1. Physics, Electronics, Power Systems, Control & Mechanics (PhysicsViz + WaveViz)
-  const isExplicitOscilloscope = /oscilloscope|máy hiện sóng|màn hình hiện sóng|graticule/i.test(t);
+  const isExplicitOscilloscope = /oscilloscope|dao động ký|máy hiện sóng|màn hình hiện sóng|graticule/i.test(t);
   if (isExplicitOscilloscope) push('PhysicsViz.oscilloscope');
   if (/cầu\s*h(?![\p{L}\p{N}])|h-?bridge|đảo chiều.*động cơ/iu.test(t)) push('PhysicsViz.hBridge');
   if (/buck\s*converter|mạch\s*buck|nguồn xung hạ áp|mạch hạ áp|giảm áp\s*dc/i.test(t)) push('PhysicsViz.buckConverter');
@@ -699,7 +713,7 @@ export function detectBeatDomainSimCandidates(
   }
   if (
     !/tổng kết|khép lại|ứng dụng vào đồ án|đồ án kiến trúc|quy trình thiết kế|kiểm tra cấu tạo/i.test(t) &&
-    /véc-?tơ\s*lực|vectơ\s*lực|tổng hợp.*lực|lực đồng quy|quy tắc hình bình hành|hợp lực|phân tích lực|lực ma sát|mặt phẳng nghiêng|cân bằng tĩnh|lực căng dây|lực nâng.*lực cản/i.test(t)
+    /(?:véc-?tơ|vectơ).{0,25}vận tốc|véc-?tơ\s*lực|vectơ\s*lực|tổng hợp.*lực|lực đồng quy|quy tắc hình bình hành|hợp lực|phân tích lực|lực ma sát|mặt phẳng nghiêng|cân bằng tĩnh|lực căng dây|lực nâng.*lực cản/i.test(t)
   ) {
     push('PhysicsViz.vectorDiagram');
   }
@@ -794,7 +808,7 @@ export function detectBeatDomainSimCandidates(
   ) {
     push('GeoViz.urbanZoning');
   }
-  const isTableSettingTopic = /bài trí bàn tiệc|set[\s-]*up bàn(?:\s*ăn|\s*tiệc)?|fine-?dining|bàn tiệc\s*(?:âu|á)|tiệc âu|tiệc á/i.test(t);
+  const isTableSettingTopic = /bài trí bàn tiệc|set[\s-]*up bàn(?:\s*ăn|\s*tiệc)?|fine[ -]?dining|bàn tiệc\s*(?:âu|á)|tiệc âu|tiệc á/i.test(t);
   const isTourCostingTopic =
     /chiết tính\s*(?:giá\s*)?(?:thành\s*)?tour|định giá\s*tour|giá thành\s*tour|chi phí\s*đoàn\s*khách|\bfoc\b.*\bpax\b|\bpax\b.*\bfoc\b|giá\s*net.*giá\s*(?:bán\s*)?gross|điểm\s*hòa\s*vốn.*tour/i.test(
       t,
@@ -904,15 +918,15 @@ export function detectBeatDomainSimCandidates(
     }
     // 7e. Sentence Surgery (BBC Learning English live red-pen editing: errors, fragments, run-ons, prepositional filtering, verb contrasts, tense shifts, capitalization, confusing words & spelling)
     if (
-      /lỗi\s*(?:câu|ngữ pháp|sai|dịch|nhảy thì|viết hoa|chính tả)|nhảy thì|nhất quán thì|consistent.*tense|viết hoa|capitaliz|danh từ riêng|danh từ chung|proper noun|chữ cái đầu|từ dễ (?:gây )?nhầm lẫn|confusing words|commonly confused|homophone|chính tả|spelling|sáo ngữ|clich[eé]|câu cụt|mảnh câu|fragment|câu chạy|run-on|comma splice|fused sentence|lọc cụm giới từ|bỏ cụm giới từ|phân biệt\s*(?:action|linking|gerund|động từ|từ)|sửa lỗi|chữa lỗi|biên tập|thực hành.*exercise|vá mảnh|chẩn đoán|cách sửa|sai\s*(?:vs|↔|và)\s*(?:đúng|chuẩn)|gỡ rối đoạn văn|bẫy\s*(?:gây|chữ\s*-s)|cái bẫy/i.test(
+      /lỗi\s*(?:lặp quá khứ|câu|ngữ pháp|sai|dịch|nhảy thì|viết hoa|chính tả)|nhảy thì|nhất quán thì|consistent.*tense|viết hoa|capitaliz|danh từ riêng|danh từ chung|proper noun|chữ cái đầu|từ dễ (?:gây )?nhầm lẫn|confusing words|commonly confused|homophone|chính tả|spelling|sáo ngữ|clich[eé]|câu cụt|mảnh câu|fragment|câu chạy|run-on|comma splice|fused sentence|lọc cụm giới từ|bỏ cụm giới từ|phân biệt\s*(?:action|linking|gerund|động từ|từ)|sửa lỗi|chữa lỗi|biên tập|thực hành.*exercise|vá mảnh|chẩn đoán|cách sửa|sai\s*(?:vs|↔|và)\s*(?:đúng|chuẩn)|gỡ rối đoạn văn|bẫy\s*(?:gây|chữ\s*-s)|cái bẫy/i.test(
         t,
       )
     ) {
       push('LangViz.sentenceSurgery');
     }
-    // 7f. Subject–Verb Conjugation Board (To Be / To Have / To Do, irregular verb forms, prefix/suffix & word-pair tables)
+    // 7f. Subject–Verb Conjugation Board (To Be / To Have / To Do, irregular verb forms & word-pair tables)
     if (
-      /động từ to\s*(?:be|have|do)|bảng chia|chia động từ|bất quy tắc|ngôi thứ nhất.*ngôi thứ hai.*ngôi thứ ba|tiền tố|hậu tố|prefix|suffix|cặp từ dễ nhầm|bảng (?:phân biệt|từ)/i.test(t)
+      /động từ to\s*(?:be|have|do)|bảng chia|chia động từ|bất quy tắc|ngôi thứ nhất.*ngôi thứ hai.*ngôi thứ ba|cặp từ dễ nhầm|bảng (?:phân biệt|từ)/i.test(t)
     ) {
       push('LangViz.conjugationBoard');
     }
@@ -925,7 +939,7 @@ export function detectBeatDomainSimCandidates(
       push('LangViz.legoSentence');
     }
   }
-  const wordAffix = /tiền tố|hậu tố/i.test(t) && /từ vựng|gốc từ|từ gốc|từ loại|từ phái sinh|tiếng anh|hình vị|affix|(?:tiền tố|hậu tố)\s+[“"']?(?:[a-z]+-|-[a-z]+)/i.test(t);
+  const wordAffix = /tiền tố|hậu tố|prefix|suffix/i.test(t) && /từ vựng|gốc từ|từ gốc|từ loại|từ phái sinh|tiếng anh|hình vị|affix|(?:tiền tố|hậu tố)\s+[“"']?(?:[a-z]+-|-[a-z]+)/i.test(t);
   if (wordAffix || /từ vựng trọng tâm|gốc từ|collocation|phrasal verb|từ đồng nghĩa|từ trái nghĩa/i.test(t)) {
     push('WhiteboardViz.conceptPin', 'MetaphorViz.splitArena');
   }
@@ -1031,6 +1045,8 @@ export function detectBeatDomainSimCandidates(
     push('MathViz.drawPolyhedron');
   }
   if (/khảo sát hàm số|đồ thị hàm số|tích phân|đạo hàm/i.test(t)) push('MathViz.createAxes2D');
+  if (/trục (?:năm|thời gian)|dòng thời gian|niên biểu|mốc (?:lịch sử|sự kiện)/i.test(t) && new Set(t.match(/\b(?:1\d{3}|20\d{2})\b/g)).size>=2) push('EditorialViz.timeline');
+  if (/đồ thị (?:của )?hàm số|vẽ hàm số|đồ thị (?:tọa độ|vận tốc).*(?:thời gian|theo t)/i.test(t)) push('MathViz.plotFunction');
   if (
     !/khảo sát hàm số|đồ thị hàm số|lát cắt riemann|tổng riemann|hệ số góc tiếp tuyến|ma trận biến đổi|hình chóp|khối đa diện/i.test(t) &&
     /(?:biến đổi|chứng minh|dẫn giải|khai triển)\s*(?:từng bước\s*)?(?:công thức|định lý|đẳng thức|phương trình)|hoàn thành bình phương|công thức nghiệm.*bậc hai|định lý\s*bayes|\bkatex\b|\blatex\b/i.test(t)
@@ -1052,6 +1068,10 @@ export function detectBeatDomainSimCandidates(
     push('AlgoViz.arraySort');
   }
   if (
+    // Naming a search algorithm in a comparison of counts does not
+    // make the scene a code walkthrough. Preserve an explicit trace request.
+    (!/biểu đồ (?:cột|thanh)|so sánh số (?:lần|bước|phép)|số (?:lần|phép) so sánh/iu.test(t) ||
+      /chạy từng dòng|thực thi từng dòng|theo dõi biến|vết chạy|code\s*stepper/iu.test(t)) &&
     /chạy từng dòng|thực thi từng dòng|theo dõi biến|bảng theo dõi biến|vết chạy (?:mã|python|chương trình)|binary_search|tìm kiếm nhị phân|code\s*stepper/i.test(
       t,
     )
@@ -1214,8 +1234,8 @@ export interface BeatVarietyPlan {
   teachingPurposeVi?: string;
   teachingDesign?: TeachingDesign;
   continuityFromBeatId?: string;
-  priorCompositions?: Array<{beatId:string;fingerprint:CompositionFingerprint}>;
-  priorScenes?: Array<{beatId:string;html:string}>;
+  priorCompositions?: Array<{beatId:string;fingerprint:CompositionFingerprint;otherLesson?:boolean}>;
+  priorScenes?: Array<{beatId:string;html:string;continuation?:boolean}>;
   beatId: string;
   beatIndex: number;
   stagingId: VisualStagingId;
@@ -1530,7 +1550,7 @@ function pickPreferredRescueTemplate(
 export interface EpisodeVarietyOptions {
   priorTeachingOperations?: string[];
   priorCompositions?: Array<{beatId:string;fingerprint:CompositionFingerprint}>;
-  priorScenes?: Array<{beatId:string;html:string}>;
+  priorScenes?: Array<{beatId:string;html:string;continuation?:boolean}>;
   /** Persisted palette wins over ordinal-dependent prompt mood. */
   preserveAppearance?: boolean;
   renderedCompositions?: Record<string, CompositionFingerprint>;
@@ -1547,6 +1567,67 @@ export interface EpisodeVarietyOptions {
   /** Episode-level faculty/domain & project title for 8-Faculty Skill Pack isolation */
   domain?: string;
   projectTitle?: string;
+  lessonPrompt?: string;
+}
+
+// Describe visible regions, not just a shell name. A plugin is mounted once,
+// with the rest of the composition serving the current learning action.
+function compositionBrief(shell:BeatStageShell):string {
+  const views:Partial<Record<BeatStageShell,string>>={
+    'sim-top-notes-bottom':'Đặt mô hình khổ rộng phía trên. Dành dải ngang bên dưới cho các ghi chú bám từng giai đoạn.',
+    'notes-top-sim-bottom':'Dẫn bằng câu hỏi ở trên, trả lời bằng mô hình ở dưới.',
+    'sim-left-notes-right':'Mô hình lớn bên trái. Bên phải là một danh sách có thứ tự các bước quan sát gắn với diễn biến, lần lượt đánh sáng từng bước.',
+    'sim-right-notes-left':'Bên trái đặt câu hỏi ngắn và một dấu hiệu cần tìm. Bên phải là cận cảnh mô hình, hiện kết quả trực tiếp tại vị trí thay đổi.',
+    'split-contrast-arena':'Đối chiếu hai trạng thái trên cùng đường cơ sở, chỉ rõ phần thay đổi bằng dấu nối giữa hai vế. Nếu widget đã chứa hai vế, không nhân đôi widget.',
+    'triptych-story-strip':'Tổ chức thành chuỗi ba thời điểm có quan hệ, dùng một mô hình và dải tiến trình đồng bộ bên dưới.',
+    'journey-timeline':'Cho các sự kiện xuất hiện trên một trục có hướng, nhãn neo vào từng mốc, tránh một hàng thẻ rời.',
+    'hero-stat-spotlight':'Đặt kết quả hoặc quy tắc nổi bật ở điểm nhìn chính, gắn với một chi tiết phóng to làm bằng chứng.',
+  };
+  return (views[shell] ?? 'Dành toàn bộ vùng chính cho mô hình, gắn nhãn tại vật thể thay vì chia cột ghi chú.')+
+    ' Chỉ dùng dữ kiện trong cảnh. Tái bố trí theo chiều dọc trên 9:16.';
+}
+
+// Prefer a different geometry on the retry, not a different subject model.
+export function redirectRepeatedLayout(plan:BeatVarietyPlan, html:string):BeatVarietyPlan {
+  if(plan.continuityFromBeatId)return plan;
+  const original=extractStageShellFromHtml(html) || plan.stageShell;
+  const design=plan.teachingDesign;
+  const flexible=design?.interaction==='none'
+    && !/^(transaction|relational|xy$|discontinuity|superposition)/.test(design.operation);
+  const used=new Set(plan.priorScenes?.map(s=>extractStageShellFromHtml(s.html)));
+  const views:BeatStageShell[]=['sim-left-notes-right','frameless-canvas','sim-right-notes-left'];
+  const next=flexible ? (views.find(v=>v!==original&&!used.has(v)) ?? views.find(v=>v!==original)!) : plan.stageShell;
+  const instruction='Lượt trước trùng hình với một cảnh khác. Thay đổi tổ chức không gian và hướng quan sát. Giữ dữ kiện, mô hình và thư viện đã chọn. Đổi màu, đổi tên thẻ hoặc thêm khung rỗng không giải quyết được lỗi. '+compositionBrief(next);
+  return {...plan,stageShell:next,sceneArchetype:shellArchetype(next),
+    teachingDesign:design && {...design,shell:next,directiveVi:design.directiveVi+'\n'+instruction},
+    varietyPromptVi:(flexible?(design.engine==='custom-svg-metaphor'?modelShellDirective(next):STAGE_SHELL_DIRECTIVES[next])+'\n'+design.directiveVi+(design.engine&&design.engine!=='custom-svg-metaphor'?'\nBắt buộc gọi '+design.engine:''):plan.varietyPromptVi)+'\n'+instruction};
+}
+
+// The teaching pass can replace every earlier choice with a bare canvas.
+// Balance only equivalent views, after selecting the model and before issuing
+// its layout directive. Fixed layouts and deliberate continuations keep priority.
+function chooseModelShell(plan:BeatVarietyPlan, design:TeachingDesign, content:string, history:BeatStageShell[]):BeatStageShell {
+  if (design.shell!=='frameless-canvas' || design.interaction!=='none' ||
+      /^(transaction|relational|xy$|discontinuity|superposition)/.test(design.operation)) return design.shell;
+  const choices:BeatStageShell[]=['frameless-canvas'];
+  if (/đối chiếu|so sánh|trước và sau|hai trường hợp/i.test(content)) choices.push('split-contrast-arena');
+  if (/từng bước|theo thời gian|diễn biến|quá trình|trình tự|giai đoạn/i.test(content)) choices.push('journey-timeline');
+  if (/\d|công thức|kết quả|tỷ lệ/i.test(content)) choices.push('hero-stat-spotlight');
+  choices.push('sim-left-notes-right','sim-right-notes-left','sim-top-notes-bottom');
+  const score=(s:BeatStageShell)=> (history.at(-1)===s ? 18 : 0) + (history.at(-2)===s ? 8 : 0)
+    + 3*history.filter(h=>h===s).length - (s===plan.stageShell?2:0)
+    - (s==='frameless-canvas'?2:0);
+  return choices.sort((a,b)=>score(a)-score(b))[0];
+}
+
+export function modelShellDirective(shell:BeatStageShell){
+  return STAGE_SHELL_DIRECTIVES[shell]+'\nĐổi bố cục bằng vị trí vật, cách nhóm và hình học thật. Giữ nguyên tỷ lệ và cơ chế. Không thêm dữ liệu hoặc lời thừa để lấp chỗ.';
+}
+
+function shellArchetype(shell:BeatStageShell):CinematicSceneArchetype {
+  if(shell==='split-contrast-arena')return 'split-arena-contrast';
+  if(shell.startsWith('sim-')||shell.startsWith('notes-'))return 'teaching-workbench';
+  return shell as CinematicSceneArchetype;
 }
 
 /**
@@ -2039,6 +2120,7 @@ export function planEpisodeVisualVariety(
     } else if (
       rawHint &&
       KNOWN_ENGINE_ID_SET.has(rawHint) &&
+      (!episodeSkillPack || isEngineAllowedInPack(episodeSkillPack,rawHint)) &&
       subjectEngineAllowed(rawHint, beatHayForEngine, detectBeatDomainSimCandidates(beatHayForEngine, hasHardNumbers)) &&
       !forbiddenEnginesSet.has(rawHint) &&
       !(!isPhysical3dBeat && NON_SPATIAL_EXCLUDED_3D_ENGINES.has(rawHint)) &&
@@ -2652,6 +2734,15 @@ export function planEpisodeVisualVariety(
   const assignedDomainWidgetCounts = new Map<string, number>();
   let prevAssignedDomainWidget: string | null = null;
   const DOMAIN_WIDGET_CAPS: Record<string, number> = {
+    'SketchViz.drawDimensionLine': 2,
+    'AlgoViz.binarySearch': 1,
+    'CivilViz.pointLoadBeam': 2,
+    'BioMedViz.punnettSquare': 1,
+    'PhysicsViz.linearMotion': 1,
+    'PhysicsViz.parallelCircuit': 2,
+    'FinanceViz.breakEven': 1,
+    'MathViz.countingSticks': 2,
+    'EditorialViz.timeline': 1,
     'AlgoViz.treeGraph': 2,
     'AlgoViz.packetEncap': 2,
     'SimViz.isoStack': 1,
@@ -2701,18 +2792,9 @@ export function planEpisodeVisualVariety(
     'HospitalityViz.revparKpi': 2,
     'HospitalityViz.tableSetting': 2,
   };
-  const episodeIsForeignLang = /tiếng anh|tiếng nhật|tiếng trung|ngoại ngữ|business english|writing basics|sentence writing|commonly confused|capitalization|irregular verbs|subject-verb|[\u3040-\u30ff]/i.test(
+  const episodeIsForeignLang = episodeSkillPack?.id === 'foreign-language' || /tiếng anh|tiếng nhật|tiếng trung|ngoại ngữ|business english|writing basics|sentence writing|commonly confused|capitalization|irregular verbs|subject-verb|[\u3040-\u30ff]/i.test(
     beats.map((b) => `${b.title || ''} ${b.narration || ''}`).join(' ').toLowerCase(),
   );
-  const LANG_ROTATION_ORDER = [
-    'LangViz.sentenceSurgery',
-    'LangViz.legoSentence',
-    'LangViz.conjugationBoard',
-    'LangViz.dialogueStage',
-    'EditorialViz.englishIntonation',
-    'EditorialViz.syntaxTree',
-  ] as const;
-
   for (let i = 0; i < plans.length; i++) {
     const plan = plans[i];
     const purpose = teachingPurpose(beats[i], i, beats.length);
@@ -2722,12 +2804,16 @@ export function planEpisodeVisualVariety(
     const continuityAncestors = continuityGroup(beats,i);
     let ancestor = sourceIndex;
     while (ancestor >= 0) { continuityAncestors.add(beats[ancestor].id); ancestor = continuitySource(beats, ancestor); }
-    plan.priorCompositions = [...(opts?.priorCompositions ?? []), ...beats.flatMap((b, j) => {
+    plan.priorCompositions = [...(opts?.priorCompositions ?? []).map(p=>({...p,otherLesson:true})), ...beats.flatMap((b, j) => {
       if (j === i || j === regenIdx || continuityAncestors.has(b.id)) return [];
       const fingerprint = opts?.renderedCompositions?.[b.id] ?? fingerprintH5Composition(b.h5Html);
       return fingerprint ? [{beatId:b.id,fingerprint}] : [];
     })];
-    plan.priorScenes = [...(opts?.priorScenes ?? []), ...beats.flatMap((b,j)=>j!==i&&j!==regenIdx&&!continuityAncestors.has(b.id)&&b.h5Html&&b.visualMode!=='title-card'?[{beatId:b.id,html:b.h5Html}]:[])];
+    // A linked step may preserve its equipment and shell. Keep the diagram
+    // for comparison of the actual arrangement, independent of those choices.
+    plan.priorScenes = [...(opts?.priorScenes ?? []), ...beats.flatMap((b,j)=>
+      j!==i && j!==regenIdx && b.h5Html && b.visualMode!=='title-card'
+        ? [{beatId:b.id,html:b.h5Html,continuation:continuityAncestors.has(b.id)}] : [])];
     if (source) {
       const previous = plans[sourceIndex];
       const sourceEngines = new Set(extractUsedSimEngines(source.h5Html));
@@ -2748,11 +2834,43 @@ export function planEpisodeVisualVariety(
       plan.bannedDslTemplates = plan.bannedDslTemplates.filter(t => t !== previous.reservedRescueTemplate);
       plan.varietyPromptVi = `TIẾP NỐI CÓ CHỦ ĐÍCH: Cảnh này tiếp tục mô hình của cảnh "${source.title}". Lý do giảng dạy: ${beats[i].visualContinuity!.reason}. Giữ ký hiệu, đơn vị, màu nhóm dữ liệu và bố cục ${plan.stageShell}; làm rõ trạng thái/tham số mới. Được dùng lại ${plan.preferredSimEngine || 'mô hình phù hợp'}; không đổi động cơ chỉ để tránh trùng. Không sao chép lời giảng hoặc bịa số liệu. Các động cơ vẫn cấm: ${plan.forbiddenSimEngines.join(', ')}.`;
     }
-    const context = `MỤC ĐÍCH SƯ PHẠM: ${purpose}\nMẠCH BÀI: ${i > 0 ? beats[i-1].title : 'Mở bài'} → ${beats[i].title} → ${i+1 < beats.length ? beats[i+1].title : 'Kết thúc'}. Chỉ giữ mô hình lặp có lý do sư phạm; không thêm thí nghiệm, công thức hoặc số liệu ngoài nguồn để làm mới hình.\n`;
+    const context = `MỤC ĐÍCH SƯ PHẠM: ${purpose}\nMẠCH BÀI: ${i > 0 ? beats[i-1].title : 'Mở bài'} → ${beats[i].title} → ${i+1 < beats.length ? beats[i+1].title : 'Kết thúc'}. Mỗi cảnh tập trung vào thao tác đang giảng. Khi phân tích lần lượt từng đối tượng, chỉ phóng to đối tượng đó, dành bố cục đối chiếu nhiều đối tượng cho bước so sánh. Chừa làn nhãn ngoài quỹ đạo vật chuyển động. Ở khung dọc, xếp lại theo chiều cao và thu gọn khoảng trống trong viewBox. Chỉ giữ mô hình lặp có lý do sư phạm; không thêm thí nghiệm, công thức hoặc số liệu ngoài nguồn để làm mới hình.\n`;
     const content = `${teachingSceneContent(beats[i])} ${(beats[i].diagramLabels ?? []).join(' ')}`;
-    const rawCandidates = detectBeatDomainSimCandidates(content, /\d+(?:[.,]\d+)?\s*(?:%|ms|giây|tỷ|triệu|nghìn|km|usd|vnđ|vnd|đồng)/i.test(content));
+    const detected = detectBeatDomainSimCandidates(content, /\d+(?:[.,]\d+)?\s*(?:%|ms|giây|tỷ|triệu|nghìn|km|usd|vnđ|vnd|đồng)/i.test(content));
+    // A model preference is a tie-breaker, never proof that a method fits.
+    // Do not lose a validated storyboard choice in this second planning pass.
+    const allowed = (id:string) => (!episodeSkillPack?.forbiddenEngines.includes(id) &&
+      subjectEngineAllowed(id,content,detected));
+    const hints = [beats[i].visualPlan?.visualPrimitive,beats[i].engineHint].map(normalizeEngineHint);
+    const preferred = hints.find(e=>detected.includes(e) && (!episodeSkillPack || isEngineAllowedInPack(episodeSkillPack,e)));
+    // Prefer a method backed by both the subject pack and the actual task.
+    // Keep cross-disciplinary tools for e.g. a graph in an economics lesson.
+    const ranked = detected.filter(allowed).sort((a,b) => episodeSkillPack
+      ? Number(isEngineAllowedInPack(episodeSkillPack,b))-Number(isEngineAllowedInPack(episodeSkillPack,a)) : 0);
+    // Use the brief to check assumptions, never to impose a subject on an
+    // unrelated opening or recap. Keep explicit code/plot tasks ahead of a demo.
+    const models = selectSubjectModels(content, beats[i].sourceExcerpt || opts?.lessonPrompt || '')
+      .filter(id=>allowed(id) && (!episodeSkillPack || isEngineAllowedInPack(episodeSkillPack,id)))
+      .filter(id=>!source && (i>0 || beats.length===1) && i<Math.max(1,beats.length-1))
+      .filter(id=>id!=='MathViz.countingSticks' || !/tia số|đếm thêm|bớt đi|điền số/iu.test(beats[i].title));
+    const rawCandidates = [...new Set([...models,...(preferred && allowed(preferred)?[preferred]:[]),...ranked])];
     // Prevent back-to-back identical LangViz engines AND cap each LangViz widget at <= 3 per chapter (even inside parallel 4-beat waves!)
     let candidates = rawCandidates;
+    let reusableInstrument: string | undefined;
+    const explainGap = /vì sao|tại sao|giải thích|chênh lệch/iu.test(beats[i].title)
+      && /chênh lệch|cao hơn|thấp hơn|khác nhau|mẫu số/iu.test(content);
+    // A repeated dashboard obscures the reason for a gap. Keep it available
+    // when the exercise changes inputs, compares periods or requests controls.
+    const reverseCheck = /kiểm (?:tra|chứng) (?:lại|ngược)|đối chiếu lại/iu.test(content)
+      && /nhân|×/iu.test(content) && /doanh thu/iu.test(content);
+    const replaceDashboard = !source && (explainGap || reverseCheck) &&
+      !/thay đổi|điều chỉnh|thử thay|tương tác|kỳ (?:sau|trước)|tháng (?:sau|trước)/iu.test(content) &&
+      candidates.includes('HospitalityViz.revparKpi') &&
+      (assignedDomainWidgetCounts.get('HospitalityViz.revparKpi') ?? 0)>0;
+    if (replaceDashboard) {
+      candidates = candidates.filter(id=>id!=='HospitalityViz.revparKpi');
+      plan.forbiddenSimEngines.push('HospitalityViz.revparKpi');
+    }
     // Cross-lecture cooldown in the TeachingDesign pass too: never force a cliché metaphor
     // (`balanceScale`, `sankey`, `venn`, `splitArena`, `nestedLayers`, `isoStack`) that already
     // appeared in recent lectures — yield to fresh bespoke SVG or a distinct domain chart!
@@ -2782,6 +2900,8 @@ export function planEpisodeVisualVariety(
       );
       for (const [widget, cap] of Object.entries(DOMAIN_WIDGET_CAPS)) {
         if (!candidates.includes(widget)) continue;
+        // A title rarely carries all the data needed by a specialist instrument.
+        // Reserve it for the actual task, not an incidental mention in the intro.
         const used = assignedDomainWidgetCounts.get(widget) ?? 0;
         const backToBack = widget !== 'PhysicsViz.circuit' && prevAssignedDomainWidget === widget;
         const skipRepeatOnClosingOrMyth =
@@ -2790,10 +2910,23 @@ export function planEpisodeVisualVariety(
           i === 0 &&
           beats.length >= 4 &&
           cap === 1 &&
-          beats.slice(1).some((later) => detectBeatDomainSimCandidates(later.title || '', true).includes(widget));
+          beats.slice(1).some((later) => {
+            if (detectBeatDomainSimCandidates(later.title || '', true).includes(widget)) return true;
+            if (normalizeEngineHint(later.visualPlan?.visualPrimitive) !== widget ||
+                later.visualMode === 'title-card' || later.visualMode === 'image-focus') return false;
+            const detail = teachingSceneContent(later) + ' ' + (later.diagramLabels ?? []).join(' ');
+            return detectBeatDomainSimCandidates(detail, true).includes(widget) &&
+              isPrecisionSubjectEngine(widget, detail);
+          });
         if (used >= cap || backToBack || skipRepeatOnClosingOrMyth || reservedForDedicatedLaterBeat) {
+          // A cooldown must not make an accurate diagram illegal, or make a
+          // previously optional widget a new export requirement on an old scene.
+          if (!reservedForDedicatedLaterBeat && !skipRepeatOnClosingOrMyth &&
+              normalizeEngineHint(beats[i].visualPlan?.visualPrimitive) === widget &&
+              !CROSS_LECTURE_COOLDOWN_IN_DESIGN.has(widget) &&
+              isPrecisionSubjectEngine(widget, content)) reusableInstrument = widget;
           candidates = candidates.filter((e) => e !== widget);
-          if (!reservedForDedicatedLaterBeat && !plan.forbiddenSimEngines.includes(widget)) {
+          if (!plan.forbiddenSimEngines.includes(widget)) {
             plan.forbiddenSimEngines.push(widget);
           }
           if (plan.preferredSimEngine === widget) {
@@ -2804,26 +2937,56 @@ export function planEpisodeVisualVariety(
     }
     if (!source && episodeIsForeignLang && beats[i].visualMode !== 'title-card' && beats[i].visualMode !== 'image-focus') {
       const langCap = (eng: string) => (eng === 'LangViz.tenseTimeline' ? 2 : 3);
-      const freshCandidates = rawCandidates.filter((eng) => {
+      const freshCandidates = candidates.filter((eng) => {
         if (!eng.startsWith('LangViz.')) return true;
         if (eng === prevAssignedLangEngine) return false;
         if ((assignedLangEngineCounts.get(eng) ?? 0) >= langCap(eng)) return false;
         return true;
       });
-      if (freshCandidates.length > 0) {
-        candidates = freshCandidates;
-      } else if (rawCandidates.some((e) => e.startsWith('LangViz.'))) {
-        // Every matched LangViz candidate was just used on beat i-1 or hit episode cap -> rotate to next clean language widget!
-        const alt = LANG_ROTATION_ORDER.find(
-          (eng) =>
-            eng !== prevAssignedLangEngine &&
-            (assignedLangEngineCounts.get(eng) ?? 0) < langCap(eng) &&
-            !plan.forbiddenSimEngines.includes(eng),
-        );
-        candidates = alt ? [alt] : [];
+      // An adjacent grammar exercise must not become a dialogue/intonation
+      // widget merely because it is unused. Keep only applicable alternatives.
+      for(const id of candidates){
+        if(freshCandidates.includes(id)) continue;
+        if(!plan.forbiddenSimEngines.includes(id)) plan.forbiddenSimEngines.push(id);
+        if(plan.preferredSimEngine===id || plan.reservedMotionEngine===id){
+          plan.preferredSimEngine='custom-svg-metaphor';
+          plan.reservedMotionEngine=undefined;
+        }
       }
+      candidates=freshCandidates;
     }
     const design = planTeachingDesign(beats[i], i, beats.length, candidates, episodeOrdinal, opts?.priorTeachingOperations);
+    if(!source && episodeIsForeignLang && !design.engine && rawCandidates.some(c=>c.startsWith('LangViz.')) && !candidates.some(c=>c.startsWith('LangViz.'))){
+      design.engine='custom-svg-metaphor';
+      design.preserveModel=true;
+      design.directiveVi+=' Biểu diễn ngay trên câu gốc bằng SVG, làm rõ vị trí từ thay đổi. Không thêm hội thoại hoặc bảng chia ngoài đề.';
+    }
+    if (replaceDashboard && design.interaction==='none' && !design.engine?.startsWith('MathViz.')) {
+      design.engine='custom-svg-metaphor';
+      design.preserveModel=true;
+      design.directiveVi+=reverseCheck
+        ? ' Kiểm tra ngược bằng phép nhân trên đúng số phòng. Không lặp bảng KPI hay đồng hồ.'
+        : ' Dùng hình vẽ thể hiện mẫu số nào thay đổi và phần chênh lệch, giữ đúng đơn vị. Không lặp bảng KPI hay đồng hồ.';
+    }
+    if(design.engine && models.includes(design.engine)){
+      design.directiveVi += '\n'+subjectModels[design.engine as keyof typeof subjectModels].recipe;
+    }
+    if (design.engine==='CivilViz.pointLoadBeam' && asksForFreeBody(content)) {
+      design.directiveVi+=' Giải phóng liên kết bằng view:"freeBody" trong đối tượng tham số trực tiếp. Chưa công bố các đáp số chưa tính.';
+    }
+    if (design.engine && design.engine!=='custom-svg-metaphor' &&
+        plans.slice(0,i).some(prev=>prev.teachingDesign?.engine===design.engine)) {
+      design.directiveVi+=' Mô hình đã dùng trong bài. Giữ quy ước và số liệu, chuyển góc quan sát sang đại lượng đang thay đổi hoặc bộ phận đang xét. Không lặp nguyên bảng và vị trí ghi chú ở cả hai tỷ lệ.';
+    }
+    const nextTask = beats[i + 1] && visualRequirement(beats[i + 1]);
+    if (nextTask && !visualRequirement(beats[i])) {
+      design.directiveVi += '\nCảnh sau sẽ giải thích ' + beats[i+1].title + '.' +
+        ' Cảnh hiện tại chỉ giới thiệu cơ chế bằng mô hình đối tượng và chuyển động, không vẽ trước đồ thị của cảnh sau.';
+    }
+    const viewHistory=plans.slice(0,i).map((p,j)=>extractStageShellFromHtml(beats[j].h5Html) ?? p.stageShell);
+    if (!source && design.engine==='custom-svg-metaphor') {
+      design.shell=chooseModelShell(plan,design,content,viewHistory);
+    }
     plan.teachingDesign = design;
     if (!source && beats[i].visualMode !== 'image-focus' && beats[i].visualMode !== 'title-card') {
       // Subject correctness outranks the earlier cosmetic engine/shell quotas.
@@ -2859,11 +3022,11 @@ export function planEpisodeVisualVariety(
       }
       if (design.engine === 'custom-svg-metaphor' || design.operation.startsWith('relational-')) {
         plan.stageShell = design.shell;
-        plan.sceneArchetype = design.shell as CinematicSceneArchetype;
+        plan.sceneArchetype = shellArchetype(design.shell);
         plan.simulationFamily = design.family;
         plan.simulationFamilyLabelVi = SIMULATION_FAMILIES[design.family].labelVi;
         plan.forbidGiantCircle = false;
-        plan.varietyPromptVi = `${STAGE_SHELL_DIRECTIVES[design.shell]}\n${design.directiveVi}`;
+        plan.varietyPromptVi = `${modelShellDirective(design.shell)}\n${design.directiveVi}`;
       } else if (design.engine) {
         if(plan.stageShell==='editorial-takeaway'){
           plan.stageShell=design.shell;
@@ -2876,12 +3039,95 @@ export function planEpisodeVisualVariety(
     } else {
       plan.varietyPromptVi = design.directiveVi + '\n' + plan.varietyPromptVi;
     }
+    // Once a comparison has used free-form SVG, keep subsequent concrete
+    // comparisons on their assigned widget instead of falling back to that layout.
+    if (beats[i].simulationFamily === 'dramatic-split-contrast' && plan.preferredSimEngine &&
+        plans.slice(0,i).some((prev,j) => beats[j].simulationFamily === beats[i].simulationFamily &&
+          prev.preferredSimEngine === 'custom-svg-metaphor') &&
+        !plan.forbiddenSimEngines.includes('custom-svg-metaphor')) {
+      plan.forbiddenSimEngines.push('custom-svg-metaphor');
+    }
     if (plan.preferredSimEngine) {
       plan.forbiddenSimEngines = plan.forbiddenSimEngines.filter((e) => e !== plan.preferredSimEngine);
     }
+    const policy = lessonToolPolicy(opts?.lessonPrompt || '', (opts?.projectTitle || '') + ' ' + content);
+    if (policy) {
+      plan.recommendedTools = plan.recommendedTools.filter(tool => !policy.excludes(tool));
+      if ([design.engine, plan.preferredSimEngine, plan.reservedMotionEngine].some(policy.excludes)) {
+        design.engine = plan.preferredSimEngine = 'custom-svg-metaphor';
+        design.preserveModel = true;
+        design.shell = plan.stageShell = source ? plan.stageShell : chooseModelShell(plan,design,content,viewHistory);
+        plan.sceneArchetype=shellArchetype(design.shell);
+        plan.reservedMotionEngine = undefined;
+        plan.forbiddenSimEngines = plan.forbiddenSimEngines.filter(e => e !== design.engine);
+        design.directiveVi = policy.direction;
+        plan.varietyPromptVi = modelShellDirective(plan.stageShell)+'\n'+policy.direction;
+      } else {
+        plan.varietyPromptVi += '\n' + policy.direction;
+      }
+    }
+    // A decorative first-pass suggestion must not survive the second pass
+    // when the scene has no evidence for that specialist or it is on cooldown.
+    if (reusableInstrument && !design.engine && !policy?.excludes(reusableInstrument)) {
+      plan.forbiddenSimEngines = plan.forbiddenSimEngines.filter(e=>e!==reusableInstrument);
+      plan.preferredSimEngine = reusableInstrument;
+      plan.reservedMotionEngine = undefined;
+      plan.recommendedTools = [reusableInstrument];
+      plan.varietyPromptVi = modelShellDirective(plan.stageShell)+'\n'+design.directiveVi+
+        '\nCó thể dùng lại '+reusableInstrument+' hoặc vẽ SVG đúng mô hình, đơn vị và tỷ lệ. Đổi góc nhìn và bố cục, không thay mô hình bằng sơ đồ trang trí.\n'+(policy?.direction??'');
+    }
+    const suggested=plan.preferredSimEngine;
+    if (!source && !design.engine && suggested && /^(?:Algo|BioMed|Chem|Civil|Design|Finance|Hanzi|Hospitality|Interior|Lang|Math|Physics|Project|Sketch|Wave|Editorial)Viz\./.test(suggested)
+        && suggested!==reusableInstrument && !candidates.includes(suggested)) {
+      plan.recommendedTools=plan.recommendedTools.filter(e=>e!==suggested);
+      plan.preferredSimEngine='custom-svg-metaphor';
+      plan.reservedMotionEngine=undefined;
+      plan.forbiddenSimEngines=plan.forbiddenSimEngines.filter(e=>e!=='custom-svg-metaphor');
+      plan.varietyPromptVi=modelShellDirective(plan.stageShell)+'\n'+design.directiveVi+'\n'+(policy?.direction??'');
+    }
+    // A late tool-policy switch must keep the learning contract that the
+    // verifier enforces, even when the original widget supplied it implicitly.
+    if (design.engine==='custom-svg-metaphor' && design.model &&
+        !plan.varietyPromptVi.includes('data-learning-model="'+design.model.representation+'"')) {
+      const requirement=representationDirective(design.model);
+      design.directiveVi+='\n'+requirement;
+      plan.varietyPromptVi+='\n'+requirement;
+    }
+    // Model fidelity wins over engine cooldown. Layout and geometry checks
+    // still run for repeated use of the same specialist instrument.
+    if (design.engine && design.engine.includes('.') && !policy?.excludes(design.engine)) {
+      plan.forbiddenSimEngines = plan.forbiddenSimEngines.filter(e=>e!==design.engine);
+    }
     plan.varietyPromptVi = context + plan.varietyPromptVi;
+    if (!source && beats[i].visualMode !== 'title-card' && beats[i].visualMode !== 'image-focus') {
+      plan.varietyPromptVi += '\n'+compositionBrief(plan.stageShell);
+    }
   }
   return plans;
+}
+
+// Move an existing caption beside an empty mount point before browser
+// verification. Keep all content, timing, IDs and the actual plugin invocation.
+// Only match the two-child StageKit shape, never edit a script or complex body.
+export function reflowRepeatedWidget(html:string,plan:BeatVarietyPlan):string {
+  if(!plan.priorCompositions?.length || plan.continuityFromBeatId || plan.teachingDesign?.interaction!=='none')return html;
+  const fp=fingerprintH5Composition(html);
+  if(fp?.kind!=='html-structure' || !plan.priorCompositions.some(p=>!p.otherLesson && compositionSimilarity(fp,p.fingerprint)>=.92))return html;
+  const body=html.match(/<body\b[^>]*>([\s\S]*?)<\/body>/i);
+  if(!body || body.index===undefined)return html;
+  const markup=body[1].split(/<script\b/i,1)[0];
+  const pair=/(<div\b[^>]*class=["']h5-body["'][^>]*>\s*)(<div\b[^>]*\bid=["'][^"']+["'][^>]*>\s*<\/div>)\s*(<div\b[^>]*class=["']st-caption["'][^>]*>(?:(?!<\/?div\b)[\s\S])+?<\/div>)(?=\s*<\/div>)/i;
+  const match=markup.match(pair);
+  if(!match || !match[3].replace(/<[^>]+>/g,'').trim() || !/data-shell=["'][\w-]+["']/.test(markup))return html;
+  const laidOut=markup.replace(pair,(_,start,widget,caption)=>
+    start+'<section class="h5-sim-pane" aria-label="Minh họa">'+widget+'</section>'+
+      '<section class="h5-notes-pane" aria-label="Giải thích"><div class="st-note">'+caption+'</div></section>')
+    .replace(/data-shell=["'][\w-]+["']/,'data-shell="sim-left-notes-right"')
+    .replace(/data-archetype=["'][\w-]+["']/,'data-archetype="teaching-workbench"');
+  const start=body.index+body[0].indexOf('>')+1;
+  const candidate=html.slice(0,start)+laidOut+html.slice(start+markup.length);
+  const next=fingerprintH5Composition(candidate);
+  return next && !plan.priorCompositions.some(p=>compositionSimilarity(next,p.fingerprint)>=.92)?candidate:html;
 }
 
 /**
@@ -2891,6 +3137,8 @@ export function planEpisodeVisualVariety(
  */
 export function enforceStageShellInHtml(html: string, plan?: BeatVarietyPlan): string {
   if (!html || !plan?.stageShell) return html;
+  const reflowed=reflowRepeatedWidget(html,plan);
+  if(reflowed!==html)return reflowed;
   const targetShell = plan.stageShell;
   const targetArch = plan.sceneArchetype;
   const hasStageKitDom =

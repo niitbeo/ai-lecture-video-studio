@@ -1,3 +1,4 @@
+import { readLmsTestBundle } from './read-lms-test-bundle';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { NextRequest } from 'next/server';
@@ -197,8 +198,12 @@ describe('Full-System Audit: Security, Token Optimization & Offline 3D LMS Packa
         },
       ];
       const lms = await buildStandaloneLmsHtml(proj);
-      expect(lms.html).toContain('data:text/plain;charset=utf-8;base64,');
-      expect(lms.html).toContain('ThreeLoaders');
+      const bundle = readLmsTestBundle(lms.html);
+      const scene = bundle.scene(proj.beats[0].id);
+      expect(scene).toContain('data:text/plain;charset=utf-8;base64,'+Buffer.from(objContent).toString('base64'));
+      expect(scene).not.toContain('/api/assets-3d?id='+testId);
+      expect(scene).toContain('three-loaders.js');
+      expect(bundle.vendors['three-loaders.js']).toContain('ThreeLoaders');
     } finally {
       await fs.unlink(filePath).catch(() => {});
     }

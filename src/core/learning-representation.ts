@@ -25,7 +25,8 @@ export function chooseLearningRepresentation(title:string,narration:string):Lear
   const {match:_,...result}=rule;return result;
 }
 export function representationDirective(model:LearningRepresentation):string {
-  return `${model.instruction}\nMÔ HÌNH BẮT BUỘC: ${model.representation}. Đánh dấu vùng mô hình thật data-learning-model="${model.representation}"; các đối tượng/dữ liệu tương ứng dùng data-learning-role="${model.roles.join('" / "')}". Các vai trò phải gắn phần tử có nội dung thật, không div rỗng hoặc thuộc tính nằm trong comment. Không chuyển thành matrix-2x2, checklist, thẻ tổng kết hoặc conceptPin khi gặp lỗi. Thích ứng hình học ngang/dọc, nhãn ngắn; giữ toàn bộ giải thích trong lời giảng.`;
+  const dom='<div data-learning-model="'+model.representation+'">'+model.roles.map(role=>'<div data-learning-role="'+role+'">…</div>').join('')+'</div>';
+  return `${model.instruction}\nCấu trúc đánh dấu bắt buộc, thay dấu … bằng đối tượng thực và có thể đổi thẻ cho phù hợp: ${dom}\nMÔ HÌNH BẮT BUỘC: ${model.representation}. Đánh dấu vùng mô hình thật data-learning-model="${model.representation}"; các đối tượng/dữ liệu tương ứng dùng data-learning-role="${model.roles.join('" / "')}". Các vai trò phải gắn phần tử có nội dung thật, không div rỗng hoặc thuộc tính nằm trong comment. Không chuyển thành matrix-2x2, checklist, thẻ tổng kết hoặc conceptPin khi gặp lỗi. Thích ứng hình học ngang/dọc, nhãn ngắn; giữ toàn bộ giải thích trong lời giảng.`;
 }
 export function auditRepresentation(html:string,model:LearningRepresentation):string[] {
   const scripts=Array.from(html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi),m=>m[1]).join('\n');

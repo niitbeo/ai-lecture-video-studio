@@ -1,0 +1,183 @@
+{
+  "storyboardModel": "gemini-4-neon-high",
+  "storyboardFallback": false,
+  "teacherApproved": false,
+  "durationMs": 83286,
+  "samplePositions": [
+    0.05,
+    0.5,
+    1,
+    0.3,
+    0.96
+  ],
+  "rows": [
+    {
+      "scene": 1,
+      "title": "Bộ hạ áp Buck chế độ CCM",
+      "source": "Xuong.txt - Trang 1",
+      "durationMs": 14348,
+      "voiceMs": 13898,
+      "model": "gemini-4-hydrogen-low",
+      "usedFallback": false,
+      "sourcePass": true,
+      "browserPass": true,
+      "issues": [],
+      "samples": [
+        {
+          "orientation": "9:16",
+          "sampleCount": 5,
+          "seek": true,
+          "missing": [],
+          "errors": []
+        },
+        {
+          "orientation": "16:9",
+          "sampleCount": 5,
+          "seek": true,
+          "missing": [],
+          "errors": []
+        }
+      ]
+    },
+    {
+      "scene": 2,
+      "title": "Đường đặc tuyến Vout theo D",
+      "source": "Xuong.txt - Trang 1",
+      "durationMs": 14900,
+      "voiceMs": 14450,
+      "model": "gemini-4-hydrogen-low",
+      "usedFallback": false,
+      "sourcePass": true,
+      "browserPass": true,
+      "issues": [],
+      "samples": [
+        {
+          "orientation": "9:16",
+          "sampleCount": 5,
+          "seek": true,
+          "missing": [],
+          "errors": []
+        },
+        {
+          "orientation": "16:9",
+          "sampleCount": 5,
+          "seek": true,
+          "missing": [],
+          "errors": []
+        }
+      ]
+    },
+    {
+      "scene": 3,
+      "title": "So sánh tốc độ hai kênh đo",
+      "source": "Xuong.txt - Trang 2",
+      "durationMs": 13292,
+      "voiceMs": 12842,
+      "model": "gemini-4-hydrogen-low",
+      "usedFallback": false,
+      "sourcePass": true,
+      "browserPass": true,
+      "issues": [],
+      "samples": [
+        {
+          "orientation": "9:16",
+          "sampleCount": 5,
+          "seek": true,
+          "missing": [],
+          "errors": []
+        },
+        {
+          "orientation": "16:9",
+          "sampleCount": 5,
+          "seek": true,
+          "missing": [],
+          "errors": []
+        }
+      ]
+    },
+    {
+      "scene": 4,
+      "title": "Phần đóng góp mỗi bộ linh kiện",
+      "source": "Xuong.txt - Trang 3",
+      "durationMs": 13772,
+      "voiceMs": 13322,
+      "model": "gemini-4-hydrogen-low",
+      "usedFallback": false,
+      "sourcePass": true,
+      "browserPass": true,
+      "issues": [],
+      "samples": [
+        {
+          "orientation": "16:9",
+          "sampleCount": 5,
+          "seek": true,
+          "missing": [],
+          "errors": []
+        },
+        {
+          "orientation": "9:16",
+          "sampleCount": 5,
+          "seek": true,
+          "missing": [],
+          "errors": []
+        }
+      ]
+    },
+    {
+      "scene": 5,
+      "title": "Điểm hòa vốn và lãi tại xưởng",
+      "source": "Xuong.txt - Trang 3",
+      "durationMs": 13316,
+      "voiceMs": 12866,
+      "model": "gemini-4-hydrogen-low",
+      "usedFallback": false,
+      "sourcePass": true,
+      "browserPass": true,
+      "issues": [],
+      "samples": [
+        {
+          "orientation": "16:9",
+          "sampleCount": 5,
+          "seek": true,
+          "missing": [],
+          "errors": []
+        },
+        {
+          "orientation": "9:16",
+          "sampleCount": 5,
+          "seek": true,
+          "missing": [],
+          "errors": []
+        }
+      ]
+    },
+    {
+      "scene": 6,
+      "title": "Tự kiểm tra quy tắc tại xưởng",
+      "source": "Xuong.txt - Trang 4",
+      "durationMs": 13658,
+      "voiceMs": 11330,
+      "model": "gemini-4-hydrogen-low",
+      "usedFallback": false,
+      "sourcePass": true,
+      "browserPass": true,
+      "issues": [],
+      "samples": [
+        {
+          "orientation": "16:9",
+          "sampleCount": 5,
+          "seek": true,
+          "missing": [],
+          "errors": []
+        },
+        {
+          "orientation": "9:16",
+          "sampleCount": 5,
+          "seek": true,
+          "missing": [],
+          "errors": []
+        }
+      ]
+    }
+  ]
+}

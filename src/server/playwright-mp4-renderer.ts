@@ -231,8 +231,10 @@ async function executePlaywrightMp4Render(
       segmentFiles[w] = segFileName;
 
       const context = await browser.newContext({
-        viewport: { width: logicalW, height: logicalH },
-        deviceScaleFactor: 2, // 540x960 @2x = crisp 1080x1920; 960x540 @2x = 1920x1080
+        // Emulated DPR 2 can halve the CSS viewport of sandboxed Chromium
+        // iframes independently of the caption canvas. Scale the common stage.
+        viewport: { width: logicalW * 2, height: logicalH * 2 },
+        deviceScaleFactor: 1,
       });
       const page = await context.newPage();
         const renderAccess = await signResource(`/render/${project.id}`, 900);
@@ -247,6 +249,17 @@ async function executePlaywrightMp4Render(
           null,
           { timeout: 25_000 },
         );
+
+        await page.evaluate(() => {
+          const stage = document.querySelector<HTMLElement>('[data-render-stage]');
+          if (!stage) throw new Error('Thiếu khung xuất MP4.');
+          stage.style.transformOrigin = '0 0';
+          stage.style.transform = 'scale(2)';
+          const bounds = stage.getBoundingClientRect();
+          if (bounds.width !== innerWidth || bounds.height !== innerHeight) {
+            throw new Error('Kích thước khung xuất MP4 không khớp video.');
+          }
+        });
 
         const ff = spawn(
           'ffmpeg',

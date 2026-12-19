@@ -224,7 +224,7 @@ describe('Cad3DViz & AlgoViz.tactileRail Enhancements (Aaryan1524/Visualize Adop
     expect(fixedHtml).toContain('svg[viewBox]:not([data-threeviz-overlay="1"])');
     expect(fixedHtml).not.toMatch(/\.h5-body\s+svg\[viewBox\]\s*\{[^}]*max-height:\s*390px/);
 
-    const cinemaHtml = applyThemeToH5Html(cad3dHtml, 'studio-white', { mathVendorBaseUrl: '/vendor', cinemaShell: true });
+    const cinemaHtml = applyThemeToH5Html(cad3dHtml, 'cream-editorial', { mathVendorBaseUrl: '/vendor', cinemaShell: true });
     expect(cinemaHtml).toContain('svg[data-threeviz-overlay="1"]');
     expect(cinemaHtml).toContain('max-height: none !important');
 

@@ -879,11 +879,29 @@ export async function compileElkDiagramToH5(
         const pal = getTonePalette(g.group.tone, isDark);
         const upper = g.group.label.toUpperCase();
         const pillW = Math.min(Math.max(58, approxTextPx(upper, 11, true) + 20), Math.max(64, g.width - 16));
-        const pillX = g.x + 10;
         const pillY = g.y + 6;
+        // Fit the group heading between actual edge crossings, including
+        // incoming vertical connectors on the portrait ELK layout.
+        const crossings: number[] = [];
+        for (const {points} of resolvedEdges) {
+          for (let i=1; i<points.length; i++) {
+            const a=points[i-1], b=points[i];
+            if (Math.max(a.y,b.y)<pillY-3 || Math.min(a.y,b.y)>pillY+24) continue;
+            if (Math.abs(a.x-b.x)<1 && a.x>g.x && a.x<g.x+g.width) crossings.push(a.x);
+          }
+        }
+        const gaps = [g.x, ...crossings.sort((a,b)=>a-b), g.x+g.width];
+        let left=g.x, room=0;
+        for(let i=1;i<gaps.length;i++){
+          const size=gaps[i]-gaps[i-1];
+          if(size>room){left=gaps[i-1];room=size;}
+          if(size>=pillW+20) break;
+        }
+        const labelWidth=Math.min(pillW,Math.max(1,room-14));
+        const pillX=left+Math.min(10,(room-labelWidth)/2);
         return `<g class="elk-group-hdr" id="${idPrefix}elk-grp-${escapeXml(gid)}-hdr">
-          <rect x="${pillX.toFixed(1)}" y="${pillY.toFixed(1)}" width="${pillW.toFixed(1)}" height="21" rx="6" fill="${labelPillBg}" stroke="${pal.stroke}" stroke-opacity="0.55" stroke-width="1"/>
-          <text x="${(pillX + pillW / 2).toFixed(1)}" y="${(pillY + 14.5).toFixed(1)}" text-anchor="middle" fill="${pal.text}" font-size="10.8" font-weight="800" letter-spacing="0.05em">${escapeXml(upper)}</text>
+          <rect x="${pillX.toFixed(1)}" y="${pillY.toFixed(1)}" width="${labelWidth.toFixed(1)}" height="21" rx="6" fill="${labelPillBg}" stroke="${pal.stroke}" stroke-opacity="0.55" stroke-width="1"/>
+          <text x="${(pillX + labelWidth / 2).toFixed(1)}" y="${(pillY + 14.5).toFixed(1)}" text-anchor="middle" fill="${pal.text}" font-size="10.8" font-weight="800" letter-spacing="0.05em"${labelWidth < pillW ? ' textLength="' + Math.max(1,labelWidth-10) + '" lengthAdjust="spacingAndGlyphs"' : ''}>${escapeXml(upper)}</text>
         </g>`;
       })
       .join('\n');

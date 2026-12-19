@@ -191,3 +191,25 @@ describe('Truth-First Teaching Engine (Layers 1, 2 & 3)', () => {
     expect(fixedHtml.issues).toHaveLength(0);
   });
 });
+
+it('normalizes length units before comparing drawings, physical lengths and ratios',()=>{
+  for (const [expr,computed] of [
+    ['16 cm × 50 = 8 m',8],['10 cm × 50 = 5 m',5],['8 m / 50 = 16 cm',16],
+    ['2 m + 50 cm = 250 cm',250],['30 mm / 1 m = 3%',3],['2 × 5 cm = 100 mm',100],
+  ] as const) {
+    expect(auditSlideArithmetic(expr).checks).toMatchObject([{computed,ok:true}]);
+  }
+  for(const expr of ['16 cm × 50 = 800 m','10 cm × 50 = 50 m','2 m + 50 cm = 52 cm','30 mm / 1 m = 30%'])
+    expect(auditSlideArithmetic(expr).issues).toMatchObject([{code:'MATH_MISMATCH'}]);
+});
+
+it('checks a complete scalar balance including the two minus spellings on diagram labels',()=>{
+  for(const op of ['-', '−', '&minus;']){
+    const expr='Kiểm tra quanh B: 12 × 4 '+op+' 8 × 6 = ';
+    expect(auditSlideArithmetic(expr+'0 kN·m').checks).toMatchObject([{computed:0,ok:true}]);
+    expect(auditSlideArithmetic(expr+'48 kN·m').issues).toMatchObject([{code:'MATH_MISMATCH'}]);
+  }
+  expect(auditSlideArithmetic('8 + 4 - 12 = 0 kN').checks).toMatchObject([{computed:0,ok:true}]);
+  expect(auditSlideArithmetic('20 - 3 × 8 = -4').checks).toMatchObject([{computed:-4,ok:true}]);
+  expect(auditSlideArithmetic('8 × 6 = 0').issues).toHaveLength(1);
+});

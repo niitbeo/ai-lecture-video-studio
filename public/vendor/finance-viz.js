@@ -1390,7 +1390,50 @@
     };
   }
 
+
+  // One product, constant selling price and unit variable cost, all output sold.
+  function breakEven(target, {price, variable, fixed, quantity, unit}) {
+    const el=typeof target==='string'?document.querySelector(target):target;
+    if(!el || ![price,variable,fixed,quantity].every(n=>Number.isFinite(n)&&n>=0) || price<=variable)
+      throw new Error('breakEven requires nonnegative values and a positive unit contribution');
+    const margin=price-variable, threshold=fixed/margin, profit=margin*quantity-fixed;
+    const fmt = v => v.toLocaleString('vi-VN',{maximumFractionDigits:3});
+    const chart=document.createElement('div'), result=document.createElement('div');
+    const max=Math.max(threshold,quantity,1);
+    const x=q=>34+360*q/max;
+    chart.style.cssText='width:100%;max-width:610px;margin:auto;flex:1;min-height:0';
+    chart.innerHTML=`<svg role="img" aria-label="So sánh tổng số dư đảm phí và định phí"
+        viewBox="0 0 430 196" style="width:100%;height:100%;display:block;font:600 18px system-ui" fill="currentColor">
+      <text x="34" y="30">Định phí</text>
+      <text x="394" y="30" text-anchor="end">${fmt(fixed)}</text>
+      <path d="M34 59H${x(threshold)}" stroke="#ea580c" stroke-width="24"/>
+      <path d="M34 110H${x(quantity)}" pathLength="1" stroke="#0d9488" stroke-width="24"/>
+      <path d="M${x(threshold)} 44V134" stroke="currentColor" stroke-dasharray="4 4" stroke-width="2"/>
+      <text x="34" y="156">Tổng số dư đảm phí</text>
+      <text x="394" y="156" text-anchor="end">${fmt(quantity*margin)}</text>
+      <text x="214" y="187" text-anchor="middle" data-currency></text>
+    </svg>`;
+    chart.querySelector('[data-currency]').textContent=unit||'đồng';
+    const amount=chart.querySelector('[pathLength]');
+    const label=document.createElement('div');
+    label.style.cssText=result.style.cssText='font:600 17px/1.4 system-ui;text-align:center';
+    label.textContent='Sản lượng hòa vốn ≈ '+fmt(threshold)+' sản phẩm';
+    const panel=document.createElement('div');
+    panel.style.cssText='display:flex;flex-direction:column;width:100%;height:100%;min-height:180px;max-height:365px;gap:4px';
+    panel.append(chart,label,result);
+    el.replaceChildren(panel);
+    function setProgress(p){
+      const t=Math.min(1,Math.max(0,p*1.4));
+      amount.setAttribute('stroke-dasharray',t+' 1');
+      result.textContent=t<1?'Số dư đảm phí mỗi sản phẩm · '+fmt(margin)+' '+(unit||'đồng')
+        :fmt(quantity)+' sản phẩm · '+(profit<0?'Lỗ ':profit>0?'Lãi ':'Hòa vốn ')+fmt(Math.abs(profit))+' '+(unit||'đồng');
+    }
+    setProgress(0);
+    return {setProgress,threshold,profit,margin};
+  }
+
   global.FinanceViz = {
+    breakEven: breakEven,
     candlestick: withFinCtrlAliases(candlestick),
     sankey: withFinCtrlAliases(sankey),
     tAccountLedger: withFinCtrlAliases(tAccountLedger),

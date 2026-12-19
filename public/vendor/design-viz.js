@@ -226,7 +226,7 @@
       var info = wcagGrade(ratio);
       var fillPct = Math.min(100, Math.round((ratio / 21) * 100));
       var lblTxt = String(pair.label || pair.title || pair.name || ('Cặp màu ' + (idx + 1)));
-      var sampleTxt = String(pair.sample || pair.text || lblTxt);
+      var sampleTxt = String(pair.sample || pair.text || 'Cùng một dòng chữ');
 
       var card = document.createElement('div');
       card.style.cssText =
@@ -239,14 +239,8 @@
       preview.setAttribute('data-wcag-specimen', '1');
       preview.style.cssText =
         'flex:1;min-height:44px;padding:10px 8px;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;background:' + bg + ';color:' + fg + ';';
-      var big = document.createElement('div');
-      big.textContent = info.grade;
-      big.style.cssText = 'font-size:22px;font-weight:900;line-height:1.05;letter-spacing:0.01em;';
-      var sub = document.createElement('div');
-      sub.textContent = sampleTxt;
-      sub.style.cssText = 'font-size:11.2px;font-weight:700;margin-top:3px;max-width:100%;overflow-wrap:anywhere;';
-      preview.appendChild(big);
-      preview.appendChild(sub);
+      preview.textContent = sampleTxt;
+      preview.style.cssText += 'font-size:18px;font-weight:500;line-height:1.3;overflow-wrap:anywhere;';
 
       var meta = document.createElement('div');
       meta.style.cssText = 'padding:8px 9px;display:flex;flex-direction:column;gap:4px;min-width:0;background:' + (isDark ? '#111C33' : '#F8FAFC') + ';';
@@ -263,6 +257,7 @@
       ratioEl.textContent = ratioText(ratio);
       var pill = document.createElement('span');
       pill.style.cssText = 'font-size:9.5px;font-weight:800;padding:2px 6px;border-radius:999px;background:' + info.color + ';color:#FFFFFF;white-space:nowrap;flex-shrink:0;';
+      pill.setAttribute('data-wcag-grade', info.grade);
       pill.textContent = info.label;
       topRow.appendChild(ratioEl);
       topRow.appendChild(pill);

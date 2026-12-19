@@ -5,7 +5,7 @@ import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {it,expect} from 'vitest';
 
-it('enforces approval at real routes, checks actual audio, invalidates edits and merges distinct scenes without loss',async()=>{
+it('exports without mandatory approval at real routes, checks actual audio, invalidates edits and merges distinct scenes without loss',async()=>{
  const root=process.cwd(),tmp=await fs.mkdtemp(path.join(os.tmpdir(),'teaching-workflow-'));
  try {
   await fs.symlink(path.join(root,'public'),path.join(tmp,'public'),'dir');
@@ -37,6 +37,8 @@ let res=await review(req('/api/projects/review',{projectId:p.id,revision:p.revis
 assert.equal(res.status,422);assert.match((await res.json()).error,/giọng đọc/);
 await fs.mkdir('data/tts-cache',{recursive:true});
 execFileSync('ffmpeg',['-v','error','-f','lavfi','-i','sine=frequency=440:duration=1','-codec:a','libmp3lame','data/tts-cache/fixture.mp3']);
+assert.equal((await html(req('/api/export-html',{projectId:p.id}))).status,200);
+assert.equal((await getProjectById(p.id)).reviewedByTeacher,false);
 res=await review(req('/api/projects/review',{projectId:p.id,revision:p.revision,confirmed:true}));
 assert.equal(res.status,200);let approved=(await res.json()).project;
 assert.equal(approved.reviewedByTeacher,true);assert.ok(approved.teacherReview.contentHash);
@@ -104,8 +106,11 @@ assert.equal(current.reviewedByTeacher,false);assert.equal(current.teacherReview
 await assert.rejects(updateProjectFromSnapshot(old,{beats:old.beats.map((b,i)=>i===0?{...b,title:'Stale same scene'}:b)}),ProjectConflictError);
 await assert.rejects(updateProject(p.id,{beats:old.beats}),ProjectConflictError);
 current=await updateProject(p.id,{reviewedByTeacher:true,teacherReview:approved.teacherReview});assert.equal(current.reviewedByTeacher,false);
-// Export works immediately once audio is valid (no mandatory teacher approval click required)
-assert.equal((await html(req('/api/export-html',{projectId:p.id}))).status,200);
+// A changed lesson may be exported after revalidation without certifying it.
+const staleExport=await html(req('/api/export-html',{projectId:p.id}));
+assert.equal(staleExport.status,200);
+assert.ok((await staleExport.text()).includes('First edit'));
+assert.equal((await getProjectById(p.id)).reviewedByTeacher,false);
 res=await review(req('/api/projects/review',{projectId:p.id,revision:current.revision,confirmed:true}));assert.equal(res.status,200);
 await fs.unlink('data/tts-cache/fixture.mp3');
 assert.equal((await html(req('/api/export-html',{projectId:p.id}))).status,422);
@@ -117,7 +122,7 @@ assert.equal(subTranslated.beats[0].audioId,'fixture');
 const beforeSpeechEdit=await getProjectById(p.id);
 const speechEdited=await updateProjectFromSnapshot(beforeSpeechEdit,{beats:beforeSpeechEdit.beats.map((b,i)=>i===0?{...b,narration:'Lời giảng mới cần giọng mới'}:b)});
 assert.equal(speechEdited.beats[0].audioId,undefined);assert.equal(speechEdited.reviewedByTeacher,false);
-await fs.writeFile('result.json',JSON.stringify({approvalGate:true,validHtmlExport:true,missingAudioBlocked:true,corruptAudioBlocked:true,editInvalidation:true,distinctSceneMerge:true,staleSnapshotBlocked:true}));
+await fs.writeFile('result.json',JSON.stringify({optionalReview:true,validHtmlExport:true,missingAudioBlocked:true,corruptAudioBlocked:true,editInvalidation:true,distinctSceneMerge:true,staleSnapshotBlocked:true}));
 `;
   await fs.writeFile(path.join(tmp,'probe.mts'),script);
   await promisify(execFile)(process.execPath,['--import',path.join(root,'node_modules/tsx/dist/loader.mjs'),path.join(tmp,'probe.mts')],{cwd:tmp,env:{...process.env,TSX_TSCONFIG_PATH:path.join(root,'tsconfig.json'),DATABASE_URL:'',POSTGRES_URL:'',NETLIFY:'',NETLIFY_LOCAL:'',VERCEL:'',AWS_LAMBDA_FUNCTION_NAME:'',STUDIO_ACCESS_TOKEN:'',REDIS_URL:''},timeout:50000,maxBuffer:1024*1024});

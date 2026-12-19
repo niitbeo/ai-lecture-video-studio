@@ -1,4 +1,5 @@
-import { inspectLectureReadiness } from '@/server/lecture-preflight';
+import { embedVersionKey } from '@/server/studio-access';
+import { inspectLectureReadiness, lectureContentHash } from '@/server/lecture-preflight';
 import { NextRequest } from 'next/server';
 import { getProjectById } from '@/server/project-repository';
 import {
@@ -41,7 +42,8 @@ export async function GET(
   const startBeat = Math.max(0, Number.parseInt(req.nextUrl.searchParams.get('startBeat') || '0', 10) || 0);
 
   const baseUrl = resolvePublicBaseUrl(req);
-  const qs = new URLSearchParams({ ratio, sub, controls });
+  const version = await embedVersionKey(project.id, lectureContentHash(project));
+  const qs = new URLSearchParams({ ratio, sub, controls, version });
   if (startBeat > 0) qs.set('startBeat', String(startBeat));
 
   const embedUrl = `${baseUrl}/embed/${project.id}?${qs.toString()}`;
@@ -50,7 +52,7 @@ export async function GET(
 
   const iframeHtml = `<iframe\n  src="${embedUrl}"\n  title="${project.title.replace(/"/g, '&quot;')}"\n  style="width:100%;max-width:${maxWidth};aspect-ratio:${cssAspect};border:0;border-radius:14px;overflow:hidden;background:#0b1220;"\n  allow="autoplay; fullscreen; picture-in-picture"\n  allowfullscreen\n></iframe>`;
 
-  const sdkHtml = `<div\n  data-alv-project="${project.id}"\n  data-ratio="${ratio}"\n  data-sub="${sub}"\n  data-controls="${controls}"\n></div>\n<script src="${baseUrl}/sdk/lecture-embed.js" async></script>`;
+  const sdkHtml = `<div\n  data-alv-project="${project.id}" data-alv-version="${version}"\n  data-ratio="${ratio}"\n  data-sub="${sub}"\n  data-controls="${controls}"\n></div>\n<script src="${baseUrl}/sdk/lecture-embed.js" async></script>`;
 
   const reactJsx = `<iframe\n  src="${embedUrl}"\n  title="${project.title.replace(/"/g, '')}"\n  style={{ width: '100%', maxWidth: '${maxWidth}', aspectRatio: '${cssAspect}', border: 0, borderRadius: 14 }}\n  allow="autoplay; fullscreen; picture-in-picture"\n  allowFullScreen\n/>`;
 

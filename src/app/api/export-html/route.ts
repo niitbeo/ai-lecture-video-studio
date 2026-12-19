@@ -21,6 +21,7 @@ export async function POST(req: NextRequest) {
     }
 
     const result = await buildStandaloneLmsHtml(project, {
+      preview: isPreview,
       requireAudio: !isPreview,
       shareUrl: typeof body.shareUrl === 'string' ? body.shareUrl : undefined,
     });

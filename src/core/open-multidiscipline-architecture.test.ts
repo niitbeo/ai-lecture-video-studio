@@ -51,17 +51,21 @@ describe('Open Multi-Discipline Architecture (7 Core Skins + 24 Auto Sim Librari
       narration:'I do not agree. Giữ đúng thứ tự của từng từ.',visualMode:'h5-scene'}])[0];
     expect(plan.teachingDesign?.engine).toBe('EditorialViz.syntaxTree');
   });
-  it('exposes 4 canonical Light/Dark Core Visual Backgrounds with 0-token CSS skin switching and smart light default', () => {
-    expect(CORE_VISUAL_BACKGROUNDS).toHaveLength(4);
+  it('exposes 8 canonical Light/Dark Core Visual Backgrounds with 0-token CSS skin switching and smart light default', () => {
+    expect(CORE_VISUAL_BACKGROUNDS).toHaveLength(8);
     const ids = CORE_VISUAL_BACKGROUNDS.map((b) => b.artStyleId);
     expect(ids).toEqual([
       'classic-clean',
       'editorial-flat-vector',
+      'edu-light-grid',
+      'edu-mesh-sky',
+      'edu-mesh-mint',
       'edu-dark-keynote',
+      'edu-charcoal-matte',
       'edu-blueprint',
     ]);
-    expect(CORE_VISUAL_BACKGROUNDS.filter((b) => b.toneTagVi === 'Nền Sáng')).toHaveLength(2);
-    expect(CORE_VISUAL_BACKGROUNDS.filter((b) => b.toneTagVi === 'Nền Tối')).toHaveLength(2);
+    expect(CORE_VISUAL_BACKGROUNDS.filter((b) => b.toneTagVi === 'Nền Sáng')).toHaveLength(5);
+    expect(CORE_VISUAL_BACKGROUNDS.filter((b) => b.toneTagVi === 'Nền Tối')).toHaveLength(3);
 
     for (const bg of CORE_VISUAL_BACKGROUNDS) {
       // Every core background MUST emit instant 0-token skin CSS in Edit Video
@@ -911,8 +915,8 @@ describe('Open Multi-Discipline Architecture (7 Core Skins + 24 Auto Sim Librari
       expect(skinCss).not.toContain('100% 26px');
     }
     const editorialSkin = buildVisualArtStyleSkinCss('editorial-flat-vector');
-    expect(editorialSkin).toContain('#F6F5F0');
-    expect(editorialSkin).toContain('--st-bg: #F6F5F0');
+    expect(editorialSkin).toContain('--bg: #F7F5F0');
+    expect(editorialSkin).toContain('--st-bg: #F7F5F0');
   });
 
   it('enforces Motion-First & Zero-CSS-War 5-Pillar Architecture (7 Cinematic Archetypes >=30% frameless, @layer studio-stagekit 0 !important, defensive polyfill auto-strip, and single-beat regen freedom)', () => {

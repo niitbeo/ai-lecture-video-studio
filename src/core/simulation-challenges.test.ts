@@ -4,10 +4,12 @@ import {
   evaluateLiveChallenge,
 } from '@/core/simulation-challenges';
 import { matchCuratedSingleStageShowcase } from '@/server/simulation-stage-generator';
-import type { LectureVideoProject } from '@/core/video-dsl';
+import { createStarterReelProject, type LectureVideoProject } from '@/core/video-dsl';
 
 function makeMockProject(title: string, prompt: string): LectureVideoProject {
+  const base = createStarterReelProject();
   return {
+    ...base,
     id: 'proj_test_sim',
     revision: 1,
     title,
@@ -20,15 +22,14 @@ function makeMockProject(title: string, prompt: string): LectureVideoProject {
     voiceId: 'vi-VN-NamMinhNeural',
     speechRate: 1.0,
     targetDurationSec: 30,
-    createdAt: '2026-12-14T00:00:00Z',
     updatedAt: '2026-12-14T00:00:00Z',
     beats: [
-      { id: 'b1', title: '1. Khởi tạo', visualMode: 'h5-scene', narration: 'Khởi tạo hệ thống.', durationMs: 5000, annotations: [] },
-      { id: 'b2', title: '2. Xử lý chính', visualMode: 'h5-scene', narration: 'Xử lý luồng dữ liệu.', durationMs: 5000, annotations: [] },
-      { id: 'b3', title: '3. Kiểm chứng', visualMode: 'h5-scene', narration: 'Kiểm chứng kết quả.', durationMs: 5000, annotations: [] },
-      { id: 'b4', title: '4. Hoàn tất', visualMode: 'h5-scene', narration: 'Hoàn tất chu trình.', durationMs: 5000, annotations: [] },
+      { ...base.beats[0], id: 'b1', title: '1. Khởi tạo', visualMode: 'h5-scene', narration: 'Khởi tạo hệ thống.', durationMs: 5000, annotations: [] },
+      { ...base.beats[0], id: 'b2', title: '2. Xử lý chính', visualMode: 'h5-scene', narration: 'Xử lý luồng dữ liệu.', durationMs: 5000, annotations: [] },
+      { ...base.beats[0], id: 'b3', title: '3. Kiểm chứng', visualMode: 'h5-scene', narration: 'Kiểm chứng kết quả.', durationMs: 5000, annotations: [] },
+      { ...base.beats[0], id: 'b4', title: '4. Hoàn tất', visualMode: 'h5-scene', narration: 'Hoàn tất chu trình.', durationMs: 5000, annotations: [] },
     ],
-  } as LectureVideoProject;
+  };
 }
 
 describe('Now You Try (simulation-challenges) & simModel Tune controls', () => {

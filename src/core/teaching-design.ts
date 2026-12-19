@@ -1,3 +1,5 @@
+import {asksForFreeBody,subjectTaskMatches} from './subject-models';
+import {visualRequirement, representationIssues, diagramRules} from './visual-semantics';
 import {RELATION_TOPIC,relationSource,relationEngine} from './relation-flow-source';
 import {CASHFLOW_TOPIC,cashflowSource} from './cashflow-source';
 import {MARKET_TOPIC,marketSource} from './market-source';
@@ -20,15 +22,15 @@ import type { VideoBeat, BeatStageShell, BeatSimulationFamily } from './video-ds
 
 /** Subject evidence is scene-local. A faculty label alone never licenses an unrelated simulator. */
 export const SUBJECT_LIBRARY_RULES: ReadonlyArray<{ globals: readonly string[]; evidence: RegExp; checksVi: string }> = [
-  { globals:['MathViz'], evidence:/toán|đạo hàm|tích phân|hàm số|tiếp tuyến|riemann|ma trận|vectơ|hình chóp|hình hộp chữ nhật|tứ diện|lăng trụ|hình học|mặt căn bậc hai|miền xác định|square.root surface|oxyz|phương trình|công thức\s*nghiệm|định lý\s*bayes|xác suất\s*(?:có\s*điều\s*kiện|hậu\s*nghiệm|giao)|hoàn thành\s*bình phương|khai\s*căn|đại số|lượng giác/i, checksVi:'Đối chiếu hàm/công thức, miền xác định, hệ trục, đơn vị và kết quả; không dùng đồ thị mẫu thay dữ liệu nguồn.' },
+  { globals:['MathViz'], evidence:/toán|đồ thị.{0,45}(?:hòa vốn|hoà vốn|vị trí|giao điểm)|đồ thị tọa độ|đồ thị vận tốc|đạo hàm|tích phân|hàm số|tiếp tuyến|riemann|ma trận|vectơ|hình chóp|hình hộp|đường chéo không gian|vuông góc với (?:cả )?mặt phẳng|tam giác vuông|pythagor|tứ diện|lăng trụ|hình học|mặt căn bậc hai|miền xác định|square.root surface|oxyz|phương trình|công thức\s*nghiệm|định lý\s*bayes|xác suất\s*(?:có\s*điều\s*kiện|hậu\s*nghiệm|giao)|hoàn thành\s*bình phương|khai\s*căn|đại số|lượng giác/i, checksVi:'Đối chiếu hàm/công thức, miền xác định, hệ trục, đơn vị và kết quả; không dùng đồ thị mẫu thay dữ liệu nguồn.' },
   { globals:['WaveViz'], evidence:DIGITAL_TIMING_TOPIC, checksVi:'Đối chiếu từng hàng, mức logic, cực tính cạnh và nhãn bus theo bản ghi thời gian.' },
-  { globals:['PhysicsViz'], evidence:/vật lý|mạch|điện|điện trở|dao động|lực|động cơ|sóng|pid|bode|mosfet|pwm|i2c|spi|uart|dầm|nhiệt/i, checksVi:'Ghi giả thiết, đơn vị và điều kiện biên; phân biệt sơ đồ minh họa với kết quả tính từ tham số.' },
+  { globals:['PhysicsViz'], evidence:/vật lý|vận tốc|mạch|điện|điện trở|dao động|lực|động cơ|sóng|pid|bode|mosfet|pwm|i2c|spi|uart|dầm|nhiệt/i, checksVi:'Ghi giả thiết, đơn vị và điều kiện biên; phân biệt sơ đồ minh họa với kết quả tính từ tham số.' },
   { globals:['ChemViz'], evidence:/hóa học|phân tử|nguyên tử|electron|phản ứng|hóa trị|adn|dna|arn|bazơ|h2o|ch4|c6h6/i, checksVi:'Đối chiếu nguyên tố, liên kết, hệ số phản ứng và nhãn; không coi quỹ đạo trang trí là mô hình lượng tử chính xác.' },
   { globals:['BioMedViz'], evidence:/y học|sinh học|tế bào|sinh lý|thuốc|liều|dược|tim|ecg|ekg|synap|xináp|thần kinh|thụ thể|màng|bán thải/i, checksVi:'Bám nguồn về cấu trúc/quá trình, đơn vị và giả thiết; mô hình minh họa không phải công cụ chẩn đoán hoặc kê liều.' },
   { globals:['CivilViz'], evidence:/xây dựng|cầu đường|cốt thép|bê tông|dầm|kết cấu|đường bộ|mặt đường|áo đường|giao thông|thủy lực|cấp nước|thoát nước/i, checksVi:'Giữ kích thước, tải trọng, vật liệu, đơn vị và tiêu chuẩn theo nguồn; tiến độ animation không được biến thành kết quả kỹ thuật.' },
   { globals:['ProjectViz'], evidence:/dự án|tiến độ|đường găng|cpm|gantt|evm|cpi|spi|bóc tách|dự toán|boq/i, checksVi:'Đối chiếu quan hệ phụ thuộc, thời lượng, chi phí và phép tính; không tự thêm công việc hoặc số liệu.' },
   { globals:['FinanceViz'], evidence:/tài chính|kế toán|định khoản|tài khoản chữ t|kinh tế|tiền|ngân hàng|ngân sách|doanh thu|dòng vốn|nợ.*có|có.*nợ|bút toán|lãi|npv|irr|cung.*cầu|cầu.*cung|cổ phiếu|chứng khoán|incoterms|fob|cif|ddp|exw|sankey/i, checksVi:'Đối chiếu đơn vị tiền, kỳ tính, dấu dòng tiền, tổng Nợ/Có; biểu đồ không tự tạo dự báo.' },
-  { globals:['HospitalityViz'], evidence:/du lịch|khách sạn|nhà hàng|tour|revpar|adr|occupancy|bàn tiệc|fine.dining|pax|foc/i, checksVi:'Giữ số khách/phòng, đơn vị, kỳ tính và quy tắc nghiệp vụ của nguồn; kiểm lại công thức KPI.' },
+  { globals:['HospitalityViz'], evidence:/du lịch|khách sạn|nhà hàng|tour|revpar|adr|occupancy|công suất phòng|giá phòng|doanh thu phòng|bàn tiệc|fine.dining|pax|foc/i, checksVi:'Giữ số khách/phòng, đơn vị, kỳ tính và quy tắc nghiệp vụ của nguồn; kiểm lại công thức KPI.' },
   { globals:['GeoViz'], evidence:/bản đồ (?:địa|thế giới|tuyến|hành trình|du lịch|việt nam)|tuyến (?:di sản|du lịch|hành trình|đường|kết nối|miền)|hành trình (?:du lịch|di sản|miền|xuyên)|địa điểm du lịch|điểm đến|đèo hải vân|vĩ độ.{0,24}kinh độ|địa lý|địa lí|đường bay|quy hoạch|đô thị|zoning|tod|metro/i, checksVi:'Đối chiếu địa danh, tọa độ, tỷ lệ và chú giải; không tự đoán khoảng cách hoặc ranh giới.' },
   { globals:['HanziViz'], evidence:/chữ hán|hán ngữ|tiếng trung|pinyin|hsk|thanh điệu|bút thuận/i, checksVi:'Dùng dữ liệu nét/phiên âm đúng chữ trong nguồn; kiểm thứ tự nét và thanh điệu, không tạo chữ thay thế. KHÔNG dùng ô điền tự chữ Hán (HanziViz.mount) cho bài hội thoại/ngữ pháp Tiếng Nhật!' },
   { globals:['LangViz'], evidence:/tiếng anh|tiếng trung|tiếng nhật|tiếng hàn|ngoại ngữ|ngữ pháp|chính tả|spelling|viết hoa|capitaliz|danh từ riêng|danh từ chung|homonym|đồng âm|từ dễ (?:gây )?nhầm|confusing words|tiền tố|hậu tố|prefix|suffix|lỗi sai|sửa lỗi|biên tập|exercise|số nhiều|plural|sáo ngữ|clich[eé]|từ vựng|vocab|từ điển|dictionary|mnemonic|flashcard|mệnh đề|câu cụt|mảnh câu|câu chạy|run-on|fragment|comma splice|fused sentence|cụm giới từ|chủ ngữ|động từ|tân ngữ|trợ từ|thì\b|tense|hội thoại|dialogue|giao tiếp|gọi món|phỏng vấn|chào hỏi|tự giới thiệu|kanji|bộ thủ|chữ hán|pitch accent|cao độ|furigana|pinyin|\bipa\b|romaji|hiragana|katakana|fanboys|gerund|infinitive|business english|sentence writing|writing basics|english|japanese|chinese|[\u3040-\u30ff\u4e00-\u9fff]/i, checksVi:'Giữ nguyên câu gốc, phiên âm IPA/Pinyin/Furigana và ví dụ bám đúng giáo trình; ưu tiên thao tác trực tiếp trên câu thật thay vì hộp sơ đồ IT.' },
@@ -94,6 +96,9 @@ export function hasCadFileModel(content: string): boolean {
 
 const parcelTopic=/lô đất|thửa đất|mật độ xây dựng|khoảng lùi (?:trước|sau)/iu;
 export function subjectEngineAllowed(engine: string, content: string, candidates: readonly string[] = []): boolean {
+  const task = subjectTaskMatches(engine,content);
+  if (task !== undefined) return task;
+  if (engine==='SketchViz.drawDimensionLine') return /bản vẽ|mặt bằng|đường kích thước|đường gióng|thước đo|ghi kích thước|dimension line/iu.test(content);
   if(engine==='InteriorViz.lotSetback' && parcelTopic.test(content))return true;
   if(engine==='PhysicsViz.pidStepResponse') {
     if (!STEP_TOPIC.test(content)) return false;
@@ -105,6 +110,8 @@ export function subjectEngineAllowed(engine: string, content: string, candidates
   if(engine==='PhysicsViz.bodePlot' && !supportsBodeModel(content))return false;
   if(engine==='MathViz.renderTex' && [...h5DelimitedFormulas(content)].some(tex=>tex.includes('=')))return true;
   if(engine==='custom-svg-metaphor') return true;
+  if (engine === 'PhysicsViz.beamStress' && /áp lực (?:dưới )?đáy móng|phân bố áp lực|footing pressure/iu.test(content)) return false;
+  if (engine === 'PhysicsViz.beamStress' && /lệch tâm|ngoài giữa nhịp|lực.{0,45}cách (?:gối )?[AB] |eccentric load|off.centre/iu.test(content)) return false;
   if (engine === 'PhysicsViz.beamStress' && /tải (?:phân bố|đều|lệch)|công xôn|\bngàm\b|nhiều tải/i.test(content)) return false;
   if (engine === 'ThreeViz.loadModel' && hasCadFileModel(content)) return true;
   if (engine === 'ThreeViz.surfacePlot3D' && hasExplicitSurfaceEquation(content)) return true;
@@ -115,8 +122,12 @@ export function subjectEngineAllowed(engine: string, content: string, candidates
 }
 /** Generic presentation tools must never bypass the repetition guard as a subject simulator. */
 export function isPrecisionSubjectEngine(engine:string,content:string):boolean {
+  const task = subjectTaskMatches(engine,content);
+  if (task !== undefined) return task;
+  if (engine === 'SketchViz.drawDimensionLine') return subjectEngineAllowed(engine,content);
   if (engine === 'InteriorViz.lotSetback') return parcelTopic.test(content);
   if (engine === 'HospitalityViz.revparKpi') return /revpar|\badr\b|occupancy|công suất phòng|giá phòng|doanh thu phòng/i.test(content);
+  if (engine === 'EditorialViz.timeline') return /trục (?:năm|thời gian)|dòng thời gian|niên biểu|mốc (?:lịch sử|sự kiện)/iu.test(content) && new Set(content.match(/\b(?:1\d{3}|20\d{2})\b/g)).size>=2;
   if (engine === 'EditorialViz.syntaxTree') return /cây cú pháp|syntax tree|constituency|phân tích cú pháp|cụm (?:danh|động) từ|cấu trúc (?:câu )?phủ định|s\s*(?:→|->)\s*np/i.test(content);
   if (engine === 'EditorialViz.englishIntonation') return /ngữ điệu|intonation|trọng âm|word stress|sentence stress|lên giọng|xuống giọng/i.test(content);
   const rule=SUBJECT_LIBRARY_RULES.find(p=>p.globals.includes(engine.split('.')[0]));
@@ -203,7 +214,13 @@ export function planTeachingDesign(beat:TeachingBeat,index:number,total:number,c
   const base:TeachingDesign={operation:'explain-relations',representation:'source-objects',motion:'guided-focus',interaction,phase:index===0?'opening':'explanation',shell:'frameless-canvas',family:'live-flow-sankey',directiveVi:''};
   let instruction='Biểu diễn đối tượng và quan hệ có thật trong nguồn; nhãn đặt cạnh đối tượng. Làm rõ một thay đổi hoặc một quan hệ mỗi nhịp; không chỉ fade cả slide rồi đọc bullet.';
   if(closing){
-    const choices=[...CLOSINGS.slice(ordinal%CLOSINGS.length),...CLOSINGS.slice(0,ordinal%CLOSINGS.length)];const c=choices.find(c=>!priorOperations.slice(-2).includes(c.operation))??choices[0];
+    const choices=[...CLOSINGS.slice(ordinal%CLOSINGS.length),...CLOSINGS.slice(0,ordinal%CLOSINGS.length)];
+    // A return to the opening experiment needs its original model, even if
+    // the rotation would assign a decision tree with no real decision.
+    const replay = /quay lại|trở lại|phát lại|tái hiện|nhìn lại/iu.test(beat.visualConcept || '')
+      && !/chọn (?:cách|phương pháp|quy tắc)|ra quyết định/iu.test(beat.title+' '+beat.narration);
+    const c=(replay ? choices.find(c=>c.operation==='replay-a-case') : undefined)
+      ?? choices.find(c=>!priorOperations.slice(-2).includes(c.operation)) ?? choices[0];
     Object.assign(base,{operation:c.operation,representation:c.representation,motion:c.motion,phase:'closing',engine:precisionEngine ?? 'custom-svg-metaphor',family:'editorial-hero-poster'});instruction=c.text;
     if(precisionEngine) instruction+=' Dựng ví dụ kết bài bằng '+precisionEngine+' với dữ liệu của cảnh; dùng hoạt động kết bài để dẫn người học quan sát kết quả trên chính mô hình.';
     if(c.operation==='replay-a-case') instruction+=' Tái hiện một ví dụ CỤ THỂ trong nguồn bằng ba trạng thái có dữ liệu: ban đầu, thao tác, kết quả. Đánh dấu các vùng nhìn thấy tương ứng data-learning-phase="initial", "action", "result". Không dùng ba nhãn này để bọc lưới khái niệm; phải thấy đối tượng/dữ liệu thay đổi. Nếu lời kết bao quát nhiều ý, giữ đầy đủ các ý bằng nhãn ngắn quanh ví dụ, không dựng lại bốn thẻ trụ cột.';
@@ -212,7 +229,11 @@ export function planTeachingDesign(beat:TeachingBeat,index:number,total:number,c
   }else if(/\b(?:COMMIT|ROLLBACK|transaction)\b|BEGIN\s+TRAN|giao dịch[^.!?]{0,40}(?:SQL|CSDL)|trạng thái giao dịch/i.test(content)){
     Object.assign(base,{operation:'transaction-state',representation:'working-committed-stores',motion:'state-transition',engine:'custom-svg-metaphor',family:'interactive-workbench'});
     instruction='Dùng hai vùng dữ liệu đang làm và đã chốt; chuyển trạng thái BEGIN → thay đổi → COMMIT hoặc ROLLBACK. Giữ đúng trạng thái/giá trị nguồn. Không dùng đồng hồ phần trăm cho trạng thái giao dịch; không giả định rollback đảo được commit.';
-  }else if(/\b(?:inner|left|right|full|cross)\s+join\b|điều kiện nối|hai bảng nối|nối (?:bằng|theo)|ghép.*hàng/i.test(content)){
+    // "Ghép khối ... hàng chữ" in language or primary maths describes
+  // spatial arrangement. Require a relational cue for ambiguous verbs.
+  }else if(/\b(?:inner|left|right|full|cross)\s+join\b|hai bảng nối|khóa nối/iu.test(content) ||
+    (/\b(?:SQL|CSDL|JOIN)\b|bản ghi|cơ sở dữ liệu|hai bảng|khóa (?:chính|ngoại)|cột khóa/iu.test(content) &&
+      /điều kiện nối|nối (?:bằng|theo)|ghép.{0,45}(?:hàng|bản ghi)/iu.test(content))){
     Object.assign(base,{operation:'relational-join',representation:'row-pairing',motion:'match-and-expand',engine:'custom-svg-metaphor',family:'live-flow-sankey'});
     instruction='Vẽ bằng bảng HTML thực hoặc nhóm SVG có data-learning-record cho từng bản ghi. Đặt bảng nguồn và vùng kết quả; làm sáng cặp hàng khớp khóa, tạo từng hàng kết quả, giữ đủ bội số. Hàng không khớp trong outer join hiện ô NULL đúng phía. SQL có thể là chú thích, không được thay toàn bộ minh họa bằng codeStepper hoặc biểu đồ đếm.';
   }else if(/\b(?:SELECT|WHERE|GROUP BY|ORDER BY)\b/.test(content) || /\bSELECT\s+.+\s+FROM\b|\bGROUP\s+BY\b|\bORDER\s+BY\b/i.test(content)){
@@ -251,10 +272,21 @@ export function planTeachingDesign(beat:TeachingBeat,index:number,total:number,c
   if(marketEngine && base.engine===marketEngine) instruction+=' Dùng FinanceViz.supplyDemand với schedule gồm từng dòng {price,demand,supply}, đơn vị và priceCeiling hoặc priceFloor đúng bảng. Tính theo nội suy tuyến tính nêu trong nguồn. Trường hợp giá không ràng buộc giữ cân bằng thị trường. Cấu hình từ nguồn: '+JSON.stringify(market);
   if(board && base.engine===board) instruction+=' Dùng '+board+' với đúng nhãn và hướng nối trong nguồn. Với chu trình, đặt cyclic:true để vẽ cả cạnh quay lại. Với phân nhánh, truyền centerLabel và branches. Nối setProgress của sơ đồ với __seek.';
   if(base.engine==='MathViz.renderTex') instruction+=' Dựng từng phép thế số bằng MathViz.renderTex. Đặt nhãn điều kiện cạnh kết quả, giữ dấu âm, tử và mẫu số theo nguồn. Tô bước đang giảng và xếp các bước theo chiều dọc trên điện thoại.';
+  const task = visualRequirement(beat);
+  if (task && interaction === 'none' && !stepModel && !scopeModel && !planeModel && !rootModel && !marketEngine) {
+    // Do not substitute a simulator with different axes or boundary conditions.
+    base.engine = task.kind === 'xy' && precisionEngine === 'MathViz.plotFunction' ? precisionEngine : 'custom-svg-metaphor';
+    base.operation = task.kind;
+    base.representation = task.kind;
+    base.motion = 'guided-focus';
+    base.family = task.kind === 'contact-pressure' ? 'physical-metaphor' : 'metric-chart-gauge';
+    delete base.model;
+    instruction = task.instruction;
+  }
   base.preserveModel=base.preserveModel || base.engine==='custom-svg-metaphor' || Boolean(precisionEngine) || interaction!=='none';
   const interactionText=interaction==='none'?'Đây là hoạt hình giải thích; không yêu cầu người học bấm/kéo nếu không có điều khiển.':
     `TƯƠNG TÁC THẬT (${interaction}): có điều khiển nhìn thấy và dùng được bằng bàn phím, vùng kết quả đánh dấu data-learning-state, nút Đặt lại. Khi người học thao tác, __seek chỉ điều khiển phần trình bày, không ghi đè trạng thái/đáp án/tham số. Reset khôi phục trạng thái ban đầu. ${interaction==='parameter'?'Cần input[type=range] và đầu ra phụ thuộc giá trị.':''} ${interaction==='predict-reveal'?'Đánh dấu lựa chọn bằng data-learning-choice, đáp án bằng data-learning-answer. Ẩn đáp án và kết quả trước khi người học chọn và bấm nút Kiểm tra; đổi lựa chọn phải ẩn đáp án và xóa phản hồi cũ.':''}`;
-  base.directiveVi=[`THIẾT KẾ HOẠT ĐỘNG HỌC: ${base.operation}; biểu diễn=${base.representation}; chuyển động=${base.motion}; giai đoạn=${base.phase}.`,instruction,interactionText,subjectLibraryDirective(content,candidates),'Nhãn thao tác rút gọn dùng ngôn ngữ tự nhiên (ví dụ: giảm một chỗ, thêm đăng ký). Nếu hiện mã lệnh SQL thì giữ nguyên cú pháp đầy đủ trong nguồn; không viết INSERT thiếu INTO hoặc UPDATE tên_bảng (-1).','Không coi gọi thư viện là chứng minh đúng công thức. Thiếu dữ liệu/giả thiết thì ghi rõ minh họa hoặc cần kiểm chứng, không bịa kết quả.','Giữ nền/chủ đạo nhất quán trong chương, màu nhấn hỗ trợ trọng tâm; màu dữ liệu/đúng/sai giữ nguyên ý nghĩa.'].join('\n');
+  base.directiveVi=[`THIẾT KẾ HOẠT ĐỘNG HỌC: ${base.operation}; biểu diễn=${base.representation}; chuyển động=${base.motion}; giai đoạn=${base.phase}.`,instruction,diagramRules,interactionText,subjectLibraryDirective(content,task ? [] : candidates),'Nhãn thao tác rút gọn dùng ngôn ngữ tự nhiên (ví dụ: giảm một chỗ, thêm đăng ký). Nếu hiện mã lệnh SQL thì giữ nguyên cú pháp đầy đủ trong nguồn; không viết INSERT thiếu INTO hoặc UPDATE tên_bảng (-1).','Không coi gọi thư viện là chứng minh đúng công thức. Thiếu dữ liệu/giả thiết thì ghi rõ minh họa hoặc cần kiểm chứng, không bịa kết quả.','Giữ nền/chủ đạo nhất quán trong chương, màu nhấn hỗ trợ trọng tâm; màu dữ liệu/đúng/sai giữ nguyên ý nghĩa.'].join('\n');
   return base;
 }
 
@@ -269,10 +301,14 @@ export function observeTeachingOutput(html:string){
 export const CHAPTER_TEACHING_DIRECTIVE='PLAN TOÀN CHƯƠNG: Mỗi cảnh xác định mục tiêu học, đối tượng nguồn, biến đổi cần quan sát và thao tác người học trước khi chọn thư viện. Giữa các bài thay hoạt động giải thích (quan sát, biến đổi dữ liệu, đối chiếu, dự đoán, thực hành), không chỉ đổi màu/tên engine. Chỉ mô tả tương tác khi sẽ tạo điều khiển thật; cảnh tiếp nối có lý do được giữ cùng mô hình. Mỗi bài kết bằng hoạt động phù hợp nội dung, tránh mặc định cùng lưới thẻ tổng kết. Công cụ chuyên ngành phải khớp nội dung; không tuyên bố chính xác chỉ vì gọi thư viện.';
 
 export function auditTeachingOutput(html:string,beat:TeachingBeat,design?:TeachingDesign){
-  const observed=observeTeachingOutput(html),violations:string[]=[];
+  const observed=observeTeachingOutput(html),violations=representationIssues(beat,html);
   const content=`${teachingSceneContent(beat)} ${beat.sourceExcerpt ?? ''}`;
   const offSubject=observed.engines.filter(e=>!subjectEngineAllowed(e,content));
   const required = requiredTeachingEngine(design);
+  if (observed.engines.includes('CivilViz.pointLoadBeam') && asksForFreeBody(teachingSceneContent(beat)) &&
+      !/CivilViz\.pointLoadBeam\s*\([^;]*?['"]?\bview['"]?\s*:\s*['"]freeBody['"]/u.test(html)) {
+    violations.push('Dùng CivilViz.pointLoadBeam với view:"freeBody" trong đối tượng tham số trực tiếp. Bỏ gối, chỉ hiện H_A, V_A, V_B, chưa hiện trị số phản lực đứng.');
+  }
   if (required && !observed.engines.includes(required)) {
     violations.push(`Cảnh cần gọi trực tiếp ${required} để dựng mô hình đã chọn. Hãy đặt thư viện vào vùng chính, giữ hình tự vẽ cho chú thích hoặc phần bổ trợ.`);
   }

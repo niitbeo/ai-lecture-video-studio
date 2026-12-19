@@ -1,0 +1,10 @@
+[Trang 1]
+Đo tín hiệu và tính chi phí tại xưởng thực hành.
+Trong ví dụ lý tưởng, bộ hạ áp Buck làm việc ở chế độ dòng liên tục CCM. Điện áp vào Vin = 12 V. Chu kỳ nhiệm vụ D là tỷ lệ thời gian đóng khóa trên một chu kỳ. D nằm từ 0 đến 1. Điện áp ra Vout = D × Vin.
+Đường đặc tuyến điện áp ra Vout theo chu kỳ nhiệm vụ D là đường thẳng. Trục ngang D (%), trục đứng Vout (V). Ba điểm đo minh họa là 25% ứng với 3 V, 50% ứng với 6 V, 75% ứng với 9 V.
+[Trang 2]
+Hai kênh đo A và B truyền dữ liệu. Kênh A có tốc độ 0,0192 Mbps, kênh B có tốc độ 0,1152 Mbps. Kênh B nhanh gấp 6 lần kênh A. Không làm tròn kênh A về 0 Mbps.
+[Trang 3]
+Xưởng thực hành có chi phí cố định 120000 đồng. Mỗi bộ linh kiện tốn 20000 đồng, thu 50000 đồng. Mỗi bộ đóng góp 30000 đồng để bù chi phí cố định. Bán 4 bộ thì hòa vốn. Bán 6 bộ thu 300000 đồng, tổng chi phí 240000 đồng, lãi 60000 đồng. Giả sử chỉ xét các khoản đã nêu.
+[Trang 4]
+Tự kiểm tra: Khi D bằng 50% thì Vout bằng 6 V. So sánh kênh đo bằng tỷ số tốc độ. Xác định hòa vốn bằng cách chia chi phí cố định cho phần đóng góp mỗi bộ.

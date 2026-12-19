@@ -168,6 +168,16 @@ describe.skipIf(!RUN_VISUAL)('Headless Chromium Visual & Geometry Regression Sui
     await closeBrowserH5Verifier();
   });
 
+  it('checks jump endpoints in screen coordinates after SVG group transforms',async()=>{
+    for(const shift of [0,24]){
+      const html='<!doctype html><html><body><main class="h5-stage"><h1>Bước nhảy</h1><svg viewBox="0 0 340 280"><circle cx="100" cy="70" r="6" data-jump="mid"/><g transform="translate('+shift+',0)"><circle cx="100" cy="180" r="6" data-jump="mid"/></g></svg></main><script>window.__seek=function(){};</script></body></html>';
+      const result=await verifyH5InBrowser({html,themeId:'midnight-tech',checkBothAspectRatios:true,forceRun:true});
+      expect(result.skipped).not.toBe(true);
+      const errors=result.issues.filter(i=>i.messageVi.includes('đầu mỗi bước nhảy'));
+      expect(errors.map(e=>e.viewport).sort()).toEqual(shift ? ['16:9','9:16'] : []);
+    }
+  },30000);
+
   it('verifies all new & core Scene DSL templates pass 0-error DOM/Pixel checks in BOTH 16:9 and 9:16', async () => {
     for (const spec of VISUAL_DSL_SPECS) {
       const html = compileSceneDslToH5(spec, {
@@ -3740,7 +3750,7 @@ describe.skipIf(!RUN_VISUAL)('Headless Chromium Visual & Geometry Regression Sui
       </script></body></html>`;
     const ntRes = await verifyH5InBrowser({
       html: neuronTexHtml,
-      themeId: 'clean-white',
+      themeId: 'cream-editorial',
       checkBothAspectRatios: true,
       forceRun: true,
     });
@@ -3875,10 +3885,10 @@ describe.skipIf(!RUN_VISUAL)('Headless Chromium Visual & Geometry Regression Sui
       title: 'Vòng Chờ Khóa Chết Deadlock T1 – T2',
       direction: 'RIGHT',
       nodes: [
-        { id: 't1', label: 'Tiến trình T1', sub: 'Giữ A · Chờ B', tone: 'blue' },
-        { id: 'ra', label: 'Tài khoản A', sub: 'X-Lock bởi T1', tone: 'amber' },
-        { id: 't2', label: 'Tiến trình T2', sub: 'Giữ B · Chờ A', tone: 'purple' },
-        { id: 'rb', label: 'Tài khoản B', sub: 'X-Lock bởi T2', tone: 'red' },
+        { id: 't1', title: 'Tiến trình T1', subtitle: 'Giữ A · Chờ B', tone: 'blue' },
+        { id: 'ra', title: 'Tài khoản A', subtitle: 'X-Lock bởi T1', tone: 'amber' },
+        { id: 't2', title: 'Tiến trình T2', subtitle: 'Giữ B · Chờ A', tone: 'purple' },
+        { id: 'rb', title: 'Tài khoản B', subtitle: 'X-Lock bởi T2', tone: 'red' },
       ],
       edges: [
         { from: 't1', to: 'rb', label: 'Chờ X-Lock', tone: 'red' },

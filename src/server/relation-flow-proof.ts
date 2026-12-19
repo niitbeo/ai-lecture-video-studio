@@ -45,7 +45,22 @@ export function relationsMatch(ref:RelationSource):boolean {
       const marker=id && document.getElementById(id);
       if (!ctm || !len || !visible(path) || c.stroke==='none' || !marker || !svg.contains(marker) ||
           !marker.querySelector('path') || !marker.getAttribute('orient')?.startsWith('auto') || Math.abs(parseFloat(c.strokeDashoffset))>1) return false;
-      const from=at(path.getPointAtLength(0).matrixTransform(ctm)),to=at(path.getPointAtLength(len).matrixTransform(ctm));
+      // The player retracts the shaft to the base of the marker. Transform
+      // the painted tip along its final tangent before checking the target.
+      const tip=path.getPointAtLength(len);
+      if(marker instanceof SVGMarkerElement && marker.hasAttribute('data-alv-base-marker')){
+        const vb=marker.viewBox.baseVal, shape=marker.querySelector('path')!;
+        const head=shape.getBBox();
+        const unit=marker.getAttribute('markerUnits')==='userSpaceOnUse'?1:parseFloat(c.strokeWidth);
+        const scale=unit*Math.min(marker.markerWidth.baseVal.value/vb.width,marker.markerHeight.baseVal.value/vb.height);
+        const advance=scale*(head.x+head.width-marker.refX.baseVal.value);
+        const back=path.getPointAtLength(Math.max(0,len-.5));
+        const angle=Math.atan2(tip.y-back.y,tip.x-back.x);
+        if(!Number.isFinite(advance) || advance<0)return false;
+        tip.x+=advance*Math.cos(angle);
+        tip.y+=advance*Math.sin(angle);
+      }
+      const from=at(path.getPointAtLength(0).matrixTransform(ctm)),to=at(tip.matrixTransform(ctm));
       const pill=svg.querySelector('[data-relation-label="'+i+'"]');
       const lines=pill?read(pill,'edge'):[];
       const index=remaining.findIndex(e=>from.length===1 && e.from===from[0].label && to.length===1 && e.to===to[0].label && spells(lines,e.label));

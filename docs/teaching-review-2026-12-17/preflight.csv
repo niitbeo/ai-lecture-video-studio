@@ -1,0 +1,168 @@
+﻿Mã,Beat,Cờ,Thông báo từ mã hiện tại
+V01,beat_4,VENDOR_NOT_RENDERED,MOSFET tần số cao vs IGBT công suất lớn: [16:9] PhysicsViz.mosfetSwitch chưa dựng được mô hình nhìn thấy trong cảnh.
+V01,beat_5,VENDOR_NOT_RENDERED,Dải tần số chọn linh kiện công nghiệp: [16:9] PhysicsViz.powerGrid chưa dựng được mô hình nhìn thấy trong cảnh.
+V01,beat_9,VENDOR_NOT_RENDERED,Biến đổi DC→DC: Buck hạ áp & Boost tăng áp: [16:9] PhysicsViz.buckConverter chưa dựng được mô hình nhìn thấy trong cảnh.
+V01,beat_14,SVG_TEXT_OVERFLOW,"Bảo vệ quá áp, quá dòng & Tản nhiệt van: [16:9] Chữ SVG ""Đỉnh L·di/dt (cháy)"" tràn ngang khỏi mép hộp <rect> ~18px — hãy rút gọn chữ, xuống dòng hoặc mở rộng hộp!"
+V02,beat_9,SVG_SHAPE_COLLISION,Động đất TCVN 9386: Lực quán tính & Chu kỳ T1: [16:9] Hai hộp/nhãn <rect> trong sơ đồ SVG đang đè chồng cạnh lên nhau (~35×4px) — hãy tăng khoảng cách giữa các hộp nút hoặc đặt nhãn đường nối vào khoảng trống giữa 2 hộp!
+V02,beat_13,VENDOR_NOT_RENDERED,Thiết kế Cột chịu nén uốn & Dầm dẻo: [16:9] CivilViz.rebarSection chưa dựng được mô hình nhìn thấy trong cảnh.
+V02,beat_15,READING_TIME_TIGHT,"Bốn nguyên tắc vàng thiết kế nhà cao tầng: [16:9] Slide nhồi quá nhiều chữ (648 ký tự, cần ~30.95s đọc nhưng cảnh chỉ giữ chữ ~14.02s) — hãy cô đọng chữ để người xem đọc kịp!"
+V03,beat_1,AUDIO_MISSING,Từ Chi Tiền Quảng Cáo Đến Tăng Trưởng Thật: chưa có giọng đọc hợp lệ.
+V03,beat_2,AUDIO_MISSING,Môi Trường Vĩ Mô PESTEL: chưa có giọng đọc hợp lệ.
+V03,beat_3,AUDIO_MISSING,Năm Áp Lực Cạnh Tranh Porter: chưa có giọng đọc hợp lệ.
+V03,beat_4,AUDIO_MISSING,Tổng Hợp Chiến Lược Bằng Ma Trận SWOT: chưa có giọng đọc hợp lệ.
+V03,beat_5,AUDIO_MISSING,Hành Trình 5 Bước Ra Quyết Định Mua Hàng: chưa có giọng đọc hợp lệ.
+V03,beat_6,AUDIO_MISSING,STP: Phân Khúc Và Chọn Thị Trường Mục Tiêu: chưa có giọng đọc hợp lệ.
+V03,beat_7,AUDIO_MISSING,Bản Đồ Định Vị 2 Trục Positioning: chưa có giọng đọc hợp lệ.
+V03,beat_8,AUDIO_MISSING,Marketing Mix: Từ 4P Hữu Hình Đến 7P Dịch Vụ: chưa có giọng đọc hợp lệ.
+V03,beat_9,AUDIO_MISSING,Bẫy Hiểu Nhầm: Marketing Chỉ Là Quảng Cáo?: chưa có giọng đọc hợp lệ.
+V03,beat_10,AUDIO_MISSING,Tình Huống Thực Chiến: Hàn River Roastery: chưa có giọng đọc hợp lệ.
+V03,beat_11,AUDIO_MISSING,Thiết Kế Phễu Chuyển Đổi Khách Hàng: chưa có giọng đọc hợp lệ.
+V03,beat_12,AUDIO_MISSING,Phân Bổ Ngân Sách Marketing Theo Kênh: chưa có giọng đọc hợp lệ.
+V03,beat_13,AUDIO_MISSING,"Đo Lường Bộ Ba KPI Vàng: CAC, LTV Và ROAS: chưa có giọng đọc hợp lệ."
+V03,beat_14,AUDIO_MISSING,Quy Tắc Quyết Định Ngân Sách Từ Tỷ Lệ LTV Trên CAC: chưa có giọng đọc hợp lệ.
+V03,beat_15,AUDIO_MISSING,Tổng Kết Quy Tắc Cốt Lõi Quản Trị Marketing: chưa có giọng đọc hợp lệ.
+V04,beat_1,AUDIO_MISSING,Mở đầu: Tiếng Anh Du Lịch EFT303: chưa có giọng đọc hợp lệ.
+V04,beat_2,AUDIO_MISSING,CLO1: Nghề Du Lịch & Phiên Âm IPA: chưa có giọng đọc hợp lệ.
+V04,beat_3,AUDIO_MISSING,CLO1: Phẩm Chất Nhân Sự Chuẩn 5 Sao: chưa có giọng đọc hợp lệ.
+V04,beat_4,AUDIO_MISSING,CLO2: Cấu Trúc Thuyết Minh Hội An & Đà Nẵng: chưa có giọng đọc hợp lệ.
+V04,beat_5,AUDIO_MISSING,CLO2: Ngữ Điệu & Trọng Âm Khi Dẫn Đoàn: chưa có giọng đọc hợp lệ.
+V04,beat_6,AUDIO_MISSING,CLO2: Từ Dịch Ngang Sang Thuyết Minh Cuốn Hút: chưa có giọng đọc hợp lệ.
+V04,beat_7,AUDIO_MISSING,CLO3: Ba Loại Hình Du Lịch Cốt Lõi: chưa có giọng đọc hợp lệ.
+V04,beat_8,AUDIO_MISSING,CLO3: Cấu Trúc Tư Vấn Tour Theo Nhu Cầu: chưa có giọng đọc hợp lệ.
+V04,beat_9,AUDIO_MISSING,CLO4: Quy Trình Thủ Tục Check-in Sân Bay: chưa có giọng đọc hợp lệ.
+V04,beat_10,AUDIO_MISSING,CLO4: Hội Thoại Check-in Sân Bay Thực Tế: chưa có giọng đọc hợp lệ.
+V04,beat_11,AUDIO_MISSING,CLO5: Khung Thiết Kế Tour Trọn Gói Ngắn: chưa có giọng đọc hợp lệ.
+V04,beat_12,AUDIO_MISSING,Bẫy Hiểu Nhầm: Sửa Lỗi Diễn Đạt Du Lịch: chưa có giọng đọc hợp lệ.
+V04,beat_13,AUDIO_MISSING,Tình Huống Thực Tế: Xử Lý Phát Sinh 5 Sao: chưa có giọng đọc hợp lệ.
+V04,beat_14,AUDIO_MISSING,Tổng Kết & Ứng Dụng Thực Chiến EFT303: chưa có giọng đọc hợp lệ.
+V05,beat_1,AUDIO_MISSING,Làm chủ thiết kế hình học đường Ôtô: chưa có giọng đọc hợp lệ.
+V05,beat_2,AUDIO_MISSING,Trình tự 3 bước khảo sát tuyến đường: chưa có giọng đọc hợp lệ.
+V05,beat_3,AUDIO_MISSING,"Địa hình, địa chất và thủy văn tuyến: chưa có giọng đọc hợp lệ."
+V05,beat_4,AUDIO_MISSING,Ba hình chiếu thiết kế theo TCVN 4054: chưa có giọng đọc hợp lệ.
+V05,beat_5,AUDIO_MISSING,Bình đồ tuyến và độ dốc trắc dọc: chưa có giọng đọc hợp lệ.
+V05,beat_6,AUDIO_MISSING,Cấu tạo trắc ngang nền và mặt đường: chưa có giọng đọc hợp lệ.
+V05,beat_7,AUDIO_MISSING,Lực ly tâm và độ dốc siêu cao: chưa có giọng đọc hợp lệ.
+V05,beat_8,AUDIO_MISSING,Tính bán kính đường cong nằm an toàn: chưa có giọng đọc hợp lệ.
+V05,beat_9,AUDIO_MISSING,Mở rộng phần xe chạy trong đường cong: chưa có giọng đọc hợp lệ.
+V05,beat_10,AUDIO_MISSING,Đường cong đứng và tầm nhìn hãm xe S1: chưa có giọng đọc hợp lệ.
+V05,beat_11,AUDIO_MISSING,Bẫy hiểu nhầm: Tăng siêu cao tối đa?: chưa có giọng đọc hợp lệ.
+V05,beat_12,AUDIO_MISSING,So sánh khối lượng hai phương án tuyến: chưa có giọng đọc hợp lệ.
+V05,beat_13,AUDIO_MISSING,Đánh giá chỉ tiêu kinh tế – kỹ thuật: chưa có giọng đọc hợp lệ.
+V05,beat_14,AUDIO_MISSING,Tổng kết và ứng dụng đồ án RGD347: chưa có giọng đọc hợp lệ.
+V06,beat_1,AUDIO_MISSING,Mở khóa Ngữ âm & Văn tự Tiếng Trung: chưa có giọng đọc hợp lệ.
+V06,beat_2,AUDIO_MISSING,Cấu tạo 3 phần của âm tiết Hán ngữ: chưa có giọng đọc hợp lệ.
+V06,beat_3,AUDIO_MISSING,Phân biệt âm bật hơi và không bật hơi: chưa có giọng đọc hợp lệ.
+V06,beat_4,AUDIO_MISSING,Bản đồ vị trí cấu âm trong khoang miệng: chưa có giọng đọc hợp lệ.
+V06,beat_5,AUDIO_MISSING,Đường cao độ 4 thanh điệu thang 5 bậc: chưa có giọng đọc hợp lệ.
+V06,beat_6,AUDIO_MISSING,Biến điệu thực chiến: Hai thanh 3 liền nhau: chưa có giọng đọc hợp lệ.
+V06,beat_7,AUDIO_MISSING,Quy tắc biến điệu của 一 (yī) và 不 (bù): chưa có giọng đọc hợp lệ.
+V06,beat_8,AUDIO_MISSING,Bẫy phiên dịch: Kiểm tra nhanh phát âm: chưa có giọng đọc hợp lệ.
+V06,beat_9,AUDIO_MISSING,Hành trình diễn biến văn tự chữ Hán: chưa có giọng đọc hợp lệ.
+V06,beat_10,AUDIO_MISSING,Các nét cơ bản cấu tạo chữ Hán: chưa có giọng đọc hợp lệ.
+V06,beat_11,AUDIO_MISSING,7 quy tắc bút thuận vàng khi viết chữ: chưa có giọng đọc hợp lệ.
+V06,beat_12,AUDIO_MISSING,"Thực hành ô Điền tự: 你, 好, 汉, 学: chưa có giọng đọc hợp lệ."
+V06,beat_13,AUDIO_MISSING,Giải mã 3 cấu trúc chữ Hán và bộ thủ: chưa có giọng đọc hợp lệ.
+V06,beat_14,AUDIO_MISSING,Tổng kết chuẩn đầu ra CPH247 thực chiến: chưa có giọng đọc hợp lệ.
+V07,beat_1,AUDIO_MISSING,Nghiệp vụ Lễ tân: Trái tim khách sạn: chưa có giọng đọc hợp lệ.
+V07,beat_2,AUDIO_MISSING,Bộ phận Tiền sảnh: Đầu mối điều phối: chưa có giọng đọc hợp lệ.
+V07,beat_3,AUDIO_MISSING,Ấn tượng đầu tiên tại quầy Lễ tân: chưa có giọng đọc hợp lệ.
+V07,beat_4,AUDIO_MISSING,Chu trình khách hàng 4 giai đoạn: chưa có giọng đọc hợp lệ.
+V07,beat_5,AUDIO_MISSING,Giai đoạn 1 & 2: Đặt phòng và Check-in: chưa có giọng đọc hợp lệ.
+V07,beat_6,AUDIO_MISSING,Giai đoạn 3 & 4: Lưu trú và Check-out: chưa có giọng đọc hợp lệ.
+V07,beat_7,AUDIO_MISSING,Upselling khác gì Cross-selling?: chưa có giọng đọc hợp lệ.
+V07,beat_8,AUDIO_MISSING,Đo lường hiệu quả qua ADR và RevPAR: chưa có giọng đọc hợp lệ.
+V07,beat_9,AUDIO_MISSING,Tác động của Upselling lên RevPAR: chưa có giọng đọc hợp lệ.
+V07,beat_10,AUDIO_MISSING,Bẫy hiểu nhầm: Cross-selling có tăng RevPAR?: chưa có giọng đọc hợp lệ.
+V07,beat_11,AUDIO_MISSING,Bình tĩnh khi khách phàn nàn tại sảnh: chưa có giọng đọc hợp lệ.
+V07,beat_12,AUDIO_MISSING,Quy trình 4 bước xử lý phàn nàn L.A.S.T: chưa có giọng đọc hợp lệ.
+V07,beat_13,AUDIO_MISSING,Tình huống thực tế: Xử lý Overbooking tinh tế: chưa có giọng đọc hợp lệ.
+V07,beat_14,AUDIO_MISSING,Tổng kết & Thử thách thực hành FOO334: chưa có giọng đọc hợp lệ.
+V08,beat_1,AUDIO_MISSING,Khi dây chuyền dừng đột ngột: chưa có giọng đọc hợp lệ.
+V08,beat_2,AUDIO_MISSING,Kim tự tháp Tự động hóa nhà máy: chưa có giọng đọc hợp lệ.
+V08,beat_3,AUDIO_MISSING,Mạng văn phòng vs Mạng công nghiệp: chưa có giọng đọc hợp lệ.
+V08,beat_4,AUDIO_MISSING,Bí quyết chống nhiễu vi sai RS-485: chưa có giọng đọc hợp lệ.
+V08,beat_5,AUDIO_MISSING,Modbus RTU: Cơ chế Master–Slave: chưa có giọng đọc hợp lệ.
+V08,beat_6,AUDIO_MISSING,PROFIBUS: Thẻ bài Token và DP/PA: chưa có giọng đọc hợp lệ.
+V08,beat_7,AUDIO_MISSING,CANbus: Phân xử xung đột không mất tin: chưa có giọng đọc hợp lệ.
+V08,beat_8,AUDIO_MISSING,Industrial Ethernet & Modbus TCP/IP: chưa có giọng đọc hợp lệ.
+V08,beat_9,AUDIO_MISSING,Kiến trúc 4 khối hệ thống SCADA: chưa có giọng đọc hợp lệ.
+V08,beat_10,AUDIO_MISSING,SCADA Server và kho lịch sử Historian: chưa có giọng đọc hợp lệ.
+V08,beat_11,AUDIO_MISSING,Thiết kế HMI chuẩn: Trạng thái & Cảnh báo: chưa có giọng đọc hợp lệ.
+V08,beat_12,AUDIO_MISSING,Lỗi HMI cần tránh: Sặc sỡ vs Hiệu quả: chưa có giọng đọc hợp lệ.
+V08,beat_13,AUDIO_MISSING,Bẫy hiểu nhầm: Tăng Baud có luôn tốt?: chưa có giọng đọc hợp lệ.
+V08,beat_14,AUDIO_MISSING,Tổng kết 4 trụ cột ICN301 thực chiến: chưa có giọng đọc hợp lệ.
+V09,beat_1,AUDIO_MISSING,Công trình nghiêng & Năng lực FOU216: chưa có giọng đọc hợp lệ.
+V09,beat_2,AUDIO_MISSING,Cắt trượt & Sức chịu tải nền đất: chưa có giọng đọc hợp lệ.
+V09,beat_3,AUDIO_MISSING,Ứng suất hữu hiệu — Ẩn dụ bọt biển: chưa có giọng đọc hợp lệ.
+V09,beat_4,AUDIO_MISSING,Đường truyền tải trọng xuống đáy móng: chưa có giọng đọc hợp lệ.
+V09,beat_5,AUDIO_MISSING,Đọc mặt cắt địa chất & Mực nước ngầm: chưa có giọng đọc hợp lệ.
+V09,beat_6,AUDIO_MISSING,"Móng nông: Đơn, Băng và Móng bè: chưa có giọng đọc hợp lệ."
+V09,beat_7,AUDIO_MISSING,Móng cọc: Ma sát thành & Sức kháng mũi: chưa có giọng đọc hợp lệ.
+V09,beat_8,AUDIO_MISSING,So sánh Móng nông vs Móng sâu: chưa có giọng đọc hợp lệ.
+V09,beat_9,AUDIO_MISSING,Điều kiện 1: Kiểm tra áp lực đáy móng: chưa có giọng đọc hợp lệ.
+V09,beat_10,AUDIO_MISSING,Điều kiện 2: Kiểm tra độ lún giới hạn: chưa có giọng đọc hợp lệ.
+V09,beat_11,AUDIO_MISSING,Bẫy thiết kế: Đủ cường độ vẫn nứt vì lún lệch: chưa có giọng đọc hợp lệ.
+V09,beat_12,AUDIO_MISSING,Cấu tạo cốt thép & Chống chọc thủng móng: chưa có giọng đọc hợp lệ.
+V09,beat_13,AUDIO_MISSING,"Quy trình thiết kế với SAP2000, Geo5 & Plaxis: chưa có giọng đọc hợp lệ."
+V09,beat_14,AUDIO_MISSING,Nguyên tắc vàng thiết kế Nền và Móng: chưa có giọng đọc hợp lệ.
+V10,beat_1,VENDOR_NOT_RENDERED,Mục tiêu chuẩn đầu ra FAC302: [16:9] PhysicsViz.vectorDiagram chưa dựng được mô hình nhìn thấy trong cảnh.
+V10,beat_3,VENDOR_NOT_RENDERED,CLO1: Quy trình 4 bước tính giá thành: [16:9] FinanceViz.sankey chưa dựng được mô hình nhìn thấy trong cảnh.
+V10,beat_3,SVG_DANGLING_ARROW,CLO1: Quy trình 4 bước tính giá thành: [16:9] Mũi tên gấp khúc SVG có góc gấp đè vào trong hộp đích hoặc đoạn cuối quá ngắn (3px < 11px) làm bẹp đầu mũi tên — hãy đặt đoạn gãy ở chính giữa khoảng trống giữa hai hộp!
+V10,beat_4,SVG_DANGLING_ARROW,Ẩn dụ nồi súp & ranh giới kế toán: [16:9] Mũi tên gấp khúc SVG có góc gấp đè vào trong hộp đích hoặc đoạn cuối quá ngắn (4px < 11px) làm bẹp đầu mũi tên — hãy đặt đoạn gãy ở chính giữa khoảng trống giữa hai hộp!
+V10,beat_11,SVG_DANGLING_ARROW,Bẫy hiểu nhầm: 320tr có phải Giá vốn?: [16:9] Mũi tên gấp khúc SVG có góc gấp đè vào trong hộp đích hoặc đoạn cuối quá ngắn (3px < 11px) làm bẹp đầu mũi tên — hãy đặt đoạn gãy ở chính giữa khoảng trống giữa hai hộp!
+V11,beat_2,VENDOR_NOT_RENDERED,Bản chất Logistics & Nguyên tắc 7 Đúng: [16:9] FinanceViz.sankey chưa dựng được mô hình nhìn thấy trong cảnh.
+V11,beat_2,SVG_DANGLING_ARROW,Bản chất Logistics & Nguyên tắc 7 Đúng: [16:9] Mũi tên gấp khúc SVG có góc gấp đè vào trong hộp đích hoặc đoạn cuối quá ngắn (7px < 11px) làm bẹp đầu mũi tên — hãy đặt đoạn gãy ở chính giữa khoảng trống giữa hai hộp!
+V11,beat_14,SVG_DANGLING_ARROW,Tổng kết 4 quy tắc quyết định Logistics (LOG304): [16:9] Mũi tên gấp khúc SVG có góc gấp đè vào trong hộp đích hoặc đoạn cuối quá ngắn (4px < 11px) làm bẹp đầu mũi tên — hãy đặt đoạn gãy ở chính giữa khoảng trống giữa hai hộp!
+V12,beat_1,AUDIO_MISSING,Làm chủ 3 quyết định tài chính doanh nghiệp: chưa có giọng đọc hợp lệ.
+V12,beat_2,AUDIO_MISSING,Ba quyết định tài chính cốt lõi: chưa có giọng đọc hợp lệ.
+V12,beat_3,AUDIO_MISSING,Lợi nhuận ngắn hạn vs Giá trị cổ đông: chưa có giọng đọc hợp lệ.
+V12,beat_4,AUDIO_MISSING,Cơ cấu nguồn vốn trên Bảng cân đối: chưa có giọng đọc hợp lệ.
+V12,beat_5,AUDIO_MISSING,Chi phí Nợ vay và Vốn chủ sở hữu: chưa có giọng đọc hợp lệ.
+V12,beat_6,AUDIO_MISSING,Lá chắn thuế từ lãi vay hoạt động ra sao: chưa có giọng đọc hợp lệ.
+V12,beat_7,AUDIO_MISSING,"Tính WACC từng bước: Kết quả 12,2%: chưa có giọng đọc hợp lệ."
+V12,beat_8,AUDIO_MISSING,Ngưỡng WACC: Bộ lọc dự án đầu tư: chưa có giọng đọc hợp lệ.
+V12,beat_9,AUDIO_MISSING,Đo sức khỏe BCTC: Thanh khoản và Nợ: chưa có giọng đọc hợp lệ.
+V12,beat_10,AUDIO_MISSING,Giải phẫu ROE bằng mô hình DuPont: chưa có giọng đọc hợp lệ.
+V12,beat_11,AUDIO_MISSING,Đòn bẩy tài chính: Con dao hai lưỡi: chưa có giọng đọc hợp lệ.
+V12,beat_12,AUDIO_MISSING,So sánh 2 phương án tài trợ: 40% vs 80% Nợ: chưa có giọng đọc hợp lệ.
+V12,beat_13,AUDIO_MISSING,Bẫy hiểu nhầm: Vay càng nhiều WACC càng giảm?: chưa có giọng đọc hợp lệ.
+V12,beat_14,AUDIO_MISSING,Quy tắc vàng ra quyết định tài chính COF306: chưa có giọng đọc hợp lệ.
+V13,beat_5,SVG_DANGLING_ARROW,Giải mã biểu đồ hoa gió: [16:9] Mũi tên gấp khúc SVG có góc gấp đè vào trong hộp đích hoặc đoạn cuối quá ngắn (4px < 11px) làm bẹp đầu mũi tên — hãy đặt đoạn gãy ở chính giữa khoảng trống giữa hai hộp!
+V13,beat_5,SVG_DANGLING_ARROW,Giải mã biểu đồ hoa gió: [16:9] Mũi tên gấp khúc SVG có góc gấp đè vào trong hộp đích hoặc đoạn cuối quá ngắn (3px < 11px) làm bẹp đầu mũi tên — hãy đặt đoạn gãy ở chính giữa khoảng trống giữa hai hộp!
+V13,beat_8,SVG_DANGLING_ARROW,Mặt nước và cây xanh tạo vi khí hậu: [16:9] Mũi tên gấp khúc SVG có góc gấp đè vào trong hộp đích hoặc đoạn cuối quá ngắn (3px < 11px) làm bẹp đầu mũi tên — hãy đặt đoạn gãy ở chính giữa khoảng trống giữa hai hộp!
+V13,beat_8,SVG_DANGLING_ARROW,Mặt nước và cây xanh tạo vi khí hậu: [16:9] Mũi tên gấp khúc SVG có góc gấp đè vào trong hộp đích hoặc đoạn cuối quá ngắn (2px < 11px) làm bẹp đầu mũi tên — hãy đặt đoạn gãy ở chính giữa khoảng trống giữa hai hộp!
+V13,beat_10,VENDOR_NOT_RENDERED,Hiệu ứng ống khói trong giếng trời: [16:9] InteriorViz.sectionCut chưa dựng được mô hình nhìn thấy trong cảnh.
+V14,beat_7,SVG_DANGLING_ARROW,Lưới bố cục và Tỷ lệ mô-đun Modular Scale: [16:9] Mũi tên gấp khúc SVG có góc gấp đè vào trong hộp đích hoặc đoạn cuối quá ngắn (4px < 11px) làm bẹp đầu mũi tên — hãy đặt đoạn gãy ở chính giữa khoảng trống giữa hai hộp!
+V15,beat_1,VENDOR_NOT_RENDERED,Làm chủ tổ chức không gian nội thất: [16:9] ThreeViz.whiteMassingStage chưa dựng được mô hình nhìn thấy trong cảnh.
+V15,beat_2,SVG_DANGLING_ARROW,Tỷ lệ và bố cục thị giác: [16:9] Mũi tên gấp khúc SVG có góc gấp đè vào trong hộp đích hoặc đoạn cuối quá ngắn (4px < 11px) làm bẹp đầu mũi tên — hãy đặt đoạn gãy ở chính giữa khoảng trống giữa hai hộp!
+V15,beat_3,READING_TIME_TIGHT,"Quy tắc phối màu 60-30-10: [16:9] Slide nhồi quá nhiều chữ (312 ký tự, cần ~15.68s đọc nhưng cảnh chỉ giữ chữ ~11.16s) — hãy cô đọng chữ để người xem đọc kịp!"
+V16,beat_1,VENDOR_NOT_RENDERED,Đọc vị cấu trúc đô thị UBL334: [16:9] ThreeViz.whiteMassingStage chưa dựng được mô hình nhìn thấy trong cảnh.
+V16,beat_6,SVG_DANGLING_ARROW,Phân khu chức năng quanh ga TOD: [16:9] Mũi tên gấp khúc SVG có góc gấp đè vào trong hộp đích hoặc đoạn cuối quá ngắn (1px < 11px) làm bẹp đầu mũi tên — hãy đặt đoạn gãy ở chính giữa khoảng trống giữa hai hộp!
+V16,beat_7,SVG_CONNECTOR_COLLISION,"Chỉ giới và khoảng lùi công trình: [16:9] Đường nối/mũi tên SVG đang cắt ngang trực tiếp qua chữ ""ĐƯỜNG GIAO THÔNG"" — hãy đổi đường đi vòng qua khoảng trống (không xuất phát từ giữa hộp chữ) hoặc dùng DiagramKit.connectBoxes!"
+V17,beat_1,VENDOR_NOT_RENDERED,Làm chủ Ánh sáng & Âm thanh: [16:9] ThreeViz.whiteMassingStage chưa dựng được mô hình nhìn thấy trong cảnh.
+V17,beat_3,READING_TIME_TIGHT,"Ba lớp ánh sáng nhân tạo: [16:9] Slide nhồi quá nhiều chữ (375 ký tự, cần ~18.55s đọc nhưng cảnh chỉ giữ chữ ~10.16s) — hãy cô đọng chữ để người xem đọc kịp!"
+V17,beat_12,READING_TIME_TIGHT,"Quy trình ứng dụng vào đồ án: [16:9] Slide nhồi quá nhiều chữ (430 ký tự, cần ~21.05s đọc nhưng cảnh chỉ giữ chữ ~10.41s) — hãy cô đọng chữ để người xem đọc kịp!"
+V18,beat_1,VENDOR_NOT_RENDERED,Làm chủ cấu tạo công trình nhiệt đới: [16:9] ThreeViz.explodedArch chưa dựng được mô hình nhìn thấy trong cảnh.
+V18,beat_1,SVG_DANGLING_ARROW,Làm chủ cấu tạo công trình nhiệt đới: [16:9] Mũi tên gấp khúc SVG có góc gấp đè vào trong hộp đích hoặc đoạn cuối quá ngắn (2px < 11px) làm bẹp đầu mũi tên — hãy đặt đoạn gãy ở chính giữa khoảng trống giữa hai hộp!
+V18,beat_7,READING_TIME_TIGHT,"Năm lớp cấu tạo mái bằng chuẩn: [16:9] Slide nhồi quá nhiều chữ (333 ký tự, cần ~16.64s đọc nhưng cảnh chỉ giữ chữ ~9.1s) — hãy cô đọng chữ để người xem đọc kịp!"
+V18,beat_10,SVG_DANGLING_ARROW,Bẫy thi công: Cầu nhiệt và cổ ống: [16:9] Mũi tên gấp khúc SVG có góc gấp đè vào trong hộp đích hoặc đoạn cuối quá ngắn (46px < 11px) làm bẹp đầu mũi tên — hãy đặt đoạn gãy ở chính giữa khoảng trống giữa hai hộp!
+V19,beat_1,VENDOR_NOT_RENDERED,Giải mã gói tin và chia mạng con: [16:9] AlgoViz.packetEncap chưa dựng được mô hình nhìn thấy trong cảnh.
+V19,beat_9,SVG_DANGLING_ARROW,Tính dải địa chỉ Nhân sự và Kinh doanh: [16:9] Mũi tên gấp khúc SVG có góc gấp đè vào trong hộp đích hoặc đoạn cuối quá ngắn (11px < 11px) làm bẹp đầu mũi tên — hãy đặt đoạn gãy ở chính giữa khoảng trống giữa hai hộp!
+V20,beat_12,READING_TIME_TIGHT,"Quy trình 4 bước phân tích bảng tính chuẩn: [16:9] Slide nhồi quá nhiều chữ (415 ký tự, cần ~20.36s đọc nhưng cảnh chỉ giữ chữ ~9.96s) — hãy cô đọng chữ để người xem đọc kịp!"
+V21,beat_10,READING_TIME_TIGHT,"Bảo mật dữ liệu & Liêm chính học thuật: [16:9] Slide nhồi quá nhiều chữ (345 ký tự, cần ~17.18s đọc nhưng cảnh chỉ giữ chữ ~9.39s) — hãy cô đọng chữ để người xem đọc kịp!"
+V22,beat_5,READING_TIME_TIGHT,"So sánh tuyến khoa học và tuyến chạy sô: [16:9] Slide nhồi quá nhiều chữ (362 ký tự, cần ~17.95s đọc nhưng cảnh chỉ giữ chữ ~9.1s) — hãy cô đọng chữ để người xem đọc kịp!"
+V22,beat_10,READING_TIME_TIGHT,"Bẫy hiểu nhầm khi chia chi phí cố định: [16:9] Slide nhồi quá nhiều chữ (366 ký tự, cần ~18.14s đọc nhưng cảnh chỉ giữ chữ ~9.75s) — hãy cô đọng chữ để người xem đọc kịp!"
+V22,beat_12,READING_TIME_TIGHT,"Tổng kết 3 trụ cột thiết kế tour chuẩn: [16:9] Slide nhồi quá nhiều chữ (434 ký tự, cần ~21.23s đọc nhưng cảnh chỉ giữ chữ ~8.94s) — hãy cô đọng chữ để người xem đọc kịp!"
+V23,beat_1,VENDOR_NOT_RENDERED,Vết nứt công trường và mục tiêu bài học: [16:9] CivilViz.rebarSection chưa dựng được mô hình nhìn thấy trong cảnh.
+V23,beat_2,SVG_DANGLING_ARROW,"Bản chất Bê tông Cốt thép và ẩn dụ uốn: [16:9] Hộp nhãn trên đường nối SVG đang đè che khuất đầu mũi tên — hãy đặt nhãn lệch lên trên (mũi tên ngang) hoặc sang bên cạnh (mũi tên dọc), không phủ hộp nền đặc lên đầu mũi tên!"
+V23,beat_4,VENDOR_NOT_RENDERED,Biểu đồ lực cắt Q(x) và bước nhảy giữa nhịp: [16:9] PhysicsViz.beamStress chưa dựng được mô hình nhìn thấy trong cảnh.
+V25,beat_10,READING_TIME_TIGHT,"Bẫy hiểu nhầm thường gặp và tự kiểm tra nhanh: [16:9] Slide nhồi quá nhiều chữ (401 ký tự, cần ~19.73s đọc nhưng cảnh chỉ giữ chữ ~14.12s) — hãy cô đọng chữ để người xem đọc kịp!"
+V26,beat_2,VENDOR_NOT_RENDERED,Nhân trắc học: Thước đo không gian: [16:9] InteriorViz.floorPlan chưa dựng được mô hình nhìn thấy trong cảnh.
+V27,beat_1,VENDOR_NOT_RENDERED,Làm chủ công trình mát tự nhiên: [16:9] ThreeViz.whiteMassingStage chưa dựng được mô hình nhìn thấy trong cảnh.
+V27,beat_7,READING_TIME_TIGHT,"Giếng trời kích hoạt hiệu ứng ống khói: [16:9] Slide nhồi quá nhiều chữ (453 ký tự, cần ~22.09s đọc nhưng cảnh chỉ giữ chữ ~10.57s) — hãy cô đọng chữ để người xem đọc kịp!"
+V28,beat_1,VENDOR_NOT_RENDERED,Làm Chủ Bố Cục Poster Trong 3 Giây: [16:9] ThreeViz.explodedArch chưa dựng được mô hình nhìn thấy trong cảnh.
+V28,beat_9,READING_TIME_TIGHT,"Quy Tắc Màu 60-30-10 Hỗ Trợ Phân Cấp: [16:9] Slide nhồi quá nhiều chữ (306 ký tự, cần ~15.41s đọc nhưng cảnh chỉ giữ chữ ~10.08s) — hãy cô đọng chữ để người xem đọc kịp!"
+V28,beat_12,READING_TIME_TIGHT,"Bộ Tiêu Chí Tự Đánh Giá Đồ Án Thiết Kế: [16:9] Slide nhồi quá nhiều chữ (386 ký tự, cần ~19.05s đọc nhưng cảnh chỉ giữ chữ ~12.45s) — hãy cô đọng chữ để người xem đọc kịp!"
+V29,beat_3,READING_TIME_TIGHT,"Chọn bảng vật liệu đúng tỷ lệ: [16:9] Slide nhồi quá nhiều chữ (404 ký tự, cần ~19.86s đọc nhưng cảnh chỉ giữ chữ ~13.98s) — hãy cô đọng chữ để người xem đọc kịp!"
+V29,beat_8,VENDOR_NOT_RENDERED,Ứng dụng thực tế: Phòng khách ấm cúng: [16:9] InteriorViz.floorPlan chưa dựng được mô hình nhìn thấy trong cảnh.
+V30,beat_9,SVG_DANGLING_ARROW,"Công trình thực tế: Oasia Hotel Downtown: [16:9] Hộp nhãn trên đường nối SVG đang đè che khuất đầu mũi tên — hãy đặt nhãn lệch lên trên (mũi tên ngang) hoặc sang bên cạnh (mũi tên dọc), không phủ hộp nền đặc lên đầu mũi tên!"

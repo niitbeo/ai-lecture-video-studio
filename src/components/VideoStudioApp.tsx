@@ -1,4 +1,5 @@
 'use client';
+import { sceneDurationMs } from '@/core/lesson-timing';
 import {applyH5FormulaEdits} from '@/core/h5-formula-source';
 import { observeTeachingOutput } from '@/core/teaching-design';
 import { resolveBeatSource } from '@/core/source-grounding';
@@ -261,7 +262,7 @@ export function VideoStudioApp() {
   const [photoCandidates, setPhotoCandidates] = useState<
     Array<{
       asset: IngestedAsset;
-      source: 'wikimedia' | 'ai-generated';
+      source: import('@/core/video-dsl').ResolvedPhotoSource;
       providerLabel?: string;
       creditVi: string;
     }>
@@ -350,8 +351,8 @@ export function VideoStudioApp() {
   );
 
   const truthAudit = useMemo(
-    () => buildProjectTruthAudit({ beats: activeProject?.beats ?? [], assets: activeProject?.assets ?? [] }),
-    [activeProject?.beats, activeProject?.assets],
+    () => buildProjectTruthAudit(activeProject ?? {beats:[],assets:[]}),
+    [activeProject],
   );
 
   // Pre-compute themed H5 srcDocs ONLY when clientOrigin, project beats, or themeId change (NEVER during 60fps playback!)
@@ -1569,7 +1570,7 @@ export function VideoStudioApp() {
             ...updatedBeats[item.index],
             audioId: item.audioId,
             audioUrl: item.audioUrl,
-            durationMs: item.durationMs,
+            durationMs: sceneDurationMs(item.durationMs,updatedBeats[item.index].h5Html),
           };
           synthesizedCount += 1;
           if (item.cached) cachedCount += 1;
@@ -1628,7 +1629,7 @@ export function VideoStudioApp() {
       updateBeatAt(beatIdx, {
         audioId: item.audioId,
         audioUrl: item.audioUrl,
-        durationMs: item.durationMs,
+        durationMs: sceneDurationMs(item.durationMs,activeProject.beats[beatIdx]?.h5Html),
       });
       setBanner({ kind: 'success', text: `Đã lồng tiếng xong Mốc #${beatIdx + 1} (${(item.durationMs / 1000).toFixed(1)}s).` });
     } catch (err) {
@@ -1773,7 +1774,7 @@ export function VideoStudioApp() {
             }));
         const runSingleH5 = async (b: VideoBeat) => {
           const ctrl = new AbortController();
-          const timer = window.setTimeout(() => ctrl.abort(), 190_000);
+          const timer = window.setTimeout(() => ctrl.abort(), 420_000);
           const isOpeningTarget =
             activeProject.beats[0]?.id === b.id &&
             activeProject.beats.length >= 2 &&
@@ -1814,7 +1815,7 @@ export function VideoStudioApp() {
             return data;
           } catch (err) {
             if (err instanceof DOMException && err.name === 'AbortError') {
-              throw new Error(`Hết thời gian chờ (190s) khi vẽ H5 cảnh "${b.title}"`);
+              throw new Error(`Hết thời gian chờ (420s) khi vẽ H5 cảnh "${b.title}"`);
             }
             throw err;
           } finally {
@@ -1907,6 +1908,7 @@ export function VideoStudioApp() {
                   visualMode: 'h5-scene',
                   sourceExcerpt: result.sourceExcerpt ?? updatedBeats[idx].sourceExcerpt,
                   h5Html: result.h5Html,
+                  durationMs: sceneDurationMs(updatedBeats[idx].durationMs,result.h5Html),
                   h5TemplateId: result.h5TemplateId || 'ai-generated',
                   simulationFamily: updatedBeats[idx].simulationFamily ?? result.simulationFamily,
                   stageShell: updatedBeats[idx].stageShell ?? result.stageShell,
@@ -2432,9 +2434,9 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;backgrou
             kind: 'warn',
             text:
               err.error ||
-              'Bài giảng cần lồng tiếng và giảng viên duyệt trước khi xuất chính thức cho LMS.',
+              'Hãy kiểm tra các cảnh báo về nội dung, hình và âm thanh trước khi xuất LMS.',
             action: {
-              label: 'Tải bản xem thử HTML (chưa duyệt)',
+              label: 'Tải bản xem thử HTML',
               onClick: () => void handleExportLmsHtml({ preview: true }),
             },
           });
@@ -2884,7 +2886,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;backgrou
             }));
         const runSingleH5 = async (b: VideoBeat) => {
           const ctrl = new AbortController();
-          const timer = window.setTimeout(() => ctrl.abort(), 190_000);
+          const timer = window.setTimeout(() => ctrl.abort(), 420_000);
           const isOpeningTarget =
             finalProj.beats[0]?.id === b.id &&
             finalProj.beats.length >= 2 &&
@@ -2921,7 +2923,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;backgrou
             return bodyJson;
           } catch (err) {
             if (err instanceof DOMException && err.name === 'AbortError') {
-              throw new Error(`Hết thời gian chờ (190s) khi vẽ H5 cảnh "${b.title}"`);
+              throw new Error(`Hết thời gian chờ (420s) khi vẽ H5 cảnh "${b.title}"`);
             }
             throw err;
           } finally {
@@ -2942,7 +2944,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;backgrou
                 ...updatedBeats[bIdx],
                 audioId: audio.audioId,
                 audioUrl: audio.audioUrl,
-                durationMs: audio.durationMs,
+                durationMs: sceneDurationMs(audio.durationMs,updatedBeats[bIdx].h5Html),
               };
             }
           }
@@ -3023,6 +3025,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;backgrou
                   visualMode: 'h5-scene',
                   sourceExcerpt: h5Result.sourceExcerpt ?? updatedBeats[idx].sourceExcerpt,
                   h5Html: h5Result.h5Html,
+                  durationMs: sceneDurationMs(updatedBeats[idx].durationMs,h5Result.h5Html),
                   h5TemplateId: h5Result.h5TemplateId || 'ai-generated',
                   simulationFamily: updatedBeats[idx].simulationFamily ?? h5Result.simulationFamily,
                   stageShell: updatedBeats[idx].stageShell ?? h5Result.stageShell,
@@ -3138,7 +3141,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;backgrou
         genData.warningVi ||
         (params.auto3dH5
           ? `Đã dựng trọn gói "${finalProj.title}" (${finalProj.beats.length} cảnh${resolvedPhotosCount > 0 ? ` • ${resolvedPhotosCount} ảnh thật` : ''}${generatedH5Count > 0 ? ` • ${generatedH5Count} hoạt hình H5 GSAP` : ''}${finalAudioCount === finalProj.beats.length ? ' • đã lồng tiếng đủ 100%' : ` • âm thanh ${finalAudioCount}/${finalProj.beats.length}`}).`
-          : `Đã tạo Dàn ý "${finalProj.title}" (${finalProj.beats.length} cảnh — 0đ sửa chữ). Sau khi duyệt xong, bấm "Ảnh + H5 toàn bộ" ở cột phải!`),
+          : `Đã tạo Dàn ý "${finalProj.title}" (${finalProj.beats.length} cảnh — 0đ sửa chữ). Bấm "Ảnh + H5 toàn bộ" ở cột phải!`),
     });
     } finally {
       setCreatingProjectId(null);
@@ -3275,7 +3278,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;backgrou
       const data = (await res.json()) as {
         candidates?: Array<{
           asset: IngestedAsset;
-          source: 'wikimedia' | 'ai-generated';
+          source: import('@/core/video-dsl').ResolvedPhotoSource;
           providerLabel?: string;
           creditVi: string;
         }>;
@@ -3304,7 +3307,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;backgrou
 
   const handlePickPhotoCandidate = (cand: {
     asset: IngestedAsset;
-    source: 'wikimedia' | 'ai-generated';
+    source: import('@/core/video-dsl').ResolvedPhotoSource;
     providerLabel?: string;
     creditVi: string;
   }) => {
@@ -5717,7 +5720,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;backgrou
                                   <span className="truncate">{bTruth.sourceBadgeVi}</span>
                                 </span>
                                 <span className="font-mono text-[10px] shrink-0" style={{ color: truthTone }}>
-                                  {bTruth.status === 'error' ? 'Lệch số liệu' : bTruth.status === 'warning' ? 'Cần soát' : 'Khớp'}
+                                  {bTruth.status === 'error' ? 'Lệch số liệu' : bTruth.status === 'warning' ? 'Cần soát' : 'Có trích đoạn'}
                                 </span>
                               </div>
                               {bTruth.issues.map((ti, ii) => (
@@ -6833,7 +6836,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;backgrou
             <div className="flex items-center justify-between">
               <h2 className="text-sm font-bold flex items-center gap-2" style={{ color: 'var(--ink-primary)' }}>
                 <ShieldCheck className="w-4 h-4" style={{ color: 'var(--teal)' }} />
-                Kiểm duyệt, Giọng đọc & Thương hiệu
+                Nội dung, Giọng đọc & Thương hiệu
               </h2>
             </div>
 
@@ -6868,10 +6871,10 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;backgrou
               <summary className="cursor-pointer font-semibold flex items-center gap-1.5">
                 <ShieldCheck className="w-3.5 h-3.5 shrink-0" style={{ color: truthAudit.errorCount > 0 ? '#DC2626' : truthAudit.warningCount > 0 ? '#D97706' : 'var(--teal)' }} />
                 <span>
-                  Kiểm chứng Số liệu &amp; Nguồn: {truthAudit.verifiedCount}/{truthAudit.totalBeats} cảnh khớp
-                  {truthAudit.checkedArithmeticCount > 0 ? ` · ${truthAudit.checkedArithmeticCount} phép tính đã kiểm toán` : ''}
+                  Đối chiếu tự động · {truthAudit.totalBeats} cảnh
+                  {truthAudit.checkedArithmeticCount > 0 ? ` · ${truthAudit.checkedArithmeticCount} phép tính được kiểm tra` : ''}
                   {truthAudit.errorCount > 0 ? ` · ${truthAudit.errorCount} cảnh lệch số liệu` : ''}
-                  {truthAudit.warningCount > 0 ? ` · ${truthAudit.warningCount} cảnh cần soát nhanh` : ''}
+                  {truthAudit.warningCount > 0 ? ` · ${truthAudit.warningCount} cảnh cần đối chiếu` : ''}
                 </span>
               </summary>
               {truthAudit.verifiedSources.length > 0 && (

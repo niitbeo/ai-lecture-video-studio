@@ -12,6 +12,27 @@ import {
 import { resolveChannelDna } from '@/core/channel-dna';
 
 describe('Episode Visual Variety Engine (Anti-Repetition Film Art Director)', () => {
+  it('reserves a numeric axis for the dated task even if the introduction mentions the same years', () => {
+    const common = {visualMode:'h5-scene', sceneKind:'concept-diagram'} as const;
+    const axis = 'EditorialViz.timeline';
+    const visualPlan = {
+      domainPackId:'general-academic', lane:'creative-sandbox', visualPrimitive:axis, pedagogicalGoal:'mechanism',
+      dataRequirements:{hasNumericData:true,hasExplicitCode:false,hasDiagramStructure:true},
+    } as const;
+    const intro = {...common,id:'intro',title:'Hai hồ sơ',narration:'Ba mốc sự kiện năm 1905, 1908 và 1912.'};
+    const task = {...common,id:'task',title:'Trục năm tỷ lệ',narration:'Năm 1905 đến 1908 cách 3 năm, đến 1912 thêm 4 năm.',visualPlan};
+    const rest = ['Đọc nhật ký','Kiểm chứng nguồn'].map(title=>({...common,id:title,title,narration:title}));
+    const [opening,scale] = planEpisodeVisualVariety([intro,task,...rest]);
+    expect(opening.preferredSimEngine).not.toBe(axis);
+    expect(scale.preferredSimEngine).toBe(axis);
+    expect(scale.forbiddenSimEngines).not.toContain(axis);
+    const second = planEpisodeVisualVariety([intro,task,{...task,id:'follow-up'},...rest])[2];
+    expect(second.preferredSimEngine).toBe(axis);
+    expect(second.teachingDesign?.engine).toBeUndefined();
+    expect(second.forbiddenSimEngines).not.toContain(axis);
+    const unsupported = planEpisodeVisualVariety([{...task,narration:'Không có dữ liệu năm.'},...rest])[0];
+    expect(unsupported.teachingDesign?.engine).not.toBe(axis);
+  });
   const c34Beats = [
     { id: 'beat_1', title: 'Mở đầu & Kết nối bài cũ', narration: 'Chào các bạn...', visualMode: 'title-card' as const, sceneKind: 'concept-diagram' as const },
     { id: 'beat_2', title: 'Khái niệm Giao dịch', narration: 'Giao dịch là chuỗi hành động tương tác CSDL nguyên tố.', visualMode: 'h5-scene' as const, sceneKind: 'concept-diagram' as const },
@@ -1223,5 +1244,18 @@ describe('Episode Visual Variety Engine (Anti-Repetition Film Art Director)', ()
     }
     expect(assigned[6]).not.toBe('FinanceViz.incoterms');
     expect(assigned[7]).not.toBe('FinanceViz.incoterms');
+  });
+});
+
+describe('Author task takes priority over a conflicting generated engine hint', () => {
+  it.each([
+    ['Thử tương phản chữ trên poster trắng', 'Tỷ lệ tương phản WCAG và ngưỡng AA', 'EChartsViz.bar', 'mẫu chữ'],
+    ['Thử tương phản chữ trên poster trắng', 'Thứ bậc thị giác và ngưỡng WCAG', 'DesignViz.typeGrid', 'mẫu chữ'],
+    ['Mạch điện mắc song song', 'Định luật Ohm và điện trở tương đương', 'PhysicsViz.circuit', 'hai nút'],
+  ])('%s · %s', (lessonPrompt, title, engineHint, instruction) => {
+    const beat = {id:'measure',title,narration:title,engineHint,visualMode:'h5-scene' as const,sceneKind:'concept-diagram' as const};
+    const [, plan] = planEpisodeVisualVariety([{...beat,id:'intro',title:lessonPrompt},beat], [], {lessonPrompt});
+    expect([plan.preferredSimEngine, plan.reservedMotionEngine, plan.teachingDesign?.engine, ...plan.recommendedTools]).not.toContain(engineHint);
+    expect(plan.varietyPromptVi).toContain(instruction);
   });
 });

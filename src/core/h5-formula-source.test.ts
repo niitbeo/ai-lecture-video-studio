@@ -1,7 +1,7 @@
 import {it,expect} from 'vitest';
 import {applyH5FormulaEdits,hasH5DelimitedMath,replaceLatexInH5Html} from './h5-formula-source';
 it('identifies delimited math in lesson text and ignores code samples and prices',()=>{
-  for(const math of ['$0$','$-2$','\\(x\\)','\\[0\\]','$$x^2$$'])
+  for(const math of ['$0$','$-2$','\\(x\\)','\\[0\\]','$$x^2$$','$80-20=60\\text{ km/h}$','$2\\mathrm{ kg}$'])
     expect(hasH5DelimitedMath('<p>'+math+'</p>')).toBe(true);
   expect(hasH5DelimitedMath('<pre><code>$x$</code></pre><p>Giá $100 và $120.</p>')).toBe(false);
 });

@@ -1,4 +1,10 @@
+import {observeCanvasText,visibleCanvasLabels} from './canvas-labels';
+import {mountedGridCounts,gridMismatch,contradictsUncertainty} from '@/core/lesson-checks';
+import {visibleSvgLabels,visibleHtmlLabels} from './lesson-labels';
+import {sampleMotionEvidence,motionConflicts} from './motion-evidence';
 import { readingFloorMs } from '@/core/lesson-timing';
+import {inspectTeachingEvidence} from './teaching-evidence';
+import {measureArtwork,type ArtworkSize} from './artwork-size';
 import type {RelationSource} from '@/core/relation-flow-source';
 import {relationsMatch} from './relation-flow-proof';
 import type {CashflowReference} from '@/core/cashflow-source';
@@ -94,6 +100,7 @@ export type BrowserH5IssueCode =
   | 'SVG_CONNECTOR_COLLISION'
   | 'SVG_DANGLING_ARROW'
   | 'PORTRAIT_READABILITY'
+  | 'ARTWORK_TOO_SMALL'
   | 'READING_TIME_TIGHT'
   | 'BLANK_CANVAS'
   | 'LAYOUT_IMBALANCE'
@@ -154,6 +161,8 @@ export interface VerifyH5InBrowserOptions {
   artStyleId?: VisualArtStyleId;
   subtitleBottomPct?: number;
   requiredVendorMethod?: string;
+  expectedSticks?: number[];
+  checkPortraitFill?: boolean;
   expectedCashflow?: CashflowReference;
   expectedMarket?: MarketSource;
   expectedRelations?: RelationSource;
@@ -1704,6 +1713,10 @@ async function inspectPageGeometryAtProgress(
             let danglingCount = 0;
             const arrowEls = Array.from(svg.querySelectorAll('path[marker-end], line[marker-end]')).filter((el) => {
               if (el.closest('defs, marker, pattern')) return false;
+              // Vector endpoints encode magnitude, not links to a node.
+              // Still audit any ordinary connectors overlaid on the same plot.
+              if (svg.getAttribute('data-physics-vectors') === 'true' && el.localName === 'line' &&
+                  /^url\(#pv-[a-z0-9]+-(?:v-\d+|res)(?:__alvr\d+)?\)$/.test(el.getAttribute('marker-end') ?? '')) return false;
               if (getEffOpacity(el) < 0.45) return false;
               return true;
             });
@@ -3514,6 +3527,7 @@ export async function verifyH5InBrowser(
         subtitleBottomPct: opts.subtitleBottomPct,
       });
 
+      if(opts.checkPortraitFill)await page.evaluate(observeCanvasText);
       await page.setContent(themedHtml, { waitUntil: 'load', timeout: 8000 });
       // State models replace earlier states; requiring every state simultaneously
       // forces the generator back into static cards. Exempt only elements actually
@@ -3593,6 +3607,12 @@ export async function verifyH5InBrowser(
         // Check completion at 0.76 (matching real video playback showcase point; catches late-fading missing branches like B13!)
         const endIssues = await inspectPageGeometryAtProgress(page, vp.label, 0.76, true, opts.requireInteractiveControls);
         issues.push(...endIssues);
+        if (opts.narration && !pageErrors.length) {
+          for (const detail of await page.evaluate(inspectTeachingEvidence, opts.narration)) {
+            issues.unshift({code:'VENDOR_CONTRACT_ERROR',viewport:vp.label,progress:.76,
+              messageVi:'['+vp.label+'] '+detail});
+          }
+        }
 
         // Reading-time hold audit (ported from lemo-opuscar core/render/readcheck.mjs: CJK/4.5 + Latin/15 + 1.5s)
         try {
@@ -4057,6 +4077,108 @@ export async function verifyH5InBrowser(
         });
         if (!aligned) issues.unshift({code:'VENDOR_CONTRACT_ERROR', viewport:vp.label, progress:1,
           messageVi:'['+vp.label+'] Hai đầu mỗi bước nhảy phải có cùng hoành độ và khác tung độ. Kiểm tra circle[data-jump] sau khi áp dụng phép biến đổi.'});
+      }
+      // A tall SVG element can contain a tiny horizontal drawing. Compare
+      // actual label positions on portrait, not the size of the CSS viewport.
+      // Use the same evidence for generation, layout alternatives and export.
+      if (opts.checkPortraitFill && !pageErrors.length) {
+        // Other probes rewind the scene. Settle a late frame explicitly so
+        // animations and portrait refits cannot hide a missing/undersized model.
+        const motion=await page.evaluate(sampleMotionEvidence);
+        for(const {phase,reason} of motionConflicts(motion)){
+          issues.unshift({code:'VENDOR_CONTRACT_ERROR',viewport:vp.label,progress:phase,
+            messageVi:'['+vp.label+' · '+Math.round(phase*100)+'%] '+reason});
+        }
+        for (const progress of [.42,.86,.92]) {
+          await page.evaluate(async (phase) => {
+            (window as unknown as {__seek?:(p:number)=>void}).__seek?.(phase);
+            await new Promise<void>(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve())));
+          }, progress);
+          if (progress!==.42 && opts.narration) for(const detail of await page.evaluate(inspectTeachingEvidence,opts.narration)) {
+            const messageVi='['+vp.label+'] '+detail;
+            if(!issues.some(i=>i.messageVi===messageVi))
+              issues.unshift({code:'VENDOR_CONTRACT_ERROR',viewport:vp.label,progress,messageVi});
+          }
+          const art=await page.evaluate<ArtworkSize|undefined>(measureArtwork);
+          const svg=await page.evaluate(visibleSvgLabels);
+          const html=await page.evaluate(visibleHtmlLabels);
+          const canvas=progress===.86 ? await page.evaluate(visibleCanvasLabels) : [];
+          const labels=[...svg,...html,...canvas.filter(l=>l.text.trim())];
+          if(progress===.86){
+            const errors=[];
+            if(gridMismatch(svg,await page.evaluate(mountedGridCounts)))
+              errors.push('Số ô màu trong lưới khác tỷ lệ trên nhãn. Dựng các ô từ một số đếm duy nhất hoặc dùng thanh tỷ lệ.');
+            if(opts.narration && contradictsUncertainty(opts.narration,labels))
+              errors.push('Lời giảng chưa đủ bằng chứng kết luận nhưng hình khẳng định giá trị sai. Giữ đúng mức độ chắc chắn.');
+            for(const detail of errors)issues.unshift({code:'VENDOR_CONTRACT_ERROR',viewport:vp.label,progress,messageVi:'['+vp.label+'] '+detail});
+          }
+          const tiny=labels.filter(t=>t.px<14);
+          if(tiny.length && !issues.some(i=>i.viewport===vp.label && i.code==='ARTWORK_TOO_SMALL')){
+            issues.unshift({code:'ARTWORK_TOO_SMALL',viewport:vp.label,progress,
+              messageVi:'['+vp.label+'] Nhãn nhỏ hơn 14 px kể cả hình phụ: '+tiny.slice(0,5).map(t=>t.text+' ('+t.px+' px)').join(', ')+'. Tăng vùng vẽ hoặc tách chú thích ra ngoài, giữ đủ đơn vị.'});
+          }
+          if(art?.labelHeight!=null && art.labelHeight<14 &&
+            !issues.some(i=>i.viewport===vp.label && i.code==='ARTWORK_TOO_SMALL')){
+            issues.unshift({code:'ARTWORK_TOO_SMALL',viewport:vp.label,progress,
+              messageVi:'['+vp.label+'] Chiều cao trung vị nhãn hình chỉ '+art.labelHeight.toFixed(1)+' px. Cần ít nhất 14 px. Chia mô hình dày thành các bước hoặc tăng vùng vẽ, giữ đủ đơn vị và nhãn.'});
+          }
+          if(art?.small && !issues.some(i=>i.viewport===vp.label && i.code==='ARTWORK_TOO_SMALL'))issues.unshift({code:'ARTWORK_TOO_SMALL',viewport:vp.label,progress,
+            messageVi:'['+vp.label+'] Hình thực vẽ chỉ rộng '+Math.round(art.width*100)+'% và cao '+Math.round(art.height*100)+'% khung. Tăng vùng hình, thu khoảng trống của viewBox, tách ghi chú ra HTML. Giữ đúng tỷ lệ và dành chỗ cho phụ đề.'});
+        }
+        // Count the painted marks, not loops in a script or comments in the prompt.
+        const mismatch = await page.evaluate(() => {
+          for (const svg of document.querySelectorAll('.h5-body svg')) {
+            const labels=Array.from(svg.querySelectorAll('text'),t=>t.textContent||'').join(' ');
+            const claims=Array.from(labels.matchAll(/\b(\d+)\s+ô(?=\s|$|[.,])/giu),m=>+m[1]);
+            if (claims.length>=2 && !/mỗi ô|1 ô\s*=|minh họa|ví dụ|tượng trưng/i.test(labels)) {
+              const cells=Array.from(svg.querySelectorAll('rect')).filter(el=>{
+                const r=el.getBoundingClientRect();
+                return r.width>1 && r.height>1 && Math.max(r.width,r.height)/Math.min(r.width,r.height)<1.6;
+              });
+              if (cells.length>=16 && Math.max(...claims)>cells.length)
+                return 'Nhãn số ô vượt số ô được vẽ. Ghi số đối tượng theo đơn vị thật và chú giải tỷ lệ, hoặc vẽ đủ từng ô.';
+            }
+            if (!/bó|que tính|que rời/i.test(labels+' '+svg.parentElement?.textContent)) continue;
+            const sticks=Array.from(svg.querySelectorAll('rect')).map(el=>el.getBoundingClientRect())
+              .filter(r=>r.width>=1 && r.height>5*r.width && r.height>=20);
+            if (sticks.length<10 || sticks.length>120) continue;
+            for (let i=0;i<sticks.length;i++) for (let j=0;j<i;j++) {
+              const a=sticks[i], b=sticks[j];
+              if (Math.min(a.right,b.right)-Math.max(a.left,b.left)>.25*Math.min(a.width,b.width) &&
+                  Math.min(a.bottom,b.bottom)-Math.max(a.top,b.top)>.7*Math.min(a.height,b.height))
+                return 'Các que tính đang chồng nhau. Đặt mười que liền hàng có khe hở để trẻ đếm từng que.';
+            }
+          }
+        });
+        if (mismatch) issues.unshift({code:'VENDOR_CONTRACT_ERROR',viewport:vp.label,progress:1,messageVi:'['+vp.label+'] '+mismatch});
+      }
+      if (opts.checkPortraitFill && vp.label==='9:16' && !pageErrors.length) {
+        const flat = await page.evaluate(()=>{
+          const body=document.querySelector('.h5-stage .h5-body');
+          const svg=body?.querySelector('svg[data-semantic-svg]');
+          if (!body || !svg || body.querySelectorAll('svg[data-semantic-svg]').length!==1) return false;
+          const rest=body.cloneNode(true) as Element;
+          rest.querySelectorAll('svg,.st-caption,script,style').forEach(n=>n.remove());
+          if (rest.textContent?.trim() || rest.querySelector('canvas,img,table')) return false;
+          const labels=Array.from(svg.querySelectorAll('text')).map(t=>t.getBoundingClientRect()).filter(r=>r.width>0);
+          const bounds=svg.getBoundingClientRect();
+          if (labels.length>=3 && bounds.width<innerWidth*.63 && bounds.height<innerHeight*.30) return true;
+          if (labels.length<6) return false;
+          const height=Math.max(...labels.map(r=>r.bottom))-Math.min(...labels.map(r=>r.top));
+          return height < innerHeight*.20 && svg.getBoundingClientRect().width>innerWidth*.7;
+        });
+        if(flat) issues.unshift({code:'PORTRAIT_READABILITY',viewport:vp.label,progress:1,
+          messageVi:'[9:16] Sơ đồ chính hoặc vùng nhãn bị thu quá nhỏ trên màn hình dọc. Xếp các nhóm theo chiều dọc và cập nhật đường nối trong khung dọc, hoặc tách diễn giải sang HTML bên dưới.'});
+      }
+      if (!pageErrors.length && opts.expectedSticks?.length) {
+        const actual = await page.evaluate(()=>Array.from(document.querySelectorAll('[data-stick-total]'))
+          .filter(el=>el.getBoundingClientRect().width>0 && el.getBoundingClientRect().height>0)
+          .map(el=>el.querySelectorAll('span').length));
+        if (actual.length!==opts.expectedSticks.length || actual.some((n,i)=>n!==opts.expectedSticks![i])) {
+          issues.unshift({code:'VENDOR_CONTRACT_ERROR',viewport:vp.label,progress:1,
+            messageVi:'['+vp.label+'] Cần đúng số que theo thứ tự các nhóm trong đề ('+opts.expectedSticks.join(', ')+
+              '). Đã đếm được ('+actual.join(', ')+'). Dùng MathViz.countingSticks riêng từng nhóm, không nhân bản hình.'});
+        }
       }
       if (!pageErrors.length && opts.requiredVendorMethod) {
         const vendorMounted = await page.evaluate(() => {

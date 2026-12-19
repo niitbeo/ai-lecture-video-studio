@@ -1,5 +1,5 @@
 import { canonicalLectureValue } from '@/core/lecture-review';
-import { verifyStoryboardGrounding, resolveEffectiveGroundingMode } from '@/core/source-grounding';
+import { verifyStoryboardGrounding, isGroundingDocument, resolveEffectiveGroundingMode } from '@/core/source-grounding';
 import { lectureContentHash } from '@/server/lecture-preflight';
 import { stripProjectMediaTokens } from '@/server/studio-access';
 import { withFileLock } from '@/server/file-lock';
@@ -215,6 +215,7 @@ export async function createProject(
     return {
       ...base,
       ...draft,
+      prompt: draft.prompt ?? '',
       reviewedByTeacher: false,
       teacherReview: undefined,
       revision: 0,
@@ -300,7 +301,7 @@ export async function updateProject(
     const changed = lectureContentHash(existing) !== lectureContentHash(updated);
     updated.teacherReview = changed || patch.reviewedByTeacher === false ? undefined : existing.teacherReview;
     updated.reviewedByTeacher = Boolean(updated.teacherReview && updated.teacherReview.contentHash === lectureContentHash(updated));
-    if (changed) updated.groundingReport = verifyStoryboardGrounding({mode:resolveEffectiveGroundingMode({requestedMode:updated.groundingMode,hasTextDocs:updated.assets?.some(a => a.kind !== 'image') ?? false}), beats:updated.beats ?? [], assets:updated.assets ?? []});
+    if (changed) updated.groundingReport = verifyStoryboardGrounding({mode:resolveEffectiveGroundingMode({requestedMode:updated.groundingMode,hasTextDocs:updated.assets?.some(isGroundingDocument) ?? false}), beats:updated.beats ?? [], assets:updated.assets ?? []});
     if (reviewHash) {
       if (reviewHash !== lectureContentHash(updated)) throw new ProjectConflictError();
       updated.teacherReview = {contentHash: reviewHash, reviewedAt: new Date().toISOString()};

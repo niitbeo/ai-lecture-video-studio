@@ -2738,7 +2738,7 @@ function drawCanvaSplitScene(
     Math.max(imageElement.naturalWidth, imageElement.naturalHeight) < 420;
   const isWideDiagram =
     isPdfFigure ||
-    (beat.imageSource !== 'wikimedia' && beat.imageSource !== 'ai-generated' && imgRatio > Math.max(1.62, boxRatio * 1.35));
+    ((!beat.imageSource || beat.imageSource === 'upload') && imgRatio > Math.max(1.62, boxRatio * 1.35));
   let drawX = photoBox.x;
   let drawY = photoBox.y;
   let drawW = photoBox.w;

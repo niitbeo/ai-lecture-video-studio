@@ -1,3 +1,4 @@
+import { lectureMotionScript } from './lecture-motion';
 import { h5NarrationTimingScript, usesNarrationTiming } from './h5-narration-timing';
 import { h5FrameBridgeScript } from '@/core/h5-frame-bridge';
 import {
@@ -1013,6 +1014,18 @@ export type BeatStageShell =
   | 'notes-top-sim-bottom'
   | 'split-contrast-arena';
 
+export type ResolvedPhotoSource = 'wikimedia' | 'pexels' | 'pixabay' | 'openverse' | 'ai-generated';
+
+// Older caches labelled all stock photos as Wikimedia. Only correct known resolver IDs.
+export function photoSourceFromId(assetId: unknown, source: unknown): 'upload' | ResolvedPhotoSource | undefined {
+  if (source === 'wikimedia' && typeof assetId === 'string') {
+    const provider = assetId.split('_')[0];
+    if (provider === 'pexels' || provider === 'pixabay' || provider === 'openverse') return provider;
+  }
+  return source === 'upload' || source === 'wikimedia' || source === 'ai-generated' ||
+    source === 'pexels' || source === 'pixabay' || source === 'openverse' ? source : undefined;
+}
+
 export interface VideoBeat {
   /** Explicit pedagogical reuse of a prior visual model; included in teacher-review hash. */
   visualContinuity?: { fromBeatId: string; reason: string };
@@ -1037,7 +1050,7 @@ export interface VideoBeat {
   /** Real-world photo search query (English/Vietnamese) proposed by AI for Architecture/Interior/Tourism scenes */
   imageQuery?: string;
   /** Origin of resolved image asset */
-  imageSource?: 'upload' | 'wikimedia' | 'ai-generated';
+  imageSource?: 'upload' | ResolvedPhotoSource;
   /** Preferred visual archetype hint */
   archetypeId?: string;
   /** Visual Director semantic scene classification chosen by Storyboard AI to pick exact offline toolkit */
@@ -1677,6 +1690,10 @@ export const PROVIDER_PRESETS: readonly ProviderPresetMeta[] = [
     defaultBaseUrl: 'agy',
     defaultModel: 'gemini-4-neon-medium',
     recommendedModels: [
+      'gemini-helium-high',
+      'gemini-helium-medium',
+      'gemini-helium-low',
+      'gemini-helium-xhigh',
       'gemini-4-hydrogen-low',
       'gemini-4-neon-low',
       'gemini-4-neon-medium',
@@ -2196,7 +2213,19 @@ export function applyThemeToH5Html(
   },
 ): string {
   let safeHtml = sanitizeH5Html(h5Html);
+  // A two-row illustration with its own question above it must not inherit
+  // StageKit's default pair of columns. Keep the rule in its original media
+  // scope and leave explicit column/grid declarations alone.
+  safeHtml = safeHtml.replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, style =>
+    style.replace(/(\.st-arena\s*\{)([^{}]*)(\})/g, (rule, start, css, end) => {
+      if (!/grid-template-rows\s*:\s*auto\s+minmax\(\s*0\s*,\s*1fr\s*\)/i.test(css) ||
+          /(?:^|;)\s*grid(?:-template(?:-columns)?)?\s*:/i.test(css)) return rule;
+      return start + 'grid-template-columns:minmax(0,1fr);' + css + end;
+    }));
   safeHtml = safeHtml.replace(/<script\b[^>]*id=["']alv-frame-bridge["'][^>]*>[\s\S]*?<\/script>/gi, '');
+  // Old saved scenes include a delayed marker pass. It must not reset
+  // the reference point of a marker after its matching shaft was trimmed.
+  safeHtml = safeHtml.replace('polishArrowMarkers(); autoFitSvgNodeBoxes();', 'autoFitSvgNodeBoxes();');
   const rawHtmlForVendorDetect = safeHtml;
   safeHtml = /<\/body>/i.test(safeHtml) ? safeHtml.replace(/<\/body>/i, h5FrameBridgeScript() + '</body>') : safeHtml + h5FrameBridgeScript();
   if (Array.isArray(opts?.simPhaseStarts) && opts.simPhaseStarts.length > 0) {
@@ -2233,7 +2262,7 @@ export function applyThemeToH5Html(
       safeHtml = safeHtml.replace(/(["'(])\/vendor\//g, `$1${cleanBase}/`);
     }
   }
-  if (usesNarrationTiming(safeHtml)) {
+  if (usesNarrationTiming(safeHtml) || /data-lecture-shot=/.test(safeHtml) && /data-cue=/.test(safeHtml)) {
     const duration = opts?.beatDurationMs || 10000;
     const cues = splitVietnameseCaptions('h5', opts?.narration || '', 0, duration);
     const timing = h5NarrationTimingScript(cues,duration);
@@ -2510,6 +2539,77 @@ export function applyThemeToH5Html(
     return host;
   }
 
+  // MathViz creates a 640 × 380 host even when fitCamera3D projected to
+  // another size. Keep the camera's own coordinates and its label padding.
+  // Never change explicit SVGs, shared canvases, or user-defined cameras.
+  var math = window.MathViz;
+  if (math && typeof math.fitCamera3D === 'function' && typeof math.drawPolyhedron === 'function') {
+    var cameraFrames = new WeakMap();
+    ${/\bdrawPolyhedron\b/.test(rawHtmlForVendorDetect) ? `
+    // Authors often append measurements *after* the plugin places vertex
+    // labels. Only move these annotations, never vertices or projected lines.
+    var observedSolids = new WeakSet();
+    function keepEdgeLabelsClear(svg) {
+      if (observedSolids.has(svg)) return;
+      observedSolids.add(svg);
+      var settle = function() {
+        var notes = svg.querySelectorAll('g[data-layer*="label"] text, g[data-layer*="measure"] text');
+        if (!notes.length || notes.length > 40) return;
+        var bounds = svg.viewBox.baseVal;
+        var used = Array.from(svg.querySelectorAll(':scope > rect')).map(function(r){return r.getBBox();});
+        notes.forEach(function(t) {
+          if (!used.length || t.closest('[transform],[data-camera="locked"]') || t.style.translate) return;
+          var box = t.getBBox(), anchor = t.getAttribute('text-anchor');
+          if (!box.width || !box.height || anchor === 'middle') return;
+          var dir = anchor === 'end' ? -1 : 1;
+          var shift = 0;
+          for (var i=0;i<=used.length;i++) {
+            var x = box.x + shift;
+            var hit = used.find(function(b) {
+              return x < b.x+b.width+5 && x+box.width+5 > b.x &&
+                box.y < b.y+b.height+3 && box.y+box.height+3 > b.y;
+            });
+            if (!hit) break;
+            shift = dir < 0 ? hit.x-6-box.width-box.x : hit.x+hit.width+6-box.x;
+          }
+          if (shift && box.x+shift >= 3 && box.x+shift+box.width <= bounds.width-3)
+            t.style.translate = shift+'px 0';
+          else shift = 0;
+          used.push({x:box.x+shift,y:box.y,width:box.width,height:box.height});
+        });
+      };
+      new MutationObserver(settle).observe(svg,{childList:true,subtree:true});
+    }
+    ` : ''}
+    var fitCamera = math.fitCamera3D, drawSolid = math.drawPolyhedron;
+    math.fitCamera3D = function(points, options) {
+      var camera = fitCamera.apply(this, arguments);
+      var w = Number(options && options.width || 520);
+      var h = Number(options && options.height || 380);
+      if (camera && w > 0 && h > 0 && isFinite(w) && isFinite(h))
+        cameraFrames.set(camera, '0 0 '+w+' '+h);
+      return camera;
+    };
+    math.drawPolyhedron = function(target, camera) {
+      var view = cameraFrames.get(camera);
+      var host = view && (typeof target === 'string' ? document.querySelector(target) : target);
+      var sync = function() {
+        if (!host || !host.querySelector || host.namespaceURI === 'http://www.w3.org/2000/svg') return;
+        var svg = host.querySelector(':scope > svg.mathviz-auto-svg:only-child');
+        if (!svg || svg.closest('[data-camera="locked"]')) return;
+        var curr = svg.getAttribute('viewBox');
+        if (curr !== '0 0 640 380' && curr !== svg.dataset.cameraFrame) return;
+        if (curr !== view) svg.setAttribute('viewBox', view);
+        svg.dataset.cameraFrame = view;
+        if (typeof keepEdgeLabelsClear === 'function') keepEdgeLabelsClear(svg);
+      };
+      sync();
+      var result = drawSolid.apply(this, arguments);
+      sync();
+      return result;
+    };
+  }
+
   var wrappedSpecs = {
     EChartsViz: ['gauge','radar','bar','stackedBar','horizontalBar','waterfall','line','pie','donut','funnel','scatter'],
     ChartViz: ['bar','stackedBar','horizontalBar','waterfall','line','donut','pie'],
@@ -2531,12 +2631,42 @@ export function applyThemeToH5Html(
       var wrapped = function() {
         var args = Array.prototype.slice.call(arguments);
         validateContractBeforeMount(engName, m, args);
+        // Match the built-in LangViz NOW tick only for explicit present
+        // points. Keep date ranges, other points and source payload intact.
+        if (engName === 'LangViz' && m === 'tenseTimeline' && args[1] && Array.isArray(args[1].tenses)) {
+          args[1] = Object.assign({}, args[1], {tenses:args[1].tenses.map(function(t) {
+            if (!t || t.type !== 'point' || !/^(now|present *[(]now[)]|hiện tại|bây giờ)$/i.test(String(t.label).trim())) return t;
+            return Object.assign({}, t, {start:0.54,end:0.54});
+          })});
+        }
         return orig.apply(this, args);
       };
       wrapped.__alvContractWrapped = true;
       eng[m] = wrapped;
     });
   });
+
+  // The default unit grid puts a tick at every integer, even on a
+  // 100 km axis. Only supply missing steps, never change a declared scale.
+  var math = window.MathViz;
+  if (math && typeof math.createAxes2D === 'function') {
+    var axes = math.createAxes2D;
+    math.createAxes2D = function(host, opts) {
+      if (!isPlainObj(opts) || opts.showTicks === false) return axes.apply(this, arguments);
+      var options = Object.assign({},opts);
+      ['X','Y'].forEach(function(axis) {
+        var key = 'gridStep'+axis, prefix=axis.toLowerCase();
+        var domain=opts[prefix+'Range'] || opts[prefix+'Domain'];
+        if (opts[key] !== undefined || !Array.isArray(domain)) return;
+        var size=axis==='X'?(opts.width||520):(opts.height||320);
+        var step=(domain[1]-domain[0])/Math.max(2,Math.floor(size/(axis==='X'?58:40)));
+        if (!(step>1 && Number.isFinite(step))) return;
+        var unit=Math.pow(10,Math.floor(Math.log10(step)));
+        options[key]=[1,2,5,10].find(function(f){return f*unit>=step;})*unit;
+      });
+      return axes.call(this,host,options);
+    };
+  }
 
   ['SimViz','PhysicsViz','FinanceViz','CivilViz','InteriorViz','GeoViz','AlgoViz','ProjectViz'].forEach(function(engName) {
     var eng = window[engName];
@@ -2562,7 +2692,12 @@ export function applyThemeToH5Html(
             }
           }
         }
-        return orig.apply(this, args);
+        var result = orig.apply(this, args);
+        if (engName === 'PhysicsViz' && m === 'vectorDiagram' && h && h.querySelector) {
+          var vectors = h.querySelector('svg');
+          if (vectors) vectors.setAttribute('data-physics-vectors','true');
+        }
+        return result;
       };
       wrapped.__alvContractWrapped = true;
       eng[m] = wrapped;
@@ -2588,9 +2723,35 @@ export function applyThemeToH5Html(
   }
   // Inject local offline GSAP bundle + GSAP repeat:-1, motionPath strip, SVG rect attr & translate-anchor safety shim
   if (opts?.gsapUrl && !safeHtml.includes('gsap.min.js')) {
+    // Only a translation supplied in the SVG markup is a static anchor.
+    // A script-driven point already includes the plot origin in each translate().
+    safeHtml = safeHtml.replace(/<script\b[^>]*>[\s\S]*?<\/script>|<(?:svg|g|path|line|polyline|polygon|rect|circle|ellipse|text|image|use|foreignObject)\b[^<>]*?\stransform\s*=\s*(["'])(translate\s*\([^"']*\)[^"']*)\1/gi,
+      (match, quote, transform) => transform ? match + ' data-static-svg-anchor=' + quote + transform + quote : match);
     const gsapShim = `<script>(function(){
   if (!window.gsap || window.__gsapSeekShim) return;
   window.__gsapSeekShim = true;
+  // A hidden transform target may be moved to <html> for measurement.
+  // GSAP restores nextElementSibling, losing a trailing *text* sibling.
+  // Restore only that exact round trip, never ordinary authored reordering.
+  new MutationObserver(function(records) {
+    var moved = new Map();
+    records.forEach(function(r) {
+      if (r.removedNodes.length === 1 && r.nextSibling && r.nextSibling.nodeType === 3 &&
+          r.nextSibling.nodeValue.trim() && r.removedNodes[0] instanceof HTMLElement) {
+        moved.set(r.removedNodes[0], {parent:r.target, next:r.nextSibling});
+      }
+      if (!moved.size || r.addedNodes.length !== 1) return;
+      var el = r.addedNodes[0], old = moved.get(el);
+      if (!old) return;
+      if (r.target === document.documentElement) old.measured = true;
+      if (old.measured && r.target === old.parent && el.parentNode === old.parent &&
+          old.next.parentNode === old.parent && el.nextSibling !== old.next) {
+        old.parent.insertBefore(el, old.next);
+        moved.delete(el);
+      }
+    });
+  }).observe(document.documentElement,{subtree:true,childList:true});
+
   var SVG_NS = 'http://www.w3.org/2000/svg';
   var rawGsapSet = typeof window.gsap.set === 'function' ? window.gsap.set.bind(window.gsap) : null;
   function moveElAlongPath(el, pathInfo, ratio) {
@@ -2775,12 +2936,52 @@ export function applyThemeToH5Html(
       }
       var maxTrim = Math.max(0, Math.min(origLen - 4, tailLen - 1.5));
       var trimDist = Math.min(desiredTrim, maxTrim);
+      // Give a single Bézier connector a straight landing. Preserve the
+      // original endpoint tangent and the visible tip, even on sharp bends.
+      // Never resample compound paths, data plots or animated path geometry here.
+      var cubic = tag === 'path' && (markerEl.getAttribute('orient') || '').startsWith('auto') &&
+        !el.hasAttribute('marker-mid') && !el.querySelector('animate') &&
+        (el.getAttribute('d') || '').trim().match(/^[Mm]([-+0-9eE.,\\s]+)([CcQq])([-+0-9eE.,\\s]+)$/);
+      var landing = '';
+      if (cubic) {
+        var startXY = cubic[1].trim().split(/[\\s,]+/).map(Number);
+        var ctrl = cubic[3].trim().split(/[\\s,]+/).map(Number);
+        if (cubic[2] === 'c' || cubic[2] === 'q') {
+          ctrl = ctrl.map(function(n, i) { return n + startXY[i % 2]; });
+        }
+        if (cubic[2].toUpperCase() === 'Q' && ctrl.length === 4) {
+          // Exact quadratic-to-cubic conversion before shortening the last handle.
+          ctrl = [(startXY[0]+2*ctrl[0])/3, (startXY[1]+2*ctrl[1])/3,
+            (ctrl[2]+2*ctrl[0])/3, (ctrl[3]+2*ctrl[1])/3, ctrl[2], ctrl[3]];
+        } else if (cubic[2].toUpperCase() !== 'C') {
+          ctrl = [];
+        }
+        if (startXY.length === 2 && ctrl.length === 6 && ctrl.concat(startXY).every(Number.isFinite)) {
+          var ux = ctrl[4] - ctrl[2], uy = ctrl[5] - ctrl[3];
+          var lever = Math.hypot(ux, uy);
+          if (lever > 0.01) {
+            ux /= lever; uy /= lever;
+            var room = (ctrl[4]-startXY[0])*ux + (ctrl[5]-startXY[1])*uy;
+            var stem = Math.min(span.width*uniScale*0.48, room*0.18);
+            if (room > desiredTrim + stem * 2 && stem > 1 && desiredTrim > 0) {
+              trimDist = desiredTrim;
+              var pos = function(dist) {return (ctrl[4]-ux*dist).toFixed(3)+' '+(ctrl[5]-uy*dist).toFixed(3);};
+              var join = trimDist + stem;
+              var handle = Math.min(lever, (room - join)*0.46);
+              landing = 'M '+startXY.join(' ')+' C '+ctrl[0]+' '+ctrl[1]+' '+pos(join+handle)+' '+pos(join)+' L '+pos(trimDist);
+            }
+          }
+        }
+      }
       if (trimDist < 1.0) { el.__alvArrowNormalized = true; return false; }
       var actualNewRefX = oldRefX - (trimDist / uniScale);
       var targetLen = origLen - trimDist;
       var pBack = el.getPointAtLength(targetLen);
       var trimmed = false;
-      if (tag === 'line') {
+      if (landing) {
+        el.setAttribute('d', landing);
+        trimmed = true;
+      } else if (tag === 'line') {
         el.setAttribute('x2', pBack.x.toFixed(2));
         el.setAttribute('y2', pBack.y.toFixed(2));
         trimmed = true;
@@ -2814,6 +3015,8 @@ export function applyThemeToH5Html(
             var sp = el.getPointAtLength((targetLen * k) / steps);
             dOut.push((k === 0 ? 'M' : 'L') + sp.x.toFixed(2) + ' ' + sp.y.toFixed(2));
           }
+          // Remember whether these 3.5px samples were a curve, not elbows.
+          el.__studioSampledCurve = /[cqast]/i.test(dRaw);
           el.setAttribute('d', dOut.join(' '));
           trimmed = true;
         }
@@ -2828,13 +3031,32 @@ export function applyThemeToH5Html(
           el.setAttribute('pathLength', origLen.toFixed(2));
         }
       }
+      // A short solid stem inside a dashed marker keeps its base attached
+      // throughout marching-dash animation. Do not change draw-on dashes.
+      var dashPair = existingDaTrim.split(/[\\s,]+/).map(Number);
+      var bridge = dashPair.length === 2 && dashPair.every(Number.isFinite) &&
+        dashPair[0] > 0 && dashPair[0] < origLen/2 && dashPair[1] > 0 && dashPair[1] < origLen/2;
       var baseId = origId + '__alvr' + Math.round(actualNewRefX * 100);
+      if (bridge) baseId += '_dash' + Math.round(100*dashPair[1]/uniScale) + '_' + Math.round(100*sw/uniScale);
       var clonedMarker = (typeof svg.getElementById === 'function' ? svg.getElementById(baseId) : null) || document.getElementById(baseId);
       if (!clonedMarker && markerEl.parentNode) {
         clonedMarker = markerEl.cloneNode(true);
         clonedMarker.setAttribute('id', baseId);
         clonedMarker.setAttribute('refX', actualNewRefX.toFixed(2));
         clonedMarker.setAttribute('data-alv-base-marker', '1');
+        if (bridge) {
+          var stemNode = document.createElementNS('http://www.w3.org/2000/svg','line');
+          var head = clonedMarker.querySelector('path,polygon');
+          stemNode.setAttribute('x1', String(actualNewRefX - Math.min(dashPair[1]+sw*0.25, origLen/4)/uniScale));
+          stemNode.setAttribute('x2', String(actualNewRefX));
+          stemNode.setAttribute('y1', clonedMarker.getAttribute('refY') || '0');
+          stemNode.setAttribute('y2', clonedMarker.getAttribute('refY') || '0');
+          stemNode.setAttribute('stroke', head && head.getAttribute('fill') || 'currentColor');
+          stemNode.setAttribute('stroke-width', String(sw/uniScale));
+          stemNode.setAttribute('stroke-dasharray','none');
+          clonedMarker.style.overflow = 'visible';
+          clonedMarker.insertBefore(stemNode,clonedMarker.firstChild);
+        }
         markerEl.parentNode.insertBefore(clonedMarker, markerEl.nextSibling);
       }
       var newRef = 'url(#' + baseId + ')';
@@ -3346,6 +3568,7 @@ export function applyThemeToH5Html(
         if (el.getAttribute('data-gsap-anchored') === '1') continue;
         var tf = (el.getAttribute('transform') || '').trim();
         if (!tf || !/^translate\\s*\\(/i.test(tf)) continue;
+        if ((el.getAttribute('data-static-svg-anchor') || '').trim() !== tf) continue;
         var wrapper = document.createElementNS(SVG_NS, 'g');
         wrapper.setAttribute('transform', tf);
         wrapper.setAttribute('data-gsap-anchor-wrap', '1');
@@ -3356,15 +3579,23 @@ export function applyThemeToH5Html(
       }
     } catch (e) {}
   }
+  function sanitizeFromTo(args) {
+    args[1] = sanitizeTweenVars(args[0], args[1], 'fromToFrom');
+    // A default centre on the destination must not override the start pivot.
+    var start = args[1], end = args[2];
+    if (start && end && !end.svgOrigin && !end.transformOrigin && (start.svgOrigin || start.transformOrigin)) {
+      end = Object.assign({}, end, start.svgOrigin ? {svgOrigin:start.svgOrigin} : {transformOrigin:start.transformOrigin});
+    }
+    args[2] = sanitizeTweenVars(args[0], end, 'fromTo');
+    anchorSvgTargets(args[0], args[1], args[2]);
+  }
   ['set', 'to', 'from', 'fromTo'].forEach(function(fnName) {
     if (typeof window.gsap[fnName] !== 'function') return;
     var orig = window.gsap[fnName].bind(window.gsap);
     window.gsap[fnName] = function() {
       var args = Array.prototype.slice.call(arguments);
       if (fnName === 'fromTo') {
-        args[1] = sanitizeTweenVars(args[0], args[1], 'fromToFrom');
-        args[2] = sanitizeTweenVars(args[0], args[2], fnName);
-        anchorSvgTargets(args[0], args[1], args[2]);
+        sanitizeFromTo(args);
       } else {
         args[1] = sanitizeTweenVars(args[0], args[1], fnName);
         anchorSvgTargets(args[0], args[1], null);
@@ -3381,9 +3612,7 @@ export function applyThemeToH5Html(
       tl[fnName] = function() {
         var args = Array.prototype.slice.call(arguments);
         if (fnName === 'fromTo') {
-          args[1] = sanitizeTweenVars(args[0], args[1], 'fromToFrom');
-          args[2] = sanitizeTweenVars(args[0], args[2], fnName);
-          anchorSvgTargets(args[0], args[1], args[2]);
+          sanitizeFromTo(args);
         } else {
           args[1] = sanitizeTweenVars(args[0], args[1], fnName);
           anchorSvgTargets(args[0], args[1], null);
@@ -3997,9 +4226,26 @@ export function applyThemeToH5Html(
         shapes.push({ el: el, rect: rect, rgba: layerRgba, chainOp: chainOp });
       }
       var texts = svg.querySelectorAll('text, tspan');
+      // A color explicitly demonstrated by a matching hex caption is lesson data.
+      // Limit implicit specimens to text in the same SVG group with that fill.
+      var samples = new Map();
+      if (/(?:tương phản|contrast|wcag)/i.test(svg.textContent || '') || /#[0-9a-f]{6}[^#]{0,80}[0-9][,.][0-9]+:1/i.test(svg.textContent || '')) {
+        for (var ti = 0; ti < texts.length; ti++) {
+          var specimen = texts[ti];
+          var paint = (specimen.getAttribute('fill') || '').toLowerCase();
+          if (!/^#[a-f0-9]{6}$/.test(paint) || !(specimen.textContent || '').toLowerCase().includes(paint)) continue;
+          if (!samples.has(specimen.parentNode)) samples.set(specimen.parentNode, new Set());
+          samples.get(specimen.parentNode).add(paint);
+        }
+      }
       for (var t = 0; t < texts.length; t++) {
         var tx = texts[t];
-        if (tx.closest && tx.closest('defs, clipPath, mask')) continue;
+        if (tx.closest && tx.closest('defs, clipPath, mask, [data-wcag-specimen="1"]')) continue;
+        // A cue that names the authored paint is evidence, not muted UI text.
+        var authored = (tx.getAttribute('fill') || '').toLowerCase();
+        if (/^#[0-9a-f]{6}$/.test(authored) && (tx.getAttribute('data-cue') || '').toLowerCase().includes(authored)) continue;
+        var groupSamples = samples.get(tx.parentNode);
+        if (groupSamples && groupSamples.has((tx.getAttribute('fill') || '').toLowerCase())) continue;
         var tcs = getComputedStyle(tx);
         if (tcs.display === 'none' || tcs.visibility === 'hidden') continue;
         var txOp = getEffectiveChainOpacity(tx, svg);
@@ -4184,7 +4430,7 @@ export function applyThemeToH5Html(
     var els = document.querySelectorAll('[data-color-role="primary"], [data-color-role="accent"], [data-color-role="primary"] *, [data-color-role="accent"] *');
     for (var i = 0; i < els.length; i++) {
       var el = els[i];
-      if (el.closest('[data-semantic-color], [data-color-role="positive"], [data-color-role="negative"], [data-color-role="warning"], [data-color-role="data"]')) continue;
+      if (el.closest('[data-wcag-specimen="1"], [data-semantic-color], [data-color-role="positive"], [data-color-role="negative"], [data-color-role="warning"], [data-color-role="data"]')) continue;
       var owner = el.closest('[data-color-role]');
       var paint = owner && owner.getAttribute('data-color-role') === 'accent' ? P2 : P1;
       var explicit = owner === el;
@@ -4363,21 +4609,32 @@ export function applyThemeToH5Html(
   var origInlineMap = new WeakMap();
   var origViewBoxMap = new WeakMap();
 
-  function rememberStyle(el) {
-    if (!origInlineMap.has(el)) {
-      origInlineMap.set(el, el.getAttribute('style') || '');
-    }
+  // Only undo properties owned by the fitter. Restoring cssText also rewound
+  // opacity, GSAP transforms and custom variables on every seek or resize.
+  function fitStyle(el, name, value, priority) {
+    var saved = origInlineMap.get(el);
+    if (!saved) origInlineMap.set(el, saved = new Map());
+    if (!saved.has(name)) saved.set(name, [el.style.getPropertyValue(name), el.style.getPropertyPriority(name)]);
+    el.style.setProperty(name, value, priority);
+  }
+  function undoFit(el, fontOnly) {
+    var saved = origInlineMap.get(el);
+    if (!saved) return;
+    Array.from(saved.keys()).reverse().forEach(function(name) {
+      if (fontOnly && name !== 'font-size') return;
+      var orig = saved.get(name);
+      if (orig[0]) el.style.setProperty(name, orig[0], orig[1]);
+      else el.style.removeProperty(name);
+      saved.delete(name);
+    });
+    if (!saved.size) origInlineMap.delete(el);
   }
 
   function restorePortraitFontFloor(root) {
     var boosted = root.querySelectorAll('[data-studio-font-boost="1"]');
     for (var i = 0; i < boosted.length; i++) {
       var el = boosted[i];
-      var orig = origInlineMap.get(el);
-      if (orig !== undefined) {
-        if (orig) el.setAttribute('style', orig);
-        else el.removeAttribute('style');
-      }
+      undoFit(el, true);
       el.removeAttribute('data-studio-font-boost');
     }
   }
@@ -4387,11 +4644,7 @@ export function applyThemeToH5Html(
     var reflowed = root.querySelectorAll('[data-studio-reflow="1"]');
     for (var i = 0; i < reflowed.length; i++) {
       var el = reflowed[i];
-      var orig = origInlineMap.get(el);
-      if (orig !== undefined) {
-        if (orig) el.setAttribute('style', orig);
-        else el.removeAttribute('style');
-      }
+      undoFit(el, false);
       if (origViewBoxMap.has(el)) {
         var origVb = origViewBoxMap.get(el);
         if (origVb) el.setAttribute('viewBox', origVb);
@@ -4399,18 +4652,14 @@ export function applyThemeToH5Html(
       el.removeAttribute('data-studio-reflow');
     }
     if (root && root.getAttribute && root.getAttribute('data-studio-reflow') === '1') {
-      var rOrig = origInlineMap.get(root);
-      if (rOrig !== undefined) {
-        if (rOrig) root.setAttribute('style', rOrig);
-        else root.removeAttribute('style');
-      }
+      undoFit(root, false);
       root.removeAttribute('data-studio-reflow');
     }
   }
 
   function collectPortraitFontTargets(root) {
     var inlineTags = { SPAN: 1, B: 1, STRONG: 1, EM: 1, I: 1, U: 1, CODE: 1, MARK: 1, A: 1, SUB: 1, SUP: 1 };
-    var skipClosest = 'svg, .katex, .h5-title, .h5-badge, .h5-kicker, .mk-code-win, .mk-tbl-wrap';
+    var skipClosest = 'svg, .katex, [data-av-code], .h5-title, .h5-badge, .h5-kicker, .mk-code-win, .mk-tbl-wrap';
     var all = root.querySelectorAll('*');
     var out = [];
     for (var i = 0; i < all.length; i++) {
@@ -4456,14 +4705,26 @@ export function applyThemeToH5Html(
         else if (fs < 15.0) nextFs = Math.min(16.0, Math.max(14.5, fs * 1.14));
       }
       if (nextFs > fs + 0.35) {
-        rememberStyle(item.el);
         item.el.setAttribute('data-studio-font-boost', '1');
-        item.el.style.setProperty('font-size', nextFs.toFixed(1) + 'px', 'important');
+        fitStyle(item.el, 'font-size', nextFs.toFixed(1) + 'px', 'important');
       }
     }
   }
 
+  function keepDataGrid(el, cols, children) {
+    if (cols < 2) return false;
+    if (el.matches('[role="table"],[role="grid"],[data-keep-columns]')) return true;
+    // Reflow panels, never turn a header row and its aligned values into a list.
+    return children.length >= 2*cols && children.length % cols === 0 &&
+      children.every(function(child) {
+        return !child.querySelector('canvas,svg,img,table') && child.textContent.trim().length <= 32;
+      }) && el.scrollWidth <= el.clientWidth + 3;
+  }
+
   function polishPortraitHybrid(root, baseW) {
+    // The lesson compiler owns this grid, including responsive plugin SVGs.
+    // Rewriting viewBox/height from the previous frame clips stacked charts.
+    if (root.querySelector('#lesson-board[data-responsive-board="2"]')) return;
     // 1) Lock crisp aspect-ratio on all diagram SVGs + tightly crop wasted horizontal whitespace on wide SVGs
     // treeGraph allocates a separate grid row for its visit order and distances.
     var svgs = root.querySelectorAll('svg[viewBox]:not([data-graph-algorithm]):not([data-erd-schema]):not([data-market-plot]):not([data-cashflow-plot]):not([data-threeviz-overlay]):not([data-tactileviz-el]):not(.ec-svg)');
@@ -4483,7 +4744,6 @@ export function applyThemeToH5Html(
         (curR.width > 0 && curR.width <= 76 && curR.height > 0 && curR.height <= 76);
       if (isTinyIcon) continue;
       if (isSmallConnector) {
-        rememberStyle(svg);
         svg.setAttribute('data-studio-reflow', '1');
         var isHorizontalArrowOnly =
           vbParts.length === 4 &&
@@ -4491,24 +4751,23 @@ export function applyThemeToH5Html(
           !svg.querySelector('text, rect, circle, ellipse') &&
           Boolean(svg.querySelector('path, line, polyline'));
         if (isHorizontalArrowOnly) {
-          svg.style.setProperty('width', '46px', 'important');
-          svg.style.setProperty('height', 'auto', 'important');
-          svg.style.setProperty('transform', 'rotate(90deg)', 'important');
-          svg.style.setProperty('margin', '6px 0', 'important');
+          fitStyle(svg, 'width', '46px', 'important');
+          fitStyle(svg, 'height', 'auto', 'important');
+          fitStyle(svg, 'transform', 'rotate(90deg)', 'important');
+          fitStyle(svg, 'margin', '6px 0', 'important');
         }
         continue;
       }
-      rememberStyle(svg);
       svg.setAttribute('data-studio-reflow', '1');
       svg.setAttribute('preserveAspectRatio', 'xMidYMid meet');
       if (vbParts.length === 4 && vbParts[2] > 0 && vbParts[3] > 0) {
         var vbX = vbParts[0], vbY = vbParts[1], vbW = vbParts[2], vbH = vbParts[3];
         if (!origViewBoxMap.has(svg)) origViewBoxMap.set(svg, rawVb);
         // On ultra-wide SVGs (e.g. 880x260 / 880x330), trim unused side margins so SVG text renders larger!
-        if (vbW >= 560 && vbW / vbH >= 1.85 && typeof svg.getBBox === 'function') {
+        if (vbW >= 460 && vbW / vbH >= 1.35 && typeof svg.getBBox === 'function') {
           try {
             var bb = svg.getBBox();
-            if (bb && bb.width > vbW * 0.45 && vbW - bb.width >= 28 && bb.height > 20) {
+            if (bb && bb.width > vbW * 0.30 && vbW - bb.width >= 28 && bb.height > 20) {
               var cropX = Math.max(vbX, bb.x - 10);
               var cropW = Math.min(vbW, bb.width + 20);
               var cropY = Math.max(vbY, bb.y - 8);
@@ -4519,29 +4778,35 @@ export function applyThemeToH5Html(
             }
           } catch (_) {}
         }
-        svg.style.setProperty('width', '100%', 'important');
-        svg.style.setProperty('max-width', '100%', 'important');
-        svg.style.setProperty('height', 'auto', 'important');
-        svg.style.setProperty('flex', '0 0 auto', 'important');
-        svg.style.setProperty('aspect-ratio', vbW.toFixed(1) + ' / ' + vbH.toFixed(1), 'important');
+        fitStyle(svg, 'width', '100%', 'important');
+        fitStyle(svg, 'max-width', '100%', 'important');
+        fitStyle(svg, 'height', 'auto', 'important');
+        fitStyle(svg, 'flex', '0 0 auto', 'important');
+        fitStyle(svg, 'aspect-ratio', vbW.toFixed(1) + ' / ' + vbH.toFixed(1), 'important');
         // A dedicated portrait drawing uses its full aspect ratio. The stage
         // still measures it together with the title, caption and subtitle space.
         var usesPortraitViewBox = svg.hasAttribute('data-studio-portrait-layout') && vbH > vbW;
-        svg.style.setProperty('max-height', usesPortraitViewBox ? 'none' : (vbW / vbH > 1.35 ? '400px' : '460px'), 'important');
+        var portraitLimit = root.querySelector('.h5-notes-pane') ? 605 : 705;
+        if (usesPortraitViewBox) {
+          fitStyle(svg, 'max-width', (portraitLimit * vbW / vbH) + 'px', 'important');
+          fitStyle(svg, 'margin-inline','auto','important');
+        }
+        // Legacy scenes were authored with a 460 px slot. Only the newer
+        // director or an explicit portrait viewBox may claim more height.
+        var regularLimit = document.body.dataset.directorVersion === '2' ? '600px' : '460px';
+        fitStyle(svg, 'max-height', usesPortraitViewBox ? portraitLimit + 'px' : (vbW / vbH > 1.35 ? '400px' : regularLimit), 'important');
         if (svg.parentElement && svg.parentElement !== root) {
           var pcs = getComputedStyle(svg.parentElement);
           var parentFlexCol = pcs.display === 'flex' && pcs.flexDirection === 'column';
           if (parentFlexCol) {
-            rememberStyle(svg.parentElement);
             svg.parentElement.setAttribute('data-studio-reflow', '1');
-            svg.parentElement.style.setProperty('height', 'auto', 'important');
-            svg.parentElement.style.setProperty('flex', '0 0 auto', 'important');
+            fitStyle(svg.parentElement, 'height', 'auto', 'important');
+            fitStyle(svg.parentElement, 'flex', '0 0 auto', 'important');
           }
           if (vbW / vbH >= 2.0 && (parseFloat(pcs.paddingLeft || '0') > 10 || parseFloat(pcs.paddingRight || '0') > 10)) {
-            rememberStyle(svg.parentElement);
             svg.parentElement.setAttribute('data-studio-reflow', '1');
-            svg.parentElement.style.setProperty('padding-left', '8px', 'important');
-            svg.parentElement.style.setProperty('padding-right', '8px', 'important');
+            fitStyle(svg.parentElement, 'padding-left', '8px', 'important');
+            fitStyle(svg.parentElement, 'padding-right', '8px', 'important');
           }
         }
       }
@@ -4571,16 +4836,16 @@ export function applyThemeToH5Html(
       var avgW = r.width / kids.length;
       if (isMultiGrid) {
         var colsCount = cs.gridTemplateColumns.trim().split(/\\s+/).length;
+        if (keepDataGrid(el, colsCount, kids)) continue;
         var compactInlineRow = r.height < 74 && kids.length <= 2 && !el.querySelector('table, .mk-code-win, .mk-tbl-wrap');
         if (!compactInlineRow && (colsCount >= 3 || avgW < 275 || el.scrollWidth > baseW - 12)) {
-          rememberStyle(el);
           el.setAttribute('data-studio-reflow', '1');
-          el.style.setProperty('grid-template-columns', '1fr', 'important');
-          el.style.setProperty('grid-template-rows', 'auto', 'important');
-          el.style.setProperty('width', '100%', 'important');
-          el.style.setProperty('max-width', '100%', 'important');
-          el.style.setProperty('height', 'auto', 'important');
-          el.style.setProperty('gap', '12px', 'important');
+          fitStyle(el, 'grid-template-columns', '1fr', 'important');
+          fitStyle(el, 'grid-template-rows', 'auto', 'important');
+          fitStyle(el, 'width', '100%', 'important');
+          fitStyle(el, 'max-width', '100%', 'important');
+          fitStyle(el, 'height', 'auto', 'important');
+          fitStyle(el, 'gap', '12px', 'important');
         }
       } else if (isRowFlex && r.height >= 115 && avgW < 275) {
         var tallKids = 0;
@@ -4588,25 +4853,64 @@ export function applyThemeToH5Html(
           if (kids[tk].getBoundingClientRect().height >= 72) tallKids++;
         }
         if (tallKids >= 2) {
-          rememberStyle(el);
           el.setAttribute('data-studio-reflow', '1');
-          el.style.setProperty('flex-direction', 'column', 'important');
-          el.style.setProperty('align-items', 'stretch', 'important');
-          el.style.setProperty('width', '100%', 'important');
-          el.style.setProperty('max-width', '100%', 'important');
-          el.style.setProperty('height', 'auto', 'important');
-          el.style.setProperty('gap', '12px', 'important');
+          fitStyle(el, 'flex-direction', 'column', 'important');
+          fitStyle(el, 'align-items', 'stretch', 'important');
+          fitStyle(el, 'width', '100%', 'important');
+          fitStyle(el, 'max-width', '100%', 'important');
+          fitStyle(el, 'height', 'auto', 'important');
+          fitStyle(el, 'gap', '12px', 'important');
           for (var fk = 0; fk < kids.length; fk++) {
-            rememberStyle(kids[fk]);
             kids[fk].setAttribute('data-studio-reflow', '1');
-            kids[fk].style.setProperty('width', '100%', 'important');
-            kids[fk].style.setProperty('max-width', '100%', 'important');
+            fitStyle(kids[fk], 'width', '100%', 'important');
+            fitStyle(kids[fk], 'max-width', '100%', 'important');
             if (kids[fk].matches && kids[fk].matches('#sim, .st-canvas') && document.getElementById('alv-seamless-sim-canvas')) {
             continue;
           }
-          kids[fk].style.setProperty('flex', '0 0 auto', 'important');
+          fitStyle(kids[fk], 'flex', '0 0 auto', 'important');
           }
         }
+      }
+    }
+
+    // Size monospace text against the real column and longest source line.
+    // A viewport-based font alone splits short statements at their last token.
+    bodyHost.querySelectorAll('[data-av-code]').forEach(function(code) {
+      var line = code.querySelector('[data-av-line]');
+      if (!line || !code.clientWidth) return;
+      var longest = 1;
+      code.querySelectorAll('[data-av-line]').forEach(function(row) {
+        longest = Math.max(longest, Array.from(row.textContent.replace(/\\t/g,'    ')).length);
+      });
+      var style = getComputedStyle(line);
+      var ctx = document.createElement('canvas').getContext('2d');
+      if (!ctx) return;
+      ctx.font = '100px ' + style.fontFamily;
+      var width = ctx.measureText('0').width / 100;
+      var available = code.clientWidth - 60;
+      var ideal = Math.floor(available / Math.max(.55, width) / longest);
+      if (ideal > 0 && ideal < parseFloat(style.fontSize)) {
+        code.setAttribute('data-studio-reflow','1');
+        fitStyle(code,'--av-replay-font', Math.max(16,ideal) + 'px','important');
+      }
+    });
+
+    // For a single panoramic illustration make room for a readable explanation
+    // below it. Never stretch coordinate axes or break a sequence into rows.
+    var mainSvg = bodyHost.querySelector(':scope > .st-canvas > svg[viewBox]');
+    if (mainSvg && mainSvg.viewBox.baseVal.width > 1.65 * mainSvg.viewBox.baseVal.height) {
+      var canvas = mainSvg.parentElement;
+      var note = canvas.querySelector(':scope > .st-caption') || bodyHost.querySelector(':scope > .st-caption');
+      if (note && note.textContent.trim().length < 150 &&
+          !bodyHost.querySelector('table,canvas,img,button,input') &&
+          bodyHost.querySelectorAll('svg[viewBox]').length===1 &&
+          bodyHost.children.length + canvas.children.length === 3) {
+        note.setAttribute('data-studio-reflow','1');
+        fitStyle(note,'font-size','24px','important');
+        fitStyle(note,'line-height','1.45','important');
+        fitStyle(note,'text-wrap','balance','important');
+        fitStyle(note,'padding','18px 12px','important');
+        fitStyle(note,'margin-top','40px','important');
       }
     }
 
@@ -4651,24 +4955,22 @@ export function applyThemeToH5Html(
         }
       }
       if (wasReflowed || isTopCardHeader || collidesSibling) {
-        rememberStyle(aEl);
         aEl.setAttribute('data-studio-reflow', '1');
-        aEl.style.setProperty('position', 'relative', 'important');
-        aEl.style.setProperty('top', 'auto', 'important');
-        aEl.style.setProperty('bottom', 'auto', 'important');
-        aEl.style.setProperty('left', 'auto', 'important');
-        aEl.style.setProperty('right', 'auto', 'important');
-        aEl.style.setProperty('width', '100%', 'important');
-        aEl.style.setProperty('align-self', 'flex-start', 'important');
-        aEl.style.setProperty('padding-left', isTopCardHeader ? '12px' : '0px', 'important');
-        aEl.style.setProperty('padding-top', isTopCardHeader ? '10px' : '0px', 'important');
-        aEl.style.setProperty('margin-bottom', '6px', 'important');
+        fitStyle(aEl, 'position', 'relative', 'important');
+        fitStyle(aEl, 'top', 'auto', 'important');
+        fitStyle(aEl, 'bottom', 'auto', 'important');
+        fitStyle(aEl, 'left', 'auto', 'important');
+        fitStyle(aEl, 'right', 'auto', 'important');
+        fitStyle(aEl, 'width', '100%', 'important');
+        fitStyle(aEl, 'align-self', 'flex-start', 'important');
+        fitStyle(aEl, 'padding-left', isTopCardHeader ? '12px' : '0px', 'important');
+        fitStyle(aEl, 'padding-top', isTopCardHeader ? '10px' : '0px', 'important');
+        fitStyle(aEl, 'margin-bottom', '6px', 'important');
         if (parentEl) {
           var pCs2 = getComputedStyle(parentEl);
           if (pCs2.display === 'flex' && pCs2.flexDirection.indexOf('row') === 0) {
-            rememberStyle(parentEl);
             parentEl.setAttribute('data-studio-reflow', '1');
-            parentEl.style.setProperty('flex-direction', 'column', 'important');
+            fitStyle(parentEl, 'flex-direction', 'column', 'important');
           }
         }
       }
@@ -4698,17 +5000,16 @@ export function applyThemeToH5Html(
   }
 
   function applyPortraitReflow(root, vpW) {
-    rememberStyle(root);
     root.setAttribute('data-studio-reflow', '1');
-    root.style.setProperty('width', '100%', 'important');
-    root.style.setProperty('max-width', '100%', 'important');
-    root.style.setProperty('height', 'auto', 'important');
-    root.style.setProperty('min-height', '0', 'important');
-    root.style.setProperty('overflow', 'visible', 'important');
-    root.style.setProperty('padding', '18px 16px 14px 16px', 'important');
-    root.style.setProperty('justify-content', 'flex-start', 'important');
-    root.style.setProperty('align-items', 'stretch', 'important');
-    root.style.setProperty('gap', '12px', 'important');
+    fitStyle(root, 'width', '100%', 'important');
+    fitStyle(root, 'max-width', '100%', 'important');
+    fitStyle(root, 'height', 'auto', 'important');
+    fitStyle(root, 'min-height', '0', 'important');
+    fitStyle(root, 'overflow', 'visible', 'important');
+    fitStyle(root, 'padding', '18px 16px 14px 16px', 'important');
+    fitStyle(root, 'justify-content', 'flex-start', 'important');
+    fitStyle(root, 'align-items', 'stretch', 'important');
+    fitStyle(root, 'gap', '12px', 'important');
 
     // Lock explicit aspect-ratio on large diagram <svg viewBox> elements BEFORE collapsing parent heights
     // NEVER stretch tiny inline icon SVGs (<= 76px, e.g. TechIcons logos inside card headers)!
@@ -4729,7 +5030,6 @@ export function applyThemeToH5Html(
         (curR.width > 0 && curR.width <= 76 && curR.height > 0 && curR.height <= 76);
       if (isTinyIcon) continue;
       if (isSmallConnector) {
-        rememberStyle(svg);
         svg.setAttribute('data-studio-reflow', '1');
         var isHorizontalArrowOnly =
           vbParts.length === 4 &&
@@ -4737,26 +5037,25 @@ export function applyThemeToH5Html(
           !svg.querySelector('text, rect, circle, ellipse') &&
           Boolean(svg.querySelector('path, line, polyline'));
         if (isHorizontalArrowOnly) {
-          svg.style.setProperty('width', '44px', 'important');
-          svg.style.setProperty('height', 'auto', 'important');
-          svg.style.setProperty('transform', 'rotate(90deg)', 'important');
-          svg.style.setProperty('margin', '4px 0', 'important');
+          fitStyle(svg, 'width', '44px', 'important');
+          fitStyle(svg, 'height', 'auto', 'important');
+          fitStyle(svg, 'transform', 'rotate(90deg)', 'important');
+          fitStyle(svg, 'margin', '4px 0', 'important');
         }
         continue;
       }
-      rememberStyle(svg);
       svg.setAttribute('data-studio-reflow', '1');
       svg.setAttribute('preserveAspectRatio', 'xMidYMid meet');
       if (vbParts.length === 4 && vbParts[2] > 0 && vbParts[3] > 0) {
         var ar = vbParts[2] / vbParts[3];
-        svg.style.setProperty('width', '100%', 'important');
-        svg.style.setProperty('max-width', '100%', 'important');
-        svg.style.setProperty('height', 'auto', 'important');
-        svg.style.setProperty('aspect-ratio', vbParts[2] + ' / ' + vbParts[3], 'important');
+        fitStyle(svg, 'width', '100%', 'important');
+        fitStyle(svg, 'max-width', '100%', 'important');
+        fitStyle(svg, 'height', 'auto', 'important');
+        fitStyle(svg, 'aspect-ratio', vbParts[2] + ' / ' + vbParts[3], 'important');
         if (ar > 1.15) {
-          svg.style.setProperty('max-height', '400px', 'important');
+          fitStyle(svg, 'max-height', '400px', 'important');
         } else {
-          svg.style.setProperty('max-height', '480px', 'important');
+          fitStyle(svg, 'max-height', '480px', 'important');
         }
       }
     }
@@ -4782,7 +5081,7 @@ export function applyThemeToH5Html(
         var kc = el.children[c];
         if (getComputedStyle(kc).display !== 'none') elemKids.push(kc);
       }
-      if (elemKids.length < 2) continue;
+      if (elemKids.length < 2 || keepDataGrid(el, gridCols, elemKids)) continue;
 
       var r = el.getBoundingClientRect();
       var hasMajorMedia = Boolean(el.querySelector('svg, canvas, .katex'));
@@ -4791,34 +5090,32 @@ export function applyThemeToH5Html(
 
       var avgKidW = r.width / elemKids.length;
       if (avgKidW < 235 || el.scrollWidth > vpW - 10 || gridCols >= 3 || hasMajorMedia) {
-        rememberStyle(el);
         el.setAttribute('data-studio-reflow', '1');
         if (isRowFlex) {
-          el.style.setProperty('flex-direction', 'column', 'important');
+          fitStyle(el, 'flex-direction', 'column', 'important');
         }
         if (isMultiGrid) {
-          el.style.setProperty('grid-template-columns', '1fr', 'important');
+          fitStyle(el, 'grid-template-columns', '1fr', 'important');
         }
-        el.style.setProperty('align-items', 'stretch', 'important');
-        el.style.setProperty('justify-content', 'flex-start', 'important');
-        el.style.setProperty('width', '100%', 'important');
-        el.style.setProperty('max-width', '100%', 'important');
-        el.style.setProperty('height', 'auto', 'important');
-        el.style.setProperty('max-height', 'none', 'important');
-        el.style.setProperty('gap', '12px', 'important');
+        fitStyle(el, 'align-items', 'stretch', 'important');
+        fitStyle(el, 'justify-content', 'flex-start', 'important');
+        fitStyle(el, 'width', '100%', 'important');
+        fitStyle(el, 'max-width', '100%', 'important');
+        fitStyle(el, 'height', 'auto', 'important');
+        fitStyle(el, 'max-height', 'none', 'important');
+        fitStyle(el, 'gap', '12px', 'important');
         for (var kIdx = 0; kIdx < elemKids.length; kIdx++) {
           var child = elemKids[kIdx];
           if (child.matches && child.matches('#sim, .st-canvas') && document.getElementById('alv-seamless-sim-canvas')) {
             continue;
           }
-          rememberStyle(child);
           child.setAttribute('data-studio-reflow', '1');
-          child.style.setProperty('width', '100%', 'important');
-          child.style.setProperty('max-width', '100%', 'important');
-          child.style.setProperty('min-width', '0', 'important');
-          child.style.setProperty('flex', '0 0 auto', 'important');
-          child.style.setProperty('height', 'auto', 'important');
-          child.style.setProperty('max-height', 'none', 'important');
+          fitStyle(child, 'width', '100%', 'important');
+          fitStyle(child, 'max-width', '100%', 'important');
+          fitStyle(child, 'min-width', '0', 'important');
+          fitStyle(child, 'flex', '0 0 auto', 'important');
+          fitStyle(child, 'height', 'auto', 'important');
+          fitStyle(child, 'max-height', 'none', 'important');
         }
       }
     }
@@ -4844,9 +5141,14 @@ export function applyThemeToH5Html(
       if (cs.display === 'none') continue;
       var scrolling = /^(auto|scroll)$/.test(cs.overflowY) && /^(auto|scroll)$/.test(cs.overflowX) &&
         (el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1);
-      if (scrolling) scrollPanels.add(el);
+      // ECharts keeps the previous bitmap size until its ResizeObserver runs.
+      // The host clips the bitmap. Counting it as content during a 960 → 540
+      // switch would shrink the entire stage to the old landscape chart.
+      var chartViewport = el.hasAttribute('_echarts_instance_') &&
+        /^(hidden|clip)$/.test(cs.overflowX) && el.clientWidth > 0;
+      if (scrolling || chartViewport) scrollPanels.add(el);
       var hasDirectContent =
-        scrolling ||
+        scrolling || chartViewport ||
         tag === 'SVG' || tag === 'CANVAS' || tag === 'IMG' || tag === 'TABLE' ||
         (el.classList && el.classList.contains('katex')) ||
         (el.children.length === 0 && (el.textContent || '').trim().length > 0) ||
@@ -4866,6 +5168,81 @@ export function applyThemeToH5Html(
       return { minX: rr.left, minY: rr.top, maxX: rr.right, maxY: rr.bottom };
     }
     return { minX: minX, minY: minY, maxX: maxX, maxY: maxY };
+  }
+
+  // Some models paint beyond their flex box (axis labels or plugin footers).
+  // Fit the complete model above its caption without changing its coordinates.
+  function clearCaption(root) {
+    var caption = root.querySelector('.h5-body > .st-caption:last-child');
+    var art = caption && caption.previousElementSibling;
+    if (!art || !art.matches('.st-canvas,.st-arena,#sim,.st-timeline') ||
+        art.matches('[data-directed-art]') || getComputedStyle(art).scale !== 'none') return;
+    var area = art.getBoundingClientRect(), label = caption.getBoundingClientRect();
+    if (!label.height || label.top < area.top + 90 || label.left >= area.right || label.right <= area.left) return;
+    var bottom = measureContentUnion(art).maxY;
+    if (bottom <= label.top - 4) return;
+    var scale = (label.top - area.top - 8) / (bottom - area.top);
+    if (scale < .6 || scale >= 1) return;
+    art.setAttribute('data-studio-reflow','1');
+    fitStyle(art, 'transform-origin', 'center top', 'important');
+    fitStyle(art, 'scale', scale.toFixed(4), 'important');
+  }
+
+  // A row of independent figures has no .h5-body. Size each drawing
+  // inside its own row instead of fitting three full-width heights as one.
+  function stackPortraitFigures(root, height) {
+    var panels=Array.from(root.children).filter(function(el){ return el.clientHeight>0; });
+    if (panels.length<2 || panels.length>4 || root.querySelector('.h5-body') ||
+        !panels.every(function(el){return el.children.length===1 && el.firstElementChild.matches('svg[viewBox]');})) return;
+    root.setAttribute('data-studio-reflow','1');
+    fitStyle(root,'display','grid','important');
+    fitStyle(root,'grid-template-columns','minmax(0,1fr)','important');
+    fitStyle(root,'grid-template-rows','repeat('+panels.length+',minmax(0,1fr))','important');
+    fitStyle(root,'height',Math.round(height*.88)+'px','important');
+    fitStyle(root,'min-height','0','important');
+    fitStyle(root,'padding','12px','important');
+    panels.forEach(function(panel){
+      [panel,panel.firstElementChild].forEach(function(el){
+        el.setAttribute('data-studio-reflow','1');
+        fitStyle(el,'height','100%','important');
+        fitStyle(el,'min-height','0','important');
+        fitStyle(el,'max-height','100%','important');
+        fitStyle(el,'width','100%','important');
+      });
+    });
+  }
+
+  // Use actual SVG text scale. Increase a short label only if the larger
+  // glyphs still fit the drawing and do not meet a neighbouring label.
+  function fitPortraitLabels(root) {
+    root.querySelectorAll('.h5-body svg[viewBox]').forEach(function(svg){
+      var frame=svg.getBoundingClientRect();
+      if (frame.width<335 || frame.width<frame.height*1.4 || svg.closest('defs,.katex,[data-vendor-viz]')) return;
+      // Auto-sized illustrations and simulation panes can reflow. A
+      // coordinate-locked diagram or arrow label has no spare routing lane.
+      if ((!svg.matches('[data-autofit="1"]') && !svg.closest('.h5-sim-pane')) ||
+          svg.querySelector('[marker-end],[marker-start],[data-relation-edge]')) return;
+      var labels=Array.from(svg.querySelectorAll('text')).filter(function(e){return !e.closest('defs,marker,clipPath,[data-scene-asset]');});
+      if (labels.length<3 || labels.length>48) return;
+      var boxes=labels.map(function(t){return t.getBoundingClientRect();});
+      labels.forEach(function(t,i){
+        var m=t.getScreenCTM(), fs=parseFloat(getComputedStyle(t).fontSize);
+        if (!m || t.children.length || !fs || t.hasAttribute('textLength') || t.textContent.length>40 || Math.abs(m.b)+Math.abs(m.c)>.01) return;
+        var px=Math.abs(m.d)*fs;
+        if (px<7 || px>=13 || boxes[i].height<2) return;
+        var factor=Math.min(1.4,13/px);
+        fitStyle(t,'font-size',(fs*factor).toFixed(2)+'px','important');
+        var b=t.getBoundingClientRect();
+        var collision=boxes.some(function(r,j){
+          return j!==i && r.right>b.left-1 && r.left<b.right+1 && r.top<b.bottom+1 && r.bottom>b.top-1;
+        });
+        if (collision || b.left<frame.left || b.right>frame.right || b.top<frame.top || b.bottom>frame.bottom) {
+          undoFit(t,true); return;
+        }
+        t.setAttribute('data-studio-reflow','1');
+        boxes[i]=b;
+      });
+    });
   }
 
   function fitStage() {
@@ -4891,20 +5268,20 @@ export function applyThemeToH5Html(
       if (isFixedStage169) {
         // OpenMAIC / Remotion-style Fixed Logical Canvas (960x540 -> uniform scale into any 16:9 viewport!)
         // Remember original inline styles + tag data-studio-reflow="1" so live 16:9 -> 9:16 switches cleanly restore portrait reflow!
-        rememberStyle(root);
         root.setAttribute('data-studio-reflow', '1');
         var baseW = 960;
         var baseH = 540;
-        root.style.setProperty('width', baseW + 'px', 'important');
-        root.style.setProperty('height', baseH + 'px', 'important');
-        root.style.setProperty('min-width', '0', 'important');
-        root.style.setProperty('min-height', '0', 'important');
-        root.style.setProperty('max-width', 'none', 'important');
-        root.style.setProperty('max-height', baseH + 'px', 'important');
-        root.style.setProperty('overflow', 'hidden', 'important');
+        fitStyle(root, 'width', baseW + 'px', 'important');
+        fitStyle(root, 'height', baseH + 'px', 'important');
+        fitStyle(root, 'min-width', '0', 'important');
+        fitStyle(root, 'min-height', '0', 'important');
+        fitStyle(root, 'max-width', 'none', 'important');
+        fitStyle(root, 'max-height', baseH + 'px', 'important');
+        fitStyle(root, 'overflow', 'hidden', 'important');
         refreshDynamicCharts();
         // Protect bottom 10.8% subtitle pill zone if any bottom quote/footer reaches past y = 482px on the 960x540 canvas!
         var safeBottomLimit = baseH * 0.892;
+        clearCaption(root);
         var fixedBox = measureContentUnion(root);
         var fixedRootRect = root.getBoundingClientRect();
         var rawBottomInStage = fixedBox.maxY - fixedRootRect.top;
@@ -4928,8 +5305,8 @@ export function applyThemeToH5Html(
         var oy = subGuardRatio < 0.995
           ? Math.max(4, (vpH - baseH * fixedScale) * 0.16)
           : (vpH - baseH * fixedScale) / 2;
-        root.style.setProperty('transform-origin', '0 0', 'important');
-        root.style.setProperty('transform', 'translate(' + ox.toFixed(1) + 'px, ' + oy.toFixed(1) + 'px) scale(' + fixedScale.toFixed(4) + ')', 'important');
+        fitStyle(root, 'transform-origin', '0 0', 'important');
+        fitStyle(root, 'transform', 'translate(' + ox.toFixed(1) + 'px, ' + oy.toFixed(1) + 'px) scale(' + fixedScale.toFixed(4) + ')', 'important');
         if (window.FlowLayout && typeof window.FlowLayout.refresh === 'function') {
           window.FlowLayout.refresh();
         }
@@ -4937,7 +5314,7 @@ export function applyThemeToH5Html(
       }
 
       // Allow overflowing children (e.g. cut-off bottom formula cards) to report true bounds
-      root.style.setProperty('overflow', 'visible', 'important');
+      fitStyle(root, 'overflow', 'visible', 'important');
 
       var hasNativeHybrid = Boolean(
         (root.matches && root.matches('.h5-stage')) ||
@@ -4951,11 +5328,10 @@ export function applyThemeToH5Html(
       var baseH = useCanonicalPortrait ? Math.max(760, Math.round(540 * vpH / Math.max(1, vpW))) : vpH;
       var vpScale = useCanonicalPortrait ? (vpW / baseW) : 1;
       if (useCanonicalPortrait) {
-        rememberStyle(root);
         root.setAttribute('data-studio-reflow', '1');
-        root.style.setProperty('width', baseW + 'px', 'important');
-        root.style.setProperty('max-width', baseW + 'px', 'important');
-        root.style.setProperty('min-height', baseH + 'px', 'important');
+        fitStyle(root, 'width', baseW + 'px', 'important');
+        fitStyle(root, 'max-width', baseW + 'px', 'important');
+        fitStyle(root, 'min-height', baseH + 'px', 'important');
       }
 
       var portraitFontTargets = [];
@@ -4963,6 +5339,8 @@ export function applyThemeToH5Html(
         applyPortraitReflow(root, baseW);
       } else if (isPortrait && hasNativeHybrid) {
         polishPortraitHybrid(root, baseW);
+        stackPortraitFigures(root,baseH);
+        fitPortraitLabels(root);
         portraitFontTargets = collectPortraitFontTargets(root);
         applyPortraitFontFloor(root, portraitFontTargets, 2);
         decollidePortraitAbsoluteOverlays(root.querySelector('.h5-body') || root);
@@ -4982,6 +5360,7 @@ export function applyThemeToH5Html(
       var safeW = Math.max(100, baseW - padX * 2);
       var safeH = Math.max(100, baseH - padTop - subtitleReserve);
 
+      clearCaption(root);
       // Measure true rendered union bounding box of content
       var box = measureContentUnion(root);
       var contentW = Math.max(1, box.maxX - box.minX);
@@ -5057,7 +5436,7 @@ export function applyThemeToH5Html(
         return;
       }
 
-      var maxScale = portraitUndersized ? (hasNativeHybrid ? 1.06 : 1.22) : 1;
+      var maxScale = portraitUndersized ? 1.22 : 1;
       var fitScale = Math.min(maxScale, safeW / contentW, safeH / contentH);
       fitScale = Math.max(0.42, fitScale);
       var finalScale = fitScale * vpScale;
@@ -5129,6 +5508,40 @@ export function applyThemeToH5Html(
   var _SVG_SHAPES_SEL = 'circle, ellipse, foreignObject, image, line, path, polygon, polyline, rect, text, use';
   var _SVG_DEFS_SEL = 'clipPath, defs, marker, mask, pattern, symbol';
 
+  // Separate a simple, static SVG label from a mounted illustration. Keep
+  // coordinates and transforms on the drawing intact, including during seeking.
+  function clearSpriteLabels(svg) {
+    var assets = Array.from(svg.querySelectorAll('[data-scene-asset]'));
+    if (!assets.length || assets.length > 64) return;
+    var labels = Array.from(svg.querySelectorAll('text')).filter(function(e) {
+      return !e.closest('defs,marker,clipPath,[data-scene-asset]') && e.ownerSVGElement===svg;
+    });
+    if (labels.length > 120) return;
+    var sprites = assets.map(function(e){return e.getBoundingClientRect();});
+    var frame = svg.getBoundingClientRect();
+    labels.forEach(function(e) {
+      if (e.children.length || e.hasAttribute('dy') || e.hasAttribute('transform') || e.style.transform) return;
+      var m=e.getScreenCTM(), r=e.getBoundingClientRect();
+      if (!m || m.d<=0 || Math.abs(m.b)+Math.abs(m.c)>.001 || r.height<2) return;
+      function near(b) {
+        return b.width && b.height && Math.min(b.right,r.right)-Math.max(b.left,r.left)>2;
+      }
+      var hits=sprites.filter(function(b){
+        return near(b) && b.height<frame.height*.45 && Math.min(b.bottom,r.bottom)-Math.max(b.top,r.top)>r.height*.25;
+      });
+      if (!hits.length) return;
+      var obstacles=sprites.concat(labels.filter(function(l){return l!==e;}).map(function(l){return l.getBoundingClientRect();})).filter(near);
+      var gap=r.height*.23;
+      var offsets=[];
+      hits.forEach(function(b){offsets.push(b.top-r.bottom-gap,b.bottom-r.top+gap);});
+      offsets.sort(function(a,b){return Math.abs(a)-Math.abs(b);});
+      var shift=offsets.find(function(d){
+        return Math.abs(d)<r.height*3 && r.top+d>=frame.top && r.bottom+d<=frame.bottom &&
+          !obstacles.some(function(b){return b.top<r.bottom+d+gap*.8 && b.bottom>r.top+d-gap*.8;});
+      });
+      if (shift) e.setAttribute('dy',(shift/m.d).toFixed(3));
+    });
+  }
   function autoFitSvg(svgEl, opts) {
     try {
       if (!svgEl || svgEl.tagName.toLowerCase() !== 'svg') return false;
@@ -5148,6 +5561,30 @@ export function applyThemeToH5Html(
       var invCtm;
       try { invCtm = rootCtm.inverse(); } catch (_) { return false; }
 
+      clearSpriteLabels(svgEl);
+      // A bar may enter from far outside its clip. Its offscreen animation
+      // must not shrink the illustration. Reserve the full clip throughout
+      // playback, including when the revealed area is still zero.
+      var clipBounds = new Map();
+      function clipFrame(group) {
+        if (clipBounds.has(group)) return clipBounds.get(group);
+        clipBounds.set(group, null);
+        var ref = group.getAttribute('clip-path') || '';
+        if (ref.indexOf('url(#') !== 0 || !ref.endsWith(')')) return null;
+        var clip = svgEl.ownerDocument.getElementById(ref.slice(5,-1));
+        if (!clip || clip.localName !== 'clipPath' || clip.getAttribute('clipPathUnits') === 'objectBoundingBox'
+            || clip.hasAttribute('transform') || clip.childElementCount !== 1) return null;
+        var r = clip.firstElementChild;
+        if (r.localName !== 'rect' || r.hasAttribute('transform')) return null;
+        var m = group.getScreenCTM();
+        if (!m || m.b || m.c || m.a<=0 || m.d<=0) return null;
+        var width = r.width.baseVal.value*m.a, height = r.height.baseVal.value*m.d;
+        if (!width || !height) return null;
+        var left = r.x.baseVal.value*m.a+m.e, top = r.y.baseVal.value*m.d+m.f;
+        var bounds = {left:left, top:top, right:left+width, bottom:top+height, width:width, height:height};
+        clipBounds.set(group,bounds);
+        return bounds;
+      }
       var minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
       var counted = 0;
       for (var i = 0; i < shapes.length; i++) {
@@ -5155,7 +5592,8 @@ export function applyThemeToH5Html(
         if (sh.closest && sh.closest(_SVG_DEFS_SEL)) continue;
         var cs = getComputedStyle(sh);
         if (cs.display === 'none' || cs.visibility === 'hidden') continue;
-        var rect = sh.getBoundingClientRect();
+        var clipped = sh.closest('g[clip-path]');
+        var rect = (clipped && clipFrame(clipped)) || sh.getBoundingClientRect();
         if (!rect.width && !rect.height) continue;
         var stroke = cs.stroke === 'none' ? 0 : (parseFloat(cs.strokeWidth) || 0) / 2;
         var shCtm = stroke && cs.vectorEffect !== 'non-scaling-stroke' && sh.getScreenCTM ? sh.getScreenCTM() : null;
@@ -5188,6 +5626,31 @@ export function applyThemeToH5Html(
         counted++;
       }
       if (!counted || !Number.isFinite(minX) || maxX <= minX || maxY <= minY) return false;
+      // Reserve the authored animation range for repeated movable objects
+      // (counting pieces, moving bars). Fitting the first frame alone can
+      // send the last pieces outside the portrait viewport after a seek.
+      if (window.innerHeight > window.innerWidth && counted >= 5) {
+        var orig = (svgEl.getAttribute('data-orig-viewbox') || '').trim().split(/[ ,]+/).map(Number);
+        if (orig.length === 4 && orig[2] > 0 && orig[2] <= (maxX-minX) * 1.45 &&
+            svgEl.querySelectorAll('rect[x],circle[cx]').length >= 5) {
+          // Aligned tracks already bound every value on a horizontal scale.
+          // Reserving their authored outer gutter again shrinks portrait charts.
+          var tracks=Array.from(svgEl.querySelectorAll('rect[x][width][height]')).filter(function(e){
+            var w=Number(e.getAttribute('width')), h=Number(e.getAttribute('height'));
+            return !e.closest('defs,clipPath,mask') && w>=orig[2]*.6 && h>0 && w>4*h;
+          });
+          var aligned=tracks.some(function(a,i){
+            return tracks.slice(i+1).some(function(b){
+              return a.getAttribute('x')===b.getAttribute('x') && a.getAttribute('width')===b.getAttribute('width')
+                && a.getAttribute('y')!==b.getAttribute('y');
+            });
+          });
+          if (!aligned || svgEl.querySelector('animateMotion,animateTransform,animate[attributeName="x"]')) {
+            minX = Math.min(minX, orig[0]);
+            maxX = Math.max(maxX, orig[0]+orig[2]);
+          }
+        }
+      }
       var rawW = maxX - minX;
       var rawH = maxY - minY;
       var pad = (opts && typeof opts.padding === 'number')
@@ -5213,7 +5676,9 @@ export function applyThemeToH5Html(
         var refitTimer = null;
         var obs = new MutationObserver(function() {
           if (!svgEl.isConnected) return;
-          if (refitTimer) clearTimeout(refitTimer);
+          // Continuous GSAP x/y updates must not postpone fitting until
+          // playback stops. Coalesce mutations without starving refits.
+          if (refitTimer) return;
           refitTimer = setTimeout(function() {
             refitTimer = null;
             if (svgEl.isConnected) autoFitSvg(svgEl, opts);
@@ -5260,15 +5725,19 @@ export function applyThemeToH5Html(
   } else {
     scheduleFit();
   }
-  var resizeTimer = null;
-  window.addEventListener('resize', function() {
+  var resizeTimer = null, fitFrame = 0;
+  function onViewportChange() {
     clearTimeout(resizeTimer);
-    resizeTimer = setTimeout(fitStage, 60);
-  });
-  window.addEventListener('message', function(e) {
-    if (e && e.data && e.data.type === 'studio-refit') {
+    cancelAnimationFrame(fitFrame);
+    fitFrame = requestAnimationFrame(function() {
       fitStage();
-    }
+      // The first pass may have restacked chart panels and changed their size.
+      resizeTimer = setTimeout(function(){ autoFitAllSvgs(); fitStage(); }, 80);
+    });
+  }
+  window.addEventListener('resize', onViewportChange);
+  window.addEventListener('message', function(e) {
+    if (e && e.data && e.data.type === 'studio-refit') onViewportChange();
   });
 })();
 </script>`;
@@ -5395,7 +5864,8 @@ export function applyThemeToH5Html(
     background-image: ${opts?.cinemaShell ? 'none' : surfaceBgImage} !important;
     background-size: ${opts?.cinemaShell ? 'auto' : surfaceBgSize} !important;
   }
-  svg[viewBox] { max-width: 100%; max-height: 100%; }
+  /* A fallback must not override the author's own size budget for labels and captions. */
+  :where(svg[viewBox]) { max-width: 100%; max-height: 100%; }
   .w-full { width: 100%; } .h-full { height: 100%; }
   .max-w-5xl { max-width: 1024px; } .max-w-4xl { max-width: 896px; }
   .flex { display: flex; } .flex-col { flex-direction: column; }
@@ -5453,7 +5923,7 @@ export function applyThemeToH5Html(
     font-size: clamp(10px, 1.3vmin, 12px);
     font-weight: 800;
     letter-spacing: 0.07em;
-    text-transform: uppercase;
+    text-transform: none;
     border: 1px solid ${theme.accent}66;
     background: ${theme.accent}20;
     color: ${theme.accent};
@@ -5968,12 +6438,12 @@ export function applyThemeToH5Html(
       .st-hero-grid,
       .st-workbench,
       .st-anchors {
-        grid-template-columns: 1fr !important;
-        gap: 16px !important;
+        grid-template-columns: 1fr;
+        gap: 16px;
       }
       .st-arena:has(> :nth-child(2)) {
-        grid-template-columns: 1fr !important;
-        gap: 14px !important;
+        grid-template-columns: 1fr;
+        gap: 14px;
       }
       .st-hero-num {
         font-size: 52px;
@@ -5985,21 +6455,21 @@ export function applyThemeToH5Html(
         font-size: 15.5px;
       }
       .st-triptych {
-        display: grid !important;
-        grid-template-columns: 1fr !important;
-        flex-direction: column !important;
-        gap: 12px !important;
-        width: 100% !important;
+        display: grid;
+        grid-template-columns: 1fr;
+        flex-direction: column;
+        gap: 12px;
+        width: 100%;
       }
       .st-triptych > .st-panel {
-        width: 100% !important;
-        min-width: 0 !important;
-        padding: 12px 14px !important;
+        width: 100%;
+        min-width: 0;
+        padding: 12px 14px;
       }
       .st-triptych > .st-panel svg {
-        max-height: 112px !important;
-        width: auto !important;
-        max-width: 100% !important;
+        max-height: 112px;
+        width: auto;
+        max-width: 100%;
       }
       .st-panel:has(.st-panel-viz) {
         display: grid;
@@ -6176,8 +6646,106 @@ export function applyThemeToH5Html(
   .st-hero-grid, .st-workbench {
     align-items: safe center !important;
   }
+  /* A return shot answers the opening question. If it pairs a standalone
+     illustration with a worked panel, read the illustration first. Never
+     reorder steps, controls or two sides of a like-for-like comparison. */
+  body[data-director-version="2"][data-lecture-shot$=" return"]
+    .st-canvas > div:first-child:is(:only-child,:has(+ .st-caption:last-child)):has(> div:first-child > [data-cue]:not(:first-child)):not(:has(button,input,select,[data-step],[data-learning-phase]))
+    > div:nth-child(2):last-child:has(> svg[viewBox]:only-child) {
+      order: -1;
+  }
+  /* A compact rule under a demo tends to make two narrow, centred
+     slides in succession. Let the takeaway occupy its own column on wide
+     screens and retain the reading order in a single column on phones. */
+  @media (min-aspect-ratio: 4/3) {
+    body[data-director-version="2"][data-lecture-shot$=" return"]
+      .st-canvas:has(> [data-cue]:first-child + [data-cue]:last-child > span[data-color-role]):not(:has(input,button,select)) {
+      display: grid !important;
+      grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr) !important;
+      align-items: safe center !important;
+      gap: 24px !important;
+    }
+  }
+  /* Generated two-panel layouts can set a centred auto row with higher
+     specificity. Reserve the calculation's height before sizing its plot,
+     even when an animated SVG changes its intrinsic ratio during seek. */
+  @media (min-aspect-ratio: 1/1) {
+    html body .h5-stage[data-shell] .h5-body > .st-hero-grid:has(> .st-hero-proof > :not(:first-child):last-child > svg[viewBox]:only-child) {
+      grid-template-rows: minmax(0,1fr) !important;
+      align-items: safe center !important;
+    }
+    .st-hero-grid > .st-hero-proof:has(> :not(:first-child):last-child > svg[viewBox]:only-child) {
+      align-self: stretch;
+      min-height: 0;
+    }
+    .st-hero-proof > :not(:first-child):last-child:has(> svg[viewBox]:only-child) {
+      min-height: 0;
+      flex: 0 1 auto;
+    }
+    .st-hero-proof > :not(:first-child):last-child > svg[viewBox]:only-child {
+      max-height: 100% !important;
+    }
+  }
   .st-arena {
     min-height: 0 !important;
+  }
+  /* A wrapped diagram can retain its intrinsic height after the main
+     region shrinks for the caption. Constrain the single artwork wrapper
+     rather than scaling down the whole stage or clipping its label. */
+  .h5-body:has(> .st-caption) > .st-canvas:has(> div:only-child > svg[viewBox]:only-child) {
+    padding-block: 0 !important;
+  }
+  .h5-body:has(> .st-caption) > .st-canvas > div:only-child:has(> svg[viewBox]:only-child),
+  .h5-body:has(> .st-caption) > .st-canvas > div:only-child > svg[viewBox]:only-child {
+    height: 100% !important;
+    min-height: 0 !important;
+    max-height: 100% !important;
+  }
+  /* A centred flex column can shrink to the chart's intrinsic canvas width
+     when the split stacks on phones. Stretch its panel, leaving the plot's
+     own max-width, aspect and ResizeObserver in control. */
+  @media (orientation: portrait) {
+    /* An old landscape canvas sets a grid item's automatic minimum to
+       the previous pixel width. Let the grid shrink before chart.resize(). */
+    .h5-body :is(div,section,article,aside):has([_echarts_instance_]),
+    .h5-body [_echarts_instance_] {
+      min-width: 0 !important;
+    }
+    .h5-body div:has(> div:only-child > [_echarts_instance_]) {
+      align-self: stretch;
+    }
+  }
+  /* A caption in the adjacent column is not a bottom boundary.
+     A short conjugation board has space for examples on their own row. */
+  @media (min-aspect-ratio: 1 / 1) {
+    .h5-sim-pane:has(.lv-conj-list) > div:has(> .lv-root) {
+      display:flex !important; flex-direction:column; justify-content:center;
+    }
+    .h5-sim-pane .lv-root:has(.lv-conj-list):not(:has(.lv-conj-row:nth-child(4))) {
+      zoom: 1 !important;
+    }
+    .h5-sim-pane .lv-root:not(:has(.lv-conj-row:nth-child(4))) .lv-conj-row {
+      grid-template-columns:minmax(0,1fr) auto minmax(0,1fr) !important;
+      gap:6px !important; padding:9px 12px !important;
+    }
+    .h5-sim-pane .lv-root:not(:has(.lv-conj-row:nth-child(4))) .lv-conj-ex {
+      grid-column:1/-1; font-size:16px !important; text-align:center;
+    }
+  }
+  /* The legend and the plot share the space above the caption. Reserve
+     the legend's natural height, then fit the SVG into what remains. */
+  @media (min-aspect-ratio: 1 / 1) {
+    .h5-body:has(> .st-caption) > .st-canvas > div:only-child:has(> div:first-child + svg[viewBox]:last-child) {
+      display: flex !important;
+      flex-direction: column !important;
+      min-height: 0 !important;
+      height: 100% !important;
+    }
+    .h5-body:has(> .st-caption) > .st-canvas > div:only-child > div:first-child + svg[viewBox]:last-child {
+      flex: 1 1 0% !important;
+      min-height: 0 !important;
+      height: 0 !important;
+    }
   }
   /* Keep bottom .st-caption breathing cleanly below tall split-contrast-arena SVGs */
   .h5-body:has(> .st-caption) > .st-arena > svg,
@@ -6222,9 +6790,10 @@ export function applyThemeToH5Html(
     border-top: none !important;
     padding-top: 0 !important;
     margin-bottom: 0 !important;
-    border-bottom: 1px solid ${theme.isDark ? 'rgba(148,163,184,0.18)' : 'rgba(15,23,42,0.12)'} !important;
-    padding-bottom: 8px !important;
   }
+  .h5-stage .h5-header,
+  .h5-stage .h5-hdr,
+  .h5-hdr, .h5-header,
   .h5-stage[data-header-style="clean"] .h5-hdr,
   .h5-stage[data-shell="split-contrast-arena"] .h5-hdr,
   .h5-stage[data-shell="frameless-canvas"] .h5-hdr,
@@ -6271,11 +6840,13 @@ export function applyThemeToH5Html(
     font-size: 12px !important;
     line-height: 1.32 !important;
   }
+  /* Letter case carries meaning in units, symbols and genotypes. */
+  .h5-stage .h5-badge { text-transform: none !important; }
   :where(.h5-badge) {
     font-size: clamp(10px, 1.35vmin, 12px);
     font-weight: 800;
     letter-spacing: 0.08em;
-    text-transform: uppercase;
+    text-transform: none;
   }
   :where(.h5-title) {
     font-size: clamp(23px, 3.3vmin, 29px);
@@ -6655,6 +7226,19 @@ export function applyThemeToH5Html(
       justify-content: safe center;
       gap: 18px;
     }
+    /* A single composition can stack an SVG and a decision row. Reserve
+       room for its siblings before measuring the outer stage. */
+    .st-arena > div:only-child:has(> svg[data-autofit] ~ div) {
+      min-height:0;
+      max-height:100%;
+    }
+    .st-arena > div:only-child > svg[data-autofit]:has(~ div) {
+      min-height:0;
+      flex-shrink:1;
+    }
+    .st-arena > div:only-child > svg[data-autofit] ~ div { flex-shrink:0; }
+    .st-timeline:has(> div > .lv-card) > div:has(> .lv-card) { min-height:0 !important; flex:1 1 0%; }
+    .st-timeline > div > .lv-card { max-height:100%; }
     .h5-stage[data-shell="split-contrast-arena"] .h5-body {
       display: flex !important;
       flex-direction: column !important;
@@ -7265,7 +7849,8 @@ export function applyThemeToH5Html(
     themedHtml = `${themedHtml}${combinedHeadCss}`;
   }
 
-  const endScripts = `${contrastGuardScript}${responsiveFitScript}`;
+  const motion = opts?.cinemaShell ? '' : lectureMotionScript(safeHtml,opts?.beatDurationMs);
+  const endScripts = `${contrastGuardScript}${responsiveFitScript}${motion}`;
   // Tag aspect ratio & art style attributes for diagnostics/tests
   const artAttr = opts?.artStyleId ? ` data-art-style="${opts.artStyleId}"` : '';
   themedHtml = themedHtml.replace(
@@ -7608,10 +8193,7 @@ export function sanitizeBeats(
         h5Html: typeof b.h5Html === 'string' && b.h5Html.trim() ? sanitizeH5Html(b.h5Html) : undefined,
         h5TemplateId: typeof b.h5TemplateId === 'string' ? b.h5TemplateId : undefined,
         imageQuery: typeof b.imageQuery === 'string' && b.imageQuery.trim() ? b.imageQuery.trim().slice(0, 140) : undefined,
-        imageSource:
-          b.imageSource === 'upload' || b.imageSource === 'wikimedia' || b.imageSource === 'ai-generated'
-            ? b.imageSource
-            : undefined,
+        imageSource: photoSourceFromId(b.assetId, b.imageSource),
         archetypeId: typeof b.archetypeId === 'string' ? b.archetypeId : undefined,
         sceneKind,
         layoutRhythm,
@@ -8292,7 +8874,9 @@ export function sanitizeH5Html(rawHtml: string): string {
   }
   function autoFitPortraitStage() {
     try {
-      if (window.innerWidth >= window.innerHeight) return;
+      // The Studio renderer already fits the logical stage. A second CSS
+      // zoom changes its measured width and shrinks every label twice.
+      if (window.innerWidth >= window.innerHeight || window.__studioRefit) return;
       var stage = document.querySelector('.h5-stage');
       if (!stage) return;
       stage.style.zoom = '';
@@ -8303,31 +8887,8 @@ export function sanitizeH5Html(rawHtml: string): string {
       }
     } catch (_) {}
   }
-  function polishArrowMarkers() {
-    if (document.body && document.body.hasAttribute('data-dsl-skin')) return;
-    document.querySelectorAll('svg marker').forEach(function(mk) {
-      try {
-        var refX = parseFloat(mk.getAttribute('refX') || '0');
-        var vb = (mk.getAttribute('viewBox') || '').trim().split(/[\s,]+/).map(parseFloat);
-        var path = mk.querySelector('path, polygon');
-        if (!path || !Number.isFinite(refX) || refX >= 6.5) return;
-        var vbW = vb.length === 4 && vb[2] >= 8 && vb[2] <= 12 ? vb[2] : 10;
-        if (vbW >= 8 && vbW <= 12) {
-          mk.setAttribute('refX', '7.0');
-          var id = mk.getAttribute('id');
-          if (id) {
-            document.querySelectorAll('[marker-end*="#' + id + '"], .flow-path').forEach(function(p) {
-              if ((p.getAttribute('stroke-linecap') || '') === 'round') {
-                p.setAttribute('stroke-linecap', 'butt');
-              }
-            });
-          }
-        }
-      } catch (_) {}
-    });
-  }
   window.addEventListener('DOMContentLoaded', function() {
-    setTimeout(function() { polishArrowMarkers(); autoFitSvgNodeBoxes(); autoFitPortraitStage(); }, 60);
+    setTimeout(function() { autoFitSvgNodeBoxes(); autoFitPortraitStage(); }, 60);
   });
   window.addEventListener('load', function() {
     setTimeout(function() { autoFitSvgNodeBoxes(); autoFitPortraitStage(); }, 140);

@@ -131,7 +131,9 @@ function measuredQuantities(text: string) {
   const powers: Record<string, number> = {km:3,m:0,dm:-1,cm:-2,mm:-3};
   return Array.from(preservedCase.matchAll(pattern), match=>{
     const decimal=match[1].replace(',', '.');
-    const unit=(match[2].replace(/\s+/g,' ')+(match[3]||'').replace(/\s+/g,'')).toLowerCase();
+    const base=match[2].replace(/\s+/g,' ').toLowerCase();
+    const alias:Record<string,string>={vôn:'v',volt:'v',ohm:'ω',miligiây:'ms','mili giây':'ms'};
+    const unit=(alias[base] || base)+(match[3]||'').replace(/\s+/g,'').toLowerCase();
     const label=decimal+' '+unit;
     const metric=/^(km|dm|cm|mm|m)(²|³|\^2|\^3)?$/.exec(unit);
     if (!metric) return {key:Number(decimal)+' '+unit,unit,label};

@@ -25,6 +25,7 @@ it.skipIf(process.env.H5_VISUAL_REGRESSION !== '1')('compares actual themed spec
   expect(await verify('#00848a')).toEqual([]);
   for (const wrong of [
     await verify('#11848a'),
+    await verify('#00848a', "document.querySelector('[data-wcag-grade]').textContent='ĐẠT AAA';"),
     await verify('#00848a', "if(p===.5)document.querySelector('[data-wcag-ratio]').textContent='7:1';"),
     await verify('#00848a', "document.querySelector('[data-design-pair]').style.background='#eee';")
   ]) expect(wrong.map(i=>i.viewport)).toEqual(expect.arrayContaining(['16:9','9:16']));

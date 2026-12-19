@@ -81,7 +81,7 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    return NextResponse.json({error:'Xuất bài giảng cần projectId và phiên bản đã duyệt. Hãy dùng xuất MP4 từ dự án.',code:'PROJECT_REQUIRED'},{status:400});
+    return NextResponse.json({error:'Xuất bài giảng cần projectId của bài đã lưu. Hãy dùng xuất MP4 từ dự án.',code:'PROJECT_REQUIRED'},{status:400});
   } catch (err) {
     if (err instanceof LectureNotReadyError) return NextResponse.json({error:err.message,code:'LECTURE_NOT_READY',issues:err.issues},{status:422});
     const msg = err instanceof Error ? err.message : String(err);

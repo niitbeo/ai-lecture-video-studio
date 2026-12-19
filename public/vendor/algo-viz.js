@@ -170,7 +170,7 @@
         'border-left:3px solid transparent;';
       row.innerHTML =
         '<span class="av-gutter" style="width:18px;text-align:right;font-size:var(--av-replay-label,11px);color:' + muted + ';user-select:none;flex-shrink:0">' + (idx + 1) + '</span>' +
-        '<span data-av-line style="white-space:pre-wrap;overflow-wrap:anywhere;min-width:0">' + highlightCodeLine(ln, dark, python) + '</span>';
+        '<span data-av-line style="white-space:pre-wrap;text-wrap:pretty;overflow-wrap:anywhere;min-width:0">' + highlightCodeLine(ln, dark, python) + '</span>';
       codeBody.appendChild(row);
       return row;
     });
@@ -2990,7 +2990,48 @@
     return { setProgress: setProgress, update: setProgress, svg: svg };
   }
 
+
+  function binarySearch(target, {values, key}) {
+    const el=typeof target==='string'?document.querySelector(target):target;
+    if(!el || !Number.isFinite(key) || !Array.isArray(values) || !values.length || values.length>16 ||
+       !values.every((v,i)=>Number.isFinite(v)&&(!i||v>=values[i-1]))) throw new Error('Expected 1–16 sorted values and a numeric key');
+    let lo=0,hi=values.length-1,found=-1;
+    const steps=[];
+    while(lo<=hi){
+      const mid=Math.floor((lo+hi)/2);
+      steps.push({lo,hi,mid});
+      if(values[mid]===key){found=mid;break;}
+      if(values[mid]<key)lo=mid+1;else hi=mid-1;
+    }
+    const row=document.createElement('div'),note=document.createElement('div');
+    row.style.cssText='display:flex;flex-wrap:wrap;gap:5px;justify-content:center';
+    row.setAttribute('data-keep-columns','');
+    note.style.cssText='font:600 19px system-ui;text-align:center;margin-top:20px';
+    const cells=values.map((value,i)=>{
+      const cell=document.createElement('div');
+      cell.style.cssText='white-space:pre;text-align:center;border-radius:6px;padding:8px;min-width:26px;font:600 18px/1.6 monospace';
+      cell.textContent='['+i+']\n'+value; row.append(cell);return cell;
+    });
+    const panel=document.createElement('div');
+    panel.style.cssText='width:100%;min-width:0';
+    panel.append(row,note);
+    el.replaceChildren(panel);
+    function setProgress(p){
+      const t=Math.max(0,Math.min(1,p)),s=steps[Math.min(steps.length-1,Math.floor(t*steps.length))];
+      cells.forEach((c,i)=>{
+        const active=i===s.mid;
+        c.style.background=active?'#0369a1':'#64748b26';
+        c.style.color=active?'white':'inherit';
+        c.style.opacity = (i < s.lo || i > s.hi) ? .35 : 1;
+      });
+      note.textContent=t>.9&&found<0?'Không tìm thấy '+key:
+        'A['+s.mid+'] = '+values[s.mid]+(values[s.mid]===key?' = ':values[s.mid]<key?' < ':' > ')+key;
+    }
+    setProgress(0);return {steps,found,setProgress};
+  }
+
   global.AlgoViz = {
+    binarySearch: binarySearch,
     codeStepper: codeStepper,
     neuralNet: neuralNet,
     arraySort: arraySort,

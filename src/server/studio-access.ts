@@ -23,6 +23,10 @@ async function signingSecret(): Promise<string> {
   catch (err) { if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err; }
   return fs.readFile(file,'utf8');
 }
+export async function embedVersionKey(id: string, contentHash: string): Promise<string> {
+  return crypto.createHmac('sha256', await signingSecret()).update(JSON.stringify(['embed',id,contentHash])).digest('base64url');
+}
+
 export async function signResource(resource: string, lifetimeSec = 3600): Promise<string> {
   const payload = Buffer.from(JSON.stringify({resource,exp:Math.floor(Date.now()/1000)+lifetimeSec})).toString('base64url');
   return `${payload}.${crypto.createHmac('sha256', await signingSecret()).update(payload).digest('base64url')}`;

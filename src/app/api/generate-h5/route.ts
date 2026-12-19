@@ -1,3 +1,6 @@
+import {alternateExplanation} from '@/server/lesson-composition';
+import {diversifyHtmlLayout} from '@/server/layout-alternative';
+import { sceneDurationMs } from '@/core/lesson-timing';
 import {findRenderedPresentationRepeat} from '@/server/presentation-render-audit';
 import { auditEpisodeCompositions, fingerprintH5Composition, findCandidateSvgRepeat, type CompositionFingerprint } from '@/core/visual-composition';
 import { NextRequest, NextResponse } from 'next/server';
@@ -10,14 +13,24 @@ import type { H5RenderMode } from '@/core/scene-dsl-compiler';
 import {
   extractUsedSimEngines,
   renderedTeachingMetadata,
+  redirectRepeatedLayout,
   planEpisodeVisualVariety,
   type BeatVarietyPlan,
 } from '@/core/episode-visual-variety';
 import { resolveChannelDna } from '@/core/channel-dna';
-import { interactionRequirement } from '@/core/teaching-design';
-import { resolveBeatSource, resolveEffectiveGroundingMode } from '@/core/source-grounding';
+import { interactionRequirement, isPrecisionSubjectEngine, teachingSceneContent, requiredTeachingEngine } from '@/core/teaching-design';
+import { resolveBeatSource, isGroundingDocument, resolveEffectiveGroundingMode } from '@/core/source-grounding';
 import { extractRecentSeriesVisualHistory, findSectionById } from '@/core/textbook-outline-parser';
 import { getTextbookSeriesById, recordCompletedSeriesEpisode } from '@/server/series-repository';
+
+// Keep the opening's bespoke layout, but require the same specialist renderer
+// that export checks when the storyboard has actually selected a subject tool.
+function openingEngine(beat:VideoBeat,plan?:BeatVarietyPlan) {
+  if (beat.visualPlan?.visualPrimitive==='custom-svg-metaphor' && !beat.sourceExcerpt) return;
+  const engine=requiredTeachingEngine(plan?.teachingDesign);
+  if (engine && (engine.startsWith('WhiteboardViz.') ||
+    ((beat.visualConcept || beat.animationAction) && isPrecisionSubjectEngine(engine,teachingSceneContent(beat))))) return engine;
+}
 
 export async function POST(req: NextRequest) {
   const body = (await req.json()) as {
@@ -50,6 +63,11 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'Không tìm thấy dự án.' }, { status: 404 });
   }
 
+  const layoutVerification = (beat:VideoBeat,plan?:BeatVarietyPlan)=>({
+    beatDurationMs:beat.durationMs,narration:beat.narration,themeId:project.themeId,checkPortraitFill:true,
+    artStyleId:project.artStyleId,brandPaletteId:project.brandPaletteId,
+    requiredVendorMethod:requiredTeachingEngine(plan?.teachingDesign),
+  });
   const settings = await readStudioSettings();
 
   if (body.mode !== 'suggest-prompts' && !hasConfiguredLiveAiProvider(settings)) {
@@ -88,9 +106,7 @@ export async function POST(req: NextRequest) {
   const uploadedImages = project.assets.filter((a) => a.kind === 'image' && a.dataUrl);
   const groundingMode = resolveEffectiveGroundingMode({
     requestedMode: project.groundingMode,
-    hasTextDocs: project.assets.some(
-      (asset) => !asset.id.startsWith('factsheet_') && Boolean(asset.extractedText?.trim()),
-    ),
+    hasTextDocs: project.assets.some(isGroundingDocument),
   });
   const generationSource = (beat: VideoBeat) => groundingMode === 'open-knowledge'
     ? {sourceExcerpt: beat.sourceExcerpt, fullSourceText: undefined, issues: []}
@@ -103,6 +119,9 @@ export async function POST(req: NextRequest) {
     return uploadedImages.find((a) => a.id === beat.assetId);
   };
 
+  // Layout history can cross disciplines. Never feed unrelated lessons into
+  // subject selection, source grounding, or the stricter visual duplicate gate.
+  const layoutHistory = new Map<string,string>();
   const resolveCrossEpisodeVarietyOpts = async (): Promise<{
     priorEpisodeFamilies?: string[];
     priorEpisodeEngines?: string[];
@@ -120,31 +139,45 @@ export async function POST(req: NextRequest) {
         // Scan the 5 most recent projects across ALL domains (not just exact-string domain matches!)
         // so repetitive cliché metaphors (`balanceScale`, `sankey`, `splitArena`, `venn`, `timeline`)
         // cool down across consecutive lectures even when domain labels vary (e.g., Kế toán vs Tài chính vs Logistics).
-        const recentSlice = others.slice(0, 5);
+        // New projects can all be empty during batch generation. Look past
+        // those drafts so they cannot evict every rendered reference.
+        const recentSlice = others.slice(0, 20);
         const loaded = await Promise.all(recentSlice.map((p) => getProjectById(p.id).catch(() => null)));
         const engines: string[] = [];
         const families: string[] = [];
         const compositions: Array<{beatId:string;fingerprint:CompositionFingerprint}> = [];
         const scenes:Array<{beatId:string;html:string}>=[];
+        let renderedLessons = 0;
         for (const full of loaded) {
-          if (!full) continue;
+          if (!full?.beats?.some(b=>b.h5Html)) continue;
+          if (++renderedLessons > 14) break;
+          // Keep a longer memory for panel geometry only. Distant lessons
+          // must not block the current subject's engines or teaching models.
+          const recent = renderedLessons <= 5;
           const sameSeriesOrDomain = project.seriesId
             ? full.seriesId === project.seriesId
             : full.domain === project.domain;
           const contentBeats = (full.beats || []).filter((b) => b.visualMode !== 'title-card');
-          for (const b of contentBeats.slice(0, 4)) {
+          if (recent) for (const b of contentBeats.slice(0, 4)) {
             if (b.simulationFamily) families.push(b.simulationFamily);
           }
           for (const b of contentBeats) {
-            if (sameSeriesOrDomain && b.h5Html) scenes.push({ beatId: `${full.id}:${b.id}`, html: b.h5Html });
+            if (recent && b.h5Html && (sameSeriesOrDomain || /data-dsl-skin=["']echarts-compare/.test(b.h5Html))) scenes.push({ beatId: `${full.id}:${b.id}`, html: b.h5Html });
             const fingerprint = fingerprintH5Composition(b.h5Html);
-            if (sameSeriesOrDomain && fingerprint) compositions.push({ beatId: `${full.id}:${b.id}`, fingerprint });
+            if (b.h5Html && fingerprint && layoutHistory.size<96) {
+              layoutHistory.set(full.id+':'+b.id,b.h5Html);
+              if (fingerprint.kind==='html-structure') compositions.push({beatId:full.id+':'+b.id,fingerprint});
+            }
+            if (!recent) continue;
+            // Generic HTML shells also repeat across faculties. These are
+            // soft signals only; a matching scientific model is not a veto.
+            if (fingerprint && sameSeriesOrDomain && fingerprint.kind!=='html-structure') compositions.push({ beatId: `${full.id}:${b.id}`, fingerprint });
             for (const eng of extractUsedSimEngines(b.h5Html)) {
               engines.push(eng);
             }
           }
         }
-        return { engines, families, totalOtherCount: others.length, compositions:compositions.slice(-24),scenes:scenes.slice(-12) };
+        return { engines, families, totalOtherCount: others.length, compositions:compositions.slice(0,96),scenes:scenes.slice(0,12) };
       } catch {
         return { engines: [], families: [], totalOtherCount: 0, compositions:[],scenes:[] };
       }
@@ -285,7 +318,10 @@ export async function POST(req: NextRequest) {
         hasUploadedImages: uploadedImages.length > 0,
         groundingMode,
         sourceExcerpt: source.sourceExcerpt,
+        lessonPrompt: groundingMode === 'open-knowledge' ? project.prompt : undefined,
         fullSourceText: source.fullSourceText,
+        openingEngine: isAutoOpeningBeat ? openingEngine(beat,varietyPlan) : undefined,
+        sequence: project.beats,
         beatIndex,
         totalBeats: project.beats.length,
         h5Mode: (isAutoOpeningBeat ? 'opening-intro' : 'standard') as 'opening-intro' | 'standard',
@@ -320,7 +356,7 @@ export async function POST(req: NextRequest) {
       const batchVarietyPlans = planEpisodeVisualVariety(liveBeatsForVariety, body.usedDslTemplates ?? [], {
         forbidTechBoxes: episodeDna.forbidTechBoxes,
         domain: project.domain,
-        projectTitle: project.title,
+        lessonPrompt: project.prompt, projectTitle: project.title,
         ...seriesVisOpts,
         preserveAppearance: Boolean(project.brandPaletteId),
       });
@@ -339,26 +375,42 @@ export async function POST(req: NextRequest) {
         const beat = slice[idx];
         if (outcome.status === 'fulfilled') {
           let { res } = outcome.value;
-          const candidatePlan=planEpisodeVisualVariety(liveBeatsForVariety,[],{...seriesVisOpts,domain:project.domain,projectTitle:project.title,regenerateBeatIndex:project.beats.findIndex(b=>b.id===beat.id)})[project.beats.findIndex(b=>b.id===beat.id)];
+          const beatIndex = project.beats.findIndex(b=>b.id===beat.id);
+          const candidatePlan=planEpisodeVisualVariety(liveBeatsForVariety,body.usedDslTemplates??[],{
+            ...seriesVisOpts,domain:project.domain,lessonPrompt:project.prompt,projectTitle:project.title,
+            forbidTechBoxes:episodeDna.forbidTechBoxes,preserveAppearance:Boolean(project.brandPaletteId),regenerateBeatIndex:beatIndex,
+          })[beatIndex];
           const duplicate = findCandidateSvgRepeat(liveBeatsForVariety,{...beat,h5Html:res.h5Html}) || (process.env.VITEST?undefined:await findRenderedPresentationRepeat(res.h5Html,candidatePlan.priorScenes??[],project));
           if (duplicate) {
             totalIn += res.usage.inputTokens; totalOut += res.usage.outputTokens;
             totalCachedIn += res.usage.cachedInputTokens ?? 0; totalThinking += res.usage.thinkingTokens ?? 0;
             totalUsd += res.usage.costUsd; totalVnd += res.usage.costVnd;
             try {
-              const beatIndex = project.beats.findIndex(b=>b.id===beat.id);
-              const freshPlan = planEpisodeVisualVariety(liveBeatsForVariety,body.usedDslTemplates??[],{...seriesVisOpts,domain:project.domain,projectTitle:project.title,forbidTechBoxes:episodeDna.forbidTechBoxes,preserveAppearance:Boolean(project.brandPaletteId),regenerateBeatIndex:beatIndex})[beatIndex];
-              res = await runBeatWithRetry(beat,beatIndex,freshPlan,seriesVisOpts.nextSeriesEpisode);
-              if (findCandidateSvgRepeat(liveBeatsForVariety,{...beat,h5Html:res.h5Html})) {
+              const freshPlan=candidatePlan;
+              const retry = redirectRepeatedLayout(freshPlan,res.h5Html);
+              const suggestion=alternateExplanation('pattern' in duplicate ? duplicate.pattern : undefined);
+              res = await runBeatWithRetry(beat,beatIndex,{
+                ...retry, varietyPromptVi:retry.varietyPromptVi+' '+suggestion,
+                teachingDesign:retry.teachingDesign && {...retry.teachingDesign,directiveVi:retry.teachingDesign.directiveVi+' '+suggestion},
+              },seriesVisOpts.nextSeriesEpisode);
+              if (findCandidateSvgRepeat(liveBeatsForVariety,{...beat,h5Html:res.h5Html}) ||
+                  (!process.env.VITEST && await findRenderedPresentationRepeat(res.h5Html,freshPlan.priorScenes??[],project))) {
                 totalIn += res.usage.inputTokens; totalOut += res.usage.outputTokens;
                 totalCachedIn += res.usage.cachedInputTokens ?? 0; totalThinking += res.usage.thinkingTokens ?? 0;
                 totalUsd += res.usage.costUsd; totalVnd += res.usage.costVnd;
-                throw new Error('Sau một lượt sửa, cấu trúc trình bày vẫn lặp cảnh khác trong cùng đợt sinh; cần duyệt lại.');
+                throw new Error('Sau một lượt sửa, cấu trúc trình bày vẫn lặp cảnh khác trong cùng đợt sinh. Hãy dựng lại cảnh.');
               }
             } catch (error) {
               failedBeats.push({beatId:beat.id,title:beat.title,error:String(error)});
               continue;
             }
+          }
+          if (!duplicate && !candidatePlan.continuityFromBeatId) {
+            res=await diversifyHtmlLayout(res,candidatePlan,
+              next=>runBeatWithRetry(beat,beatIndex,next,seriesVisOpts.nextSeriesEpisode),
+              async html=>findCandidateSvgRepeat(liveBeatsForVariety,{...beat,h5Html:html}) ||
+                (!process.env.VITEST && await findRenderedPresentationRepeat(html,candidatePlan.priorScenes??[],project)),
+              layoutVerification(beat,candidatePlan),layoutHistory);
           }
           const tplId = res.compiledFromDsl ? `dsl:${res.compiledFromDsl}` : 'ai-generated';
           generatedMap.set(beat.id, {
@@ -441,6 +493,7 @@ export async function POST(req: NextRequest) {
           visualMode: 'h5-scene' as const,
           sourceExcerpt: batchSources.get(b.id)?.sourceExcerpt,
           h5Html: gen.h5Html,
+          durationMs: sceneDurationMs(b.durationMs, gen.h5Html),
           h5TemplateId: gen.h5TemplateId,
           simulationFamily: gen.simulationFamily,
           stageShell: gen.stageShell,
@@ -510,7 +563,7 @@ export async function POST(req: NextRequest) {
     const episodeVarietyPlans = planEpisodeVisualVariety(mergedBeatsForVariety, body.usedDslTemplates ?? [], {
       forbidTechBoxes: episodeDna.forbidTechBoxes,
       domain: project.domain,
-      projectTitle: project.title,
+      lessonPrompt: project.prompt, projectTitle: project.title,
       regenerateBeatIndex: beatIdx,
       ...singleSeriesVisOpts,
       preserveAppearance: Boolean(project.brandPaletteId),
@@ -565,7 +618,10 @@ export async function POST(req: NextRequest) {
       hasUploadedImages: uploadedImages.length > 0,
       groundingMode,
       sourceExcerpt: source.sourceExcerpt,
+      lessonPrompt: groundingMode === 'open-knowledge' ? project.prompt : undefined,
       fullSourceText: source.fullSourceText,
+      openingEngine: isEffectiveOpeningIntro ? openingEngine(beat,episodeVarietyPlans[beatIdx]) : undefined,
+      sequence: project.beats,
       beatIndex: beatIdx,
       totalBeats: project.beats.length,
       h5Mode: (isEffectiveOpeningIntro ? 'opening-intro' : 'standard') as 'opening-intro' | 'standard',
@@ -592,6 +648,10 @@ export async function POST(req: NextRequest) {
       res = await aiGenerationQueue.enqueue(() => generateH5SceneWithSettings(settings, singleInput));
     }
 
+    res=await diversifyHtmlLayout(res,singleVarietyPlan,
+      next=>aiGenerationQueue.enqueue(()=>generateH5SceneWithSettings(settings,{...singleInput,varietyPlan:next})),
+      async html=>!process.env.VITEST && await findRenderedPresentationRepeat(html,singleVarietyPlan?.priorScenes??[],project),
+      layoutVerification(beat,singleVarietyPlan),layoutHistory);
     const templateTag =
       isEffectiveOpeningIntro
         ? 'ai-opening-intro'
@@ -624,6 +684,7 @@ export async function POST(req: NextRequest) {
             visualMode: 'h5-scene' as const,
             sourceExcerpt: source.sourceExcerpt,
             h5Html: res.h5Html,
+            durationMs: sceneDurationMs(b.durationMs, res.h5Html),
             h5TemplateId: templateTag,
             ...renderedTeachingMetadata(res.h5Html,templateTag),
           }

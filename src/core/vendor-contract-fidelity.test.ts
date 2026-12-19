@@ -20,3 +20,13 @@ it('reports over-capacity or unreadable items instead of silently treating the s
  expect(normalize({left:{points:['1','2','3','4','5']}}).errors.join(' ')).toContain('vượt giới hạn 4');
  expect(normalize({left:{items:[{unexpected:'source'}]}}).errors.join(' ')).toContain('không có nhãn');
 });
+it('spaces default plot ticks without overwriting teacher-specified scales or changing coordinates',()=>{
+  const context={window:{MathViz:{createAxes2D:(_host:string,options:object)=>options}}};
+  const html=applyThemeToH5Html('<html><head></head><body><script>MathViz.createAxes2D("#host",{});</script></body></html>','cream-editorial',{mathVendorBaseUrl:'http://localhost:3100/vendor'});
+  vm.runInNewContext(html.match(/<script id="alv-vendor-contract-guard">([\s\S]*?)<\/script>/)![1],context);
+  const options=Object.freeze({xRange:[0,1.5],yRange:[0,100]});
+  const axes=context.window.MathViz.createAxes2D;
+  expect(axes('#host',options)).toEqual({...options,gridStepY:20});
+  expect(axes('#host',{...options,gridStepY:2})).toEqual({...options,gridStepY:2});
+  expect(axes('#host',{...options,showTicks:false})).toEqual({...options,showTicks:false});
+});

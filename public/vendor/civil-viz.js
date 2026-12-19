@@ -1077,7 +1077,83 @@
     return { setProgress: setProgressW, update: setProgressW, updateNode: updateNode, updatePipe: updatePipe };
   }
 
+
+  // Simple span, one downward point load. kN, m. Supports are not fixed ends.
+  function pointLoadBeam(target, {length, load, at, view}) {
+    const el = typeof target === 'string' ? document.querySelector(target) : target;
+    if (!el || ![length,load,at].every(Number.isFinite) || load<=0 || at<=0 || at>=length)
+      throw new Error('pointLoadBeam requires 0 < at < length and load > 0');
+    const right = load * at / length, left = load - right;
+    const x = 60 + 480*at/length;
+    const fmt = n=>Number(n.toPrecision(4)).toLocaleString('vi-VN',{maximumSignificantDigits:4});
+    const freeBody = view === 'freeBody';
+    // Once the reactions are solved, a vertical force balance needs a
+    // common force scale. Keep the support geometry for the earlier views.
+    const title = el.closest('.h5-stage')?.querySelector('.h5-title, h1')?.textContent || '';
+    // The structured board appends dimensions in beam coordinates. Only
+    // infer a different view for free-standing diagrams.
+    const standalone = !el.closest('[data-responsive-board]');
+    if (standalone && (view === 'balance' || (!freeBody && view !== 'setup' &&
+        /(?:cân bằng|tổng)\s+(?:các\s+)?lực\s+(?:theo\s+)?(?:phương\s+)?(?:thẳng\s+)?đứng|vertical force balance/iu.test(title)))) {
+      const force = (cx, value, sign, name, color) => {
+        const y=sign<0 ? 94 : 314;
+        const span=220*value/load, end=y-sign*span;
+        const head=Math.min(14,span*.45);
+        return `<g ${sign<0?'data-force':'data-reaction'}>
+          <text x="${cx}" y="62">${name}</text>
+          <path d="M${cx} ${y}V${end}m${-head*.7} ${sign*head}l${head*.7} ${-sign*head}l${head*.7} ${sign*head}" fill="none" stroke="${color}" stroke-width="6" stroke-linejoin="round"/>
+          <text x="${cx}" y="357">${fmt(value)} kN</text></g>`;
+      };
+      el.innerHTML=`<svg role="img" aria-label="Cân bằng lực theo phương đứng" viewBox="0 0 520 420"
+        style="width:100%;height:100%;display:block;font:600 24px system-ui" fill="currentColor" text-anchor="middle">
+        ${force(84,load,-1,'Tải','#ea580c')}
+        ${force(260,left,1,'Ay','#0d9488')}
+        ${force(436,right,1,'By','#0284c7')}
+        <text data-equilibrium x="260" y="401">Ay + By − P = 0</text></svg>`;
+      const stages=el.querySelectorAll('[data-reaction],[data-equilibrium]');
+      const setProgress=p=>stages.forEach((part,i)=>{
+        part.style.opacity=String(Math.max(0,Math.min(1,(p-[.34,.08,.60][i])*5)));
+      });
+      setProgress(0);
+      return {left,right,setProgress};
+    }
+    // Reactions share the applied load's length scale once solved. In the
+    // free-body view they denote unknowns, so label the assumed directions.
+    const reaction = (x,n) => {
+      const tip = freeBody ? 136 : 174;
+      const span = freeBody ? 125 : 76*n/load;
+      const head = Math.min(10, span*.48);
+      return `<g data-reaction stroke="#0d9488" stroke-width="4" fill="none">
+        <path d="M${x} ${tip+span}V${tip}l${-.7*head} ${head}m${.7*head} ${-head}l${.7*head} ${head}"/></g>
+        <text x="${x}" y="285">${freeBody ? (x===60 ? 'V_A' : 'V_B') : fmt(n)+' kN'}</text>`;
+    };
+    el.innerHTML = `<svg role="img" aria-label="Dầm đơn giản chịu lực tập trung" viewBox="0 0 600 300"
+      style="width:100%;height:100%;display:block;font:600 18px system-ui" fill="currentColor" text-anchor="middle">
+      <rect x="60" y="122" width="480" height="12" rx="2"/>
+      ${freeBody ? '' : `<path d="M60 134l-17 25h34Z M540 134l-17 25h34Z" fill="#64748b"/>
+      <circle cx="531" cy="165" r="5"/><circle cx="549" cy="165" r="5"/>`}
+      <text x="29" y="149">A</text><text x="573" y="149">B</text>
+      <g data-force><path d="M${x} 40v76l-8 -12m8 12l8 -12" stroke="#ea580c" stroke-width="5" fill="none"/>
+      <text x="${x}" y="27">${fmt(load)} kN</text></g>
+      <path d="M68 195h464M${x} 188v14" stroke="currentColor" stroke-width="2"/>
+      <text x="300" y="221">${fmt(length)} m</text>
+      <g data-arm><path d="M60 94H${x}" stroke="#0284c7" stroke-width="4"/>
+      <text x="${60+(x-60)/2}" y="80">${fmt(at)} m</text></g>
+      <g data-reactions>${reaction(60,left)}${reaction(540,right)}
+        ${freeBody ? `<path d="M4 128H56l-10 -7m10 7l-10 7" stroke="#0d9488" stroke-width="4" fill="none"/>
+        <text x="29" y="111">H_A</text><text x="300" y="271" font-size="15">Chiều phản lực giả định</text>` : ''}
+      </g></svg>`;
+    function setProgress(p) {
+      el.querySelector('[data-force]').setAttribute('transform','translate(0 '+(-8*Math.max(0,1-p*4))+')');
+      el.querySelector('[data-arm]').style.opacity = p>.2 && x>145 ? 1 : 0;
+      el.querySelector('[data-reactions]').style.opacity = view==='setup' ? 0 : Math.max(0,Math.min(1,(p-.45)*5));
+    }
+    setProgress(0);
+    return {left, right, setProgress};
+  }
+
   global.CivilViz = {
+    pointLoadBeam: pointLoadBeam,
     roadSection: roadSection,
     rebarSection: rebarSection,
     intersectionSim: intersectionSim,

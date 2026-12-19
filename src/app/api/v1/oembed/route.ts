@@ -56,7 +56,8 @@ export async function GET(req: NextRequest) {
   const height = isVertical ? Math.min(maxHeight, 720) : Math.min(maxHeight, Math.round((width * 9) / 16));
 
   const baseUrl = resolvePublicBaseUrl(req);
-  const embedUrl = `${baseUrl}/embed/${project.id}`;
+  const version = targetUrl.match(/[?&]version=([a-zA-Z0-9_-]{43})(?:&|$)/)?.[1];
+  const embedUrl = `${baseUrl}/embed/${project.id}${version ? '?version='+version : ''}`;
   const html = `<iframe src="${embedUrl}" title="${project.title.replace(/"/g, '&quot;')}" width="${width}" height="${height}" frameborder="0" allow="autoplay; fullscreen; picture-in-picture" allowfullscreen style="border:0;border-radius:14px;overflow:hidden;"></iframe>`;
 
   return NextResponse.json(

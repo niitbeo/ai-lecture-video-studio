@@ -276,7 +276,7 @@ describe('Single-Stage Simulation Mode (Mô phỏng Động)', () => {
   it('does not misclassify 2D tactile rail ("thanh trượt danh sách") as a manual range slider workbench', () => {
     expect(
       interactionRequirement({
-        id: 'lru_sim',
+        id: 'lru_sim', visualMode: 'h5-scene',
         title: 'LRU Cache O(1)',
         narration: 'Mô phỏng bộ nhớ đệm LRU Cache kết hợp HashMap và thanh trượt danh sách liên kết đôi.',
       }),

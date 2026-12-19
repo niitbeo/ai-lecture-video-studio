@@ -179,6 +179,8 @@ function extFromMime(mime: string): string {
 export function resolveFastAgyModel(model?: string): string | undefined {
   const trimmed = (model || '').trim();
   if (!trimmed) return undefined;
+  // An explicit Helium effort applies to drawing and review as well as writing.
+  if (/^gemini-helium-(?:low|medium|high|xhigh)$/i.test(trimmed)) return trimmed;
   if (/^gemini-4-(?:neon|carbon|hydrogen)(?:-(?:low|medium|high|xhigh|max))?$/i.test(trimmed)) {
     return 'gemini-4-hydrogen-low';
   }
@@ -368,6 +370,12 @@ export async function callAgyCli(input: AgyCliCallInput): Promise<AgyCliCallResu
     }
 
     const u = envelope.usage ?? {};
+    if (process.env.LECTURE_MODEL_TRACE === '1') {
+      console.info('[agy-usage]', JSON.stringify({
+        requestedModel: input.model, seconds: envelope.duration_seconds, vision: stagedImages.length>0,
+        input: u.input_tokens, output: u.output_tokens, cached: u.cache_read_tokens, thinking: u.thinking_tokens,
+      }));
+    }
     const inputTokens = u.input_tokens ?? Math.round(combinedPrompt.length / 4);
     const outputTokens = u.output_tokens ?? Math.round(text.length / 4);
 

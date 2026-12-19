@@ -76,8 +76,13 @@ describe('learning actions and subject libraries',()=>{
   expect(planEpisodeVisualVariety([negative])[0].teachingDesign?.engine).not.toBe('PhysicsViz.circuit');
  });
  it('keeps the subject engine when it is the correct tool in consecutive scenes',()=>{
-  const plans=planEpisodeVisualVariety([beat('Mạch điện nối tiếp'),beat('Mạch điện song song')]);
-  expect(plans.map(p=>p.preferredSimEngine)).toEqual(['PhysicsViz.circuit','PhysicsViz.circuit']);
+  // PhysicsViz.circuit renders one loop. Keep that model across series measurements
+  // and require a different representation as soon as the topology changes.
+  const series=planEpisodeVisualVariety([beat('Mạch điện nối tiếp'),beat('Điện áp mạch nối tiếp')]);
+  expect(series.map(p=>p.preferredSimEngine)).toEqual(['PhysicsViz.circuit','PhysicsViz.circuit']);
+  const mixed=planEpisodeVisualVariety([beat('Mạch điện nối tiếp'),beat('Mạch điện song song')]);
+  expect(mixed.map(p=>p.preferredSimEngine)).toEqual(['PhysicsViz.circuit','custom-svg-metaphor']);
+  expect(mixed[1].teachingDesign?.engine).toBe('custom-svg-metaphor');
  });
  it('does not unlock a quantitative ledger merely because an account number exists',()=>{
   expect(planEpisodeVisualVariety([beat('Tài khoản chữ T TK 111')])[0].preferredSimEngine).not.toBe('FinanceViz.tAccountLedger');

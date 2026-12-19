@@ -106,6 +106,10 @@ export async function POST(req: NextRequest) {
               artStyleId: project.artStyleId,
               brandPaletteId: project.brandPaletteId,
               beat: b,
+              lessonPrompt: project.prompt,
+              groundingMode: project.groundingMode,
+              sourceExcerpt: b.sourceExcerpt,
+              sequence: nextBeats,
               beatIndex: beatIdx,
               totalBeats: nextBeats.length,
               customInstruction: MULTI_SVG_INFOGRAPHIC_DIRECTIVE,
@@ -201,7 +205,7 @@ export async function POST(req: NextRequest) {
           imageSource: resolved.source,
         };
         resolvedCount += 1;
-        if (resolved.source === 'wikimedia') wikiCount += 1;
+        if (resolved.source !== 'ai-generated') wikiCount += 1;
         else aiCount += 1;
       } else if (!body.beatId) {
         // Graceful fallback: if no photo matched, convert cleanly to diagram-2d so H5 SVG draws it (never blank!)

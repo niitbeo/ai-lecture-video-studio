@@ -6,10 +6,10 @@ import type { DomainPackId, DomainSkillPack } from './types';
  */
 export const CORE_PEDAGOGY_KERNEL_VI = [
   'NGUYÊN TẮC SƯ PHẠM (OPENMAIC & DEEPTUTOR):',
-  '1. Mạch liên kết: Nền tảng → Cơ chế từng bước → 1 cảnh "Bẫy hiểu nhầm / Tự kiểm tra nhanh" → Tổng kết.',
-  '2. Chọn trực quan đúng bản chất (cơ chế → mô phỏng; so sánh → đối chiếu 2 vế; số liệu thật → `echarts-compare`; quy trình → sơ đồ luồng).',
-  '3. Bám sát 100% số liệu/ví dụ gốc; KHÔNG bịa số, KHÔNG dùng lưới đếm rỗng khi thiếu số đếm.',
-  '4. Mỗi cảnh 1–2 ý sắc nét, đồng bộ `window.__seek(progress)` trên 16:9 & 9:16; không lặp công cụ 2 cảnh liền kề.',
+  '1. Dẫn từ quan sát tới suy luận hoặc giải rồi kiểm tra ngược. Đặt tên cảnh cụ thể. Tránh thẻ tổng kết và bẫy ngoài đề.',
+  '2. Chọn plugin khớp dữ kiện, giả thiết và phép tính. Dùng SVG cho tình huống, vật thể hoặc quan hệ riêng. Chỉ vẽ biểu đồ khi cần so sánh số cùng đơn vị.',
+  '3. Giữ đúng ví dụ, đơn vị và số liệu nguồn. Không bịa số hoặc lưới đếm.',
+  '4. Mỗi cảnh 1–2 ý. Đổi bố cục theo nhiệm vụ. Đồng bộ window.__seek(progress) trên 16:9 và 9:16.',
 ].join('\n');
 
 const ALL_LANG_ENGINES = [
@@ -19,10 +19,7 @@ const ALL_LANG_ENGINES = [
   'LangViz.jpPitchSkyline',
   'LangViz.radicalBreakdown',
   'LangViz.tenseTimeline',
-  'LangViz.vocabCard',
-  'LangViz.grammarCompare',
-  'LangViz.conjugationMatrix',
-  'LangViz.listeningSpotlight',
+  'LangViz.conjugationBoard',
   'HanziViz.mount',
   'HanziViz.toneCurve',
   'HanziViz.rubySentence',
@@ -38,20 +35,22 @@ const ALL_CS_ENGINES = [
   'AlgoViz.memoryMap',
   'AlgoViz.tactileRail',
   'AlgoViz.singleNeuron',
-  'AlgoViz.networkFlow',
-  'AlgoViz.sortingBars',
-  'AlgoViz.hashTable',
-  'AlgoViz.matrixOps',
-  'AlgoViz.neuralLayer',
-  'AlgoViz.attentionGrid',
-  'AlgoViz.databaseTable',
-  'AlgoViz.gitGraph',
-  'AlgoViz.pipelineFlow',
-  'AlgoViz.memoryBlocks',
-  'AlgoViz.stateMachine',
+  'AlgoViz.arraySort',
+  'AlgoViz.binarySearch',
+  'AlgoViz.neuralNet',
+  'AlgoViz.terminal',
+  'AlgoViz.tactileFlow',
+  'FlowLayout.erdDiagram',
+  'FlowLayout.archDiagram',
+  'PythonLab.mount',
+  'Cyber3DViz.assemble',
 ] as const;
 
 const ALL_ARCH_INTERIOR_ENGINES = [
+  'SketchViz.drawDimensionLine',
+  'SketchViz.drawPerspectiveBox',
+  'SketchViz.drawGoldenRatio',
+  'SketchViz.drawHumanScale',
   'InteriorViz.floorPlan',
   'InteriorViz.lotSetback',
   'InteriorViz.glazingOptics',
@@ -68,6 +67,7 @@ const ALL_ARCH_INTERIOR_ENGINES = [
 const ALL_CIVIL_ENGINES = [
   'CivilViz.roadSection',
   'CivilViz.rebarSection',
+  'CivilViz.pointLoadBeam',
   'CivilViz.intersectionSim',
   'CivilViz.hydraulicNet',
   'ProjectViz.cpmGantt',
@@ -77,13 +77,24 @@ const ALL_CIVIL_ENGINES = [
 ] as const;
 
 const ALL_ELECTRICAL_ENGINES = [
-  'PhysicsViz.circuitSim',
+  'PhysicsViz.circuit',
+  'PhysicsViz.parallelCircuit',
+  'PhysicsViz.opAmp',
+  'PhysicsViz.oscilloscope',
+  'PhysicsViz.mosfetSwitch',
+  'PhysicsViz.buckConverter',
+  'PhysicsViz.hBridge',
+  'PhysicsViz.powerGrid',
+  'PhysicsViz.bodePlot',
+  'PhysicsViz.pidStepResponse',
   'WaveViz.timing',
 ] as const;
 
 const ALL_FINANCE_ENGINES = [
   'FinanceViz.tAccountLedger',
   'FinanceViz.npvCashflow',
+  'FinanceViz.breakEven',
+  'FinanceViz.supplyDemand',
   'FinanceViz.candlestick',
   'FinanceViz.incoterms',
   'FinanceViz.sankey',
@@ -127,10 +138,9 @@ export const DOMAIN_SKILL_PACKS: Record<DomainPackId, DomainSkillPack> = {
     channelDnaId: 'tech-canvas',
     allowedEngines: [
       ...ALL_CS_ENGINES,
-      'MathViz.graph2D',
-      'MathViz.coordinatePlane',
-      'MathViz.functionPlot',
-      'MathViz.matrixTransform',
+      'MathViz.createAxes2D',
+      'MathViz.plotFunction',
+      'MathViz.drawMatrixGrid',
       ...SHARED_DATA_ENGINES,
     ],
     forbiddenEngines: [
@@ -180,10 +190,10 @@ export const DOMAIN_SKILL_PACKS: Record<DomainPackId, DomainSkillPack> = {
       '- Cây quyết định / Đệ quy / Phân cấp: `decision-tree` (nút chữ nhật đặt câu hỏi, nhánh trái no/đỏ – phải yes/xanh, nút lá bầu dục) hoặc `AlgoViz.treeGraph` (tối đa 2 cảnh/tập).',
       '- Biểu đồ tần suất / Hiệu năng / So sánh số liệu thật: `echarts-compare` (Làn A siêu nhanh, vẽ 1–2 biểu đồ cột/đường đối chiếu chuẩn xác), `EChartsViz.scatter`, `EChartsViz.radar`, `EChartsViz.gauge`.',
       '- Code / Giả mã / SQL / Thực thi từng bước: `AlgoViz.codeStepper` hoặc `live-code-sim` (CHỈ dùng khi cảnh có mã nguồn/giả mã/SQL thật; CẤM dùng cho sơ đồ cấu trúc hình học hay khái niệm thuần).',
-      '- Bộ nhớ & Con trỏ: `AlgoViz.memoryMap` (Call Stack LIFO ↔ Heap + mũi tên tham chiếu), `AlgoViz.hashTable`, `AlgoViz.sortingBars`.',
+      '- Bộ nhớ & Con trỏ: `AlgoViz.memoryMap` (Call Stack LIFO ↔ Heap + mũi tên tham chiếu). Sắp xếp: `AlgoViz.arraySort`. Tìm nhị phân: `AlgoViz.binarySearch`. Lệnh: `AlgoViz.terminal`. ERD: `FlowLayout.erdDiagram`.',
       '- Tìm kiếm không gian trạng thái (BFS/DFS/A*): `AlgoViz.gridSearch` (mê cung 2D duyệt thật từng bước).',
       '- Mạng máy tính & Hệ thống: `AlgoViz.packetEncap` (đóng gói OSI/TCP-IP + gói tin chạy qua Router), `elk-diagram` (kiến trúc hệ thống/microservices/RAG) kết hợp icon từ `TechIcons` (366 icon mạng/AI/dev offline).',
-      '- AI / Học sâu: `AlgoViz.singleNeuron`, `AlgoViz.neuralLayer`, `AlgoViz.attentionGrid`, `MathViz.functionPlot`.',
+      '- AI / Học sâu: `AlgoViz.singleNeuron`, `AlgoViz.neuralNet`, `MathViz.plotFunction`.',
       '- Đối chiếu 2 phương án / Phân loại khái niệm: `MetaphorViz.splitArena`, `EditorialViz.timeline`, `custom-svg-metaphor`.',
     ].join('\n'),
     h5CraftGuideVi: [
@@ -236,6 +246,7 @@ export const DOMAIN_SKILL_PACKS: Record<DomainPackId, DomainSkillPack> = {
     storyboardCatalogVi: [
       'BỘ CÔNG CỤ KIẾN TRÚC · ĐỒ HỌA · NỘI THẤT (CHỈ CHỌN TRONG DANH SÁCH NÀY):',
       '- Kiến trúc & Nội thất: `InteriorViz.floorPlan` (mặt bằng công năng & luồng thông gió), `InteriorViz.lotSetback` (mật độ xây dựng & khoảng lùi), `InteriorViz.sectionCut` (mặt cắt không gian/giếng trời), `InteriorViz.glazingOptics` (bức xạ nhiệt/kính), `InteriorViz.lighting3d` (chiếu sáng 3D), `InteriorViz.materialBoard` (bảng vật liệu), `ThreeViz.whiteMassingStage` (hình khối kiến trúc 3D), `GeoViz.urbanZoning` (phân khu đô thị).',
+      '- Phối cảnh, tỷ lệ vàng, tỷ lệ người: `SketchViz.drawPerspectiveBox`, `SketchViz.drawGoldenRatio`, `SketchViz.drawHumanScale`.',
       '- Thiết kế Đồ họa & UI/UX: `DesignViz.palette603010` (tỷ lệ màu 60-30-10), `DesignViz.colorWheel` (vòng thuần sắc), `DesignViz.wcagContrast` (độ tương phản WCAG), `DesignViz.typeGrid` (lưới Typography), `DesignViz.bezierLab` (đường cong Bézier).',
       '- So sánh Trước/Sau & Biểu đồ thông số: `MetaphorViz.splitArena`, `EChartsViz.bar`, `EChartsViz.radar`, `EditorialViz.timeline`, `custom-svg-metaphor`.',
     ].join('\n'),
@@ -258,7 +269,7 @@ export const DOMAIN_SKILL_PACKS: Record<DomainPackId, DomainSkillPack> = {
       'GeoViz.mount',
       'ThreeViz.sectionCut',
       'ThreeViz.explodedArch',
-      'MathViz.functionPlot',
+      'MathViz.plotFunction',
       'PhysicsViz.vectorDiagram',
       ...SHARED_DATA_ENGINES,
     ],
@@ -291,7 +302,7 @@ export const DOMAIN_SKILL_PACKS: Record<DomainPackId, DomainSkillPack> = {
     },
     storyboardCatalogVi: [
       'BỘ CÔNG CỤ XÂY DỰNG · CẦU ĐƯỜNG · QLDA (CHỈ CHỌN TRONG DANH SÁCH NÀY):',
-      '- Hạ tầng & Kết cấu: `CivilViz.roadSection` (mặt cắt ngang áo đường & lớp vật liệu), `CivilViz.rebarSection` (mặt cắt cốt thép dầm/cột), `CivilViz.intersectionSim` (nút giao thông), `CivilViz.hydraulicNet` (mạng lưới thoát nước/thủy lực), `PhysicsViz.beamStress` (biểu đồ lực cắt/mô-men/ứng suất dầm), `ThreeViz.sectionCut` (mặt cắt kết cấu 3D).',
+      '- Hạ tầng & Kết cấu: `CivilViz.pointLoadBeam` (dầm đơn chịu một lực), `CivilViz.roadSection` (mặt cắt ngang áo đường & lớp vật liệu), `CivilViz.rebarSection` (mặt cắt cốt thép dầm/cột), `CivilViz.intersectionSim` (nút giao thông), `CivilViz.hydraulicNet` (mạng lưới thoát nước/thủy lực), `PhysicsViz.beamStress` (biểu đồ lực cắt/mô-men/ứng suất dầm), `ThreeViz.sectionCut` (mặt cắt kết cấu 3D).',
       '- Quản lý dự án & Dự toán: `ProjectViz.cpmGantt` (tiến độ Gantt/đường găng CPM), `ProjectViz.evmCurve` (đường cong giá trị thu được EVM), `ProjectViz.boqTable` (bảng khối lượng BOQ).',
       '- Số liệu & Quy trình thi công: `EChartsViz.bar`, `EChartsViz.line`, `EditorialViz.timeline`, `MetaphorViz.splitArena`, `custom-svg-metaphor`.',
     ].join('\n'),
@@ -310,12 +321,9 @@ export const DOMAIN_SKILL_PACKS: Record<DomainPackId, DomainSkillPack> = {
     channelDnaId: 'tech-canvas',
     allowedEngines: [
       ...ALL_ELECTRICAL_ENGINES,
-      'MathViz.functionPlot',
-      'MathViz.graph2D',
-      'MathViz.coordinatePlane',
+      'MathViz.plotFunction',
+      'MathViz.createAxes2D',
       'PhysicsViz.vectorDiagram',
-      'AlgoViz.stateMachine',
-      'AlgoViz.pipelineFlow',
       ...SHARED_DATA_ENGINES,
     ],
     forbiddenEngines: [
@@ -346,9 +354,9 @@ export const DOMAIN_SKILL_PACKS: Record<DomainPackId, DomainSkillPack> = {
     },
     storyboardCatalogVi: [
       'BỘ CÔNG CỤ ĐIỆN · ĐIỆN TỬ · TÍN HIỆU (CHỈ CHỌN TRONG DANH SÁCH NÀY):',
-      '- Mạch điện & Dạng sóng: `PhysicsViz.circuitSim` (sơ đồ mạch điện R-L-C, nguồn AC/DC, dòng điện chạy), `WaveViz.timing` (giản đồ xung nhịp số, PWM, tín hiệu sin/vuông Oscilloscope).',
-      '- Biểu diễn toán học & Tín hiệu: `MathViz.functionPlot` (đồ thị hàm truyền, đáp ứng tần số, pha), `PhysicsViz.vectorDiagram` (giản đồ véc-tơ dòng/áp).',
-      '- Khối hệ thống & Điều khiển: `elk-diagram` (sơ đồ khối vòng kín/hở, hệ thống nhúng/IoT kết hợp `TechIcons`), `AlgoViz.stateMachine` (máy trạng thái hữu hạn FSM), `EChartsViz.line`, `EChartsViz.bar`, `MetaphorViz.splitArena`, `custom-svg-metaphor`.',
+      '- Mạch điện & Dạng sóng: `PhysicsViz.parallelCircuit` (hai điện trở song song), `PhysicsViz.circuit` (mạch nối tiếp), `WaveViz.timing` (xung số), `PhysicsViz.oscilloscope` (dạng sóng), `PhysicsViz.opAmp`, `PhysicsViz.mosfetSwitch`, `PhysicsViz.buckConverter`, `PhysicsViz.hBridge`, `PhysicsViz.powerGrid`.',
+      '- Biểu diễn toán học & Tín hiệu: `PhysicsViz.bodePlot` (biên độ, pha), `PhysicsViz.pidStepResponse` (đáp ứng bước), `PhysicsViz.vectorDiagram` (giản đồ véc-tơ dòng/áp).',
+      '- Khối hệ thống & Điều khiển: `elk-diagram` (sơ đồ khối vòng kín/hở, hệ thống nhúng/IoT kết hợp `TechIcons`), `EChartsViz.line`, `EChartsViz.bar`, `MetaphorViz.splitArena`, `custom-svg-metaphor`.',
     ].join('\n'),
     h5CraftGuideVi: [
       'CHUẨN ĐỒ HỌA ĐIỆN · ĐIỆN TỬ:',
@@ -367,7 +375,7 @@ export const DOMAIN_SKILL_PACKS: Record<DomainPackId, DomainSkillPack> = {
     allowedEngines: [
       ...ALL_FINANCE_ENGINES,
       'MetaphorViz.balanceScale',
-      'MathViz.functionPlot',
+      'MathViz.plotFunction',
       ...SHARED_DATA_ENGINES,
     ],
     forbiddenEngines: [
@@ -400,7 +408,7 @@ export const DOMAIN_SKILL_PACKS: Record<DomainPackId, DomainSkillPack> = {
     storyboardCatalogVi: [
       'BỘ CÔNG CỤ KINH TẾ · KẾ TOÁN · QTKD · TÀI CHÍNH · LOGISTICS (CHỌN ĐA DẠNG — KHÔNG RẬP KHUÔN):',
       '- 11 biểu đồ dữ liệu chuyên sâu `EChartsViz`: `EChartsViz.waterfall` (thác nước P&L: Doanh thu → Giá vốn → Chi phí → Lãi ròng / cầu nối chi phí), `EChartsViz.radar` (mạng nhện 4–6 trục cho 5 áp lực Porter / năng lực cạnh tranh), `EChartsViz.stackedBar` (cột chồng cơ cấu Tài sản = Nợ + VCSH), `EChartsViz.horizontalBar` (xếp hạng phương án), `EChartsViz.donut` / `EChartsViz.pie` (tỷ trọng), `EChartsViz.funnel` (phễu chuyển đổi Marketing), `EChartsViz.scatter` (rủi ro – lợi suất), `EChartsViz.gauge` (đồng hồ KPI/rủi ro), `EChartsViz.line` (đường cong NPV cắt trục 0 tại IRR / lãi kép), `EChartsViz.bar`.',
-      '- Mô hình tài chính & thương mại (tối đa 1–2 cảnh/bài, KHÔNG lặp liền kề): `FinanceViz.tAccountLedger` (chữ T Nợ–Có), `FinanceViz.npvCashflow` (dòng tiền chiết khấu), `FinanceViz.sankey` (dòng chảy vốn), `FinanceViz.candlestick` (biểu đồ nến), `FinanceViz.incoterms` (ranh giới rủi ro/chi phí).',
+      '- Tài chính và thương mại: `FinanceViz.breakEven` (hòa vốn một sản phẩm), `FinanceViz.tAccountLedger` (chữ T Nợ–Có), `FinanceViz.supplyDemand` (bảng cung cầu), `FinanceViz.npvCashflow` (dòng tiền chiết khấu), `FinanceViz.sankey` (dòng chảy vốn), `FinanceViz.candlestick` (biểu đồ nến), `FinanceViz.incoterms` (ranh giới rủi ro/chi phí).',
       '- Ẩn dụ & sơ đồ sáng tạo riêng theo từng bài: `custom-svg-metaphor` (TỰ DO sáng tạo hình minh họa sát bản chất: kẹp ép biên lợi nhuận, quả cầu tuyết lãi kép, ma trận 2×2 SWOT có tọa độ, hành trình tàu vượt biển, trạm hải quan — KHÔNG rập khuôn 3 hộp nối mũi tên hay ép dùng `MetaphorViz.balanceScale` cho mọi bài! Chỉ dùng `MetaphorViz.balanceScale` đúng khi giảng Phương trình Kế toán hoặc Cung–Cầu).',
     ].join('\n'),
     h5CraftGuideVi: [
@@ -445,17 +453,17 @@ export const DOMAIN_SKILL_PACKS: Record<DomainPackId, DomainSkillPack> = {
     ],
     typedCompilers: ['comparison-split'],
     sameFamilyFallback: {
-      vocabulary: 'LangViz.vocabCard',
+      vocabulary: 'custom-svg-metaphor',
       dialogue: 'LangViz.dialogueStage',
-      comparison: 'LangViz.grammarCompare',
+      comparison: 'comparison-split',
       mechanism: 'LangViz.legoSentence',
-      summary: 'LangViz.vocabCard',
+      summary: 'timeline-steps',
     },
     storyboardCatalogVi: [
       'BỘ CÔNG CỤ NGOẠI NGỮ (TIẾNG ANH · TIẾNG TRUNG · TIẾNG NHẬT — CHỈ CHỌN TRONG DANH SÁCH NÀY):',
       '- Sửa lỗi & Phẫu thuật câu: `LangViz.sentenceSurgery` (gạch lỗi sai đỏ, trượt phần sửa xanh trực tiếp trên câu lớn).',
-      '- Ghép & đảo cấu trúc ngữ pháp: `LangViz.legoSentence` (khối từ loại S-V-O màu Lego trượt vị trí), `LangViz.grammarCompare` (so sánh 2 cấu trúc/câu chuẩn vs sai), `LangViz.conjugationMatrix` (bảng chia động từ/thì), `LangViz.tenseTimeline` (trục thời gian các thì).',
-      '- Hội thoại & Từ vựng: `LangViz.dialogueStage` (khung hội thoại 2 vai kèm phiên âm IPA/Pinyin & nghĩa), `LangViz.vocabCard` (thẻ từ vựng kèm IPA/Pinyin & câu ví dụ), `LangViz.listeningSpotlight`.',
+      '- Ghép & đảo cấu trúc ngữ pháp: `LangViz.legoSentence` (khối từ loại S-V-O màu Lego trượt vị trí), `LangViz.sentenceSurgery` (sửa câu sai), `LangViz.conjugationBoard` (bảng chia động từ/thì), `LangViz.tenseTimeline` (trục thời gian các thì).',
+      '- Hội thoại & Từ vựng: `LangViz.dialogueStage` (khung hội thoại 2 vai kèm phiên âm IPA/Pinyin & nghĩa), `custom-svg-metaphor` (từ vựng trong ngữ cảnh).',
       '- Tiếng Trung & Chữ Hán: `HanziViz.mount` (ô Điền tự 田字格 + thứ tự nét chữ), `HanziViz.toneCurve` (4 thanh điệu 55/35/214/51), `HanziViz.rubySentence` (câu Hán tự + Pinyin), `LangViz.radicalBreakdown` (tách bộ thủ).',
       '- Phát âm & Ngữ điệu Anh/Nhật: `EditorialViz.englishIntonation`, `EditorialViz.syntaxTree`, `LangViz.jpPitchSkyline`, `custom-svg-metaphor`.',
     ].join('\n'),
@@ -518,10 +526,17 @@ export const DOMAIN_SKILL_PACKS: Record<DomainPackId, DomainSkillPack> = {
     facultiesVi: 'Toán cao cấp, Xác suất thống kê, Vật lý đại cương, Phương pháp học, Kỹ năng mềm, Khoa học xã hội',
     channelDnaId: 'universal-academic',
     allowedEngines: [
-      'MathViz.functionPlot',
-      'MathViz.graph2D',
-      'MathViz.coordinatePlane',
-      'MathViz.matrixTransform',
+      'MathViz.drawPolyhedron',
+      'MathViz.drawSurface3D',
+      'MathViz.drawPlane3D',
+      'MathViz.plotTangent',
+      'MathViz.plotRiemannSum',
+      'MathViz.renderTex',
+      'MathViz.countingSticks',
+      'PhysicsViz.linearMotion',
+      'MathViz.plotFunction',
+      'MathViz.createAxes2D',
+      'MathViz.drawMatrixGrid',
       'PhysicsViz.vectorDiagram',
       'MetaphorViz.balanceScale',
       ...SHARED_DATA_ENGINES,
@@ -552,7 +567,8 @@ export const DOMAIN_SKILL_PACKS: Record<DomainPackId, DomainSkillPack> = {
     },
     storyboardCatalogVi: [
       'BỘ CÔNG CỤ ĐẠI CƯƠNG · TOÁN/LÝ CƠ BẢN & ĐA NGÀNH CHUNG (CHỈ CHỌN TRONG DANH SÁCH NÀY):',
-      '- Toán học & Định lượng: `MathViz.functionPlot`, `MathViz.coordinatePlane`, `MathViz.matrixTransform`, `PhysicsViz.vectorDiagram`.',
+      '- Toán học & Định lượng: `MathViz.countingSticks` (đếm que chục và đơn vị), `PhysicsViz.linearMotion` (hai chuyển động thẳng đều), `MathViz.plotFunction`, `MathViz.createAxes2D`, `MathViz.drawMatrixGrid`, `PhysicsViz.vectorDiagram`.',
+      '- Hình học và giải tích: `MathViz.drawPolyhedron`, `MathViz.drawSurface3D`, `MathViz.drawPlane3D`, `MathViz.plotTangent`, `MathViz.plotRiemannSum`, `MathViz.renderTex`.',
       '- Số liệu & Biểu đồ: `EChartsViz.bar`, `EChartsViz.line`, `EChartsViz.pie`, `EChartsViz.scatter`, `EChartsViz.radar`, `EChartsViz.funnel`, `EChartsViz.gauge`.',
       '- Tư duy & Tổng hợp: `MetaphorViz.splitArena`, `MetaphorViz.balanceScale`, `MetaphorViz.nestedLayers`, `MetaphorViz.prismFilter`, `EditorialViz.timeline`, `EditorialViz.venn`, `WhiteboardViz.conceptPin`, `custom-svg-metaphor`.',
     ].join('\n'),

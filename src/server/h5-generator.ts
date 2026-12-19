@@ -1,7 +1,14 @@
+import {alternateExplanation} from './lesson-composition';
+import {fitGeneratedLabels} from './lesson-labels';
+import {useLessonScene,sceneEngine,lessonSceneSystem,lessonSceneRequest,compileLessonScene} from './lesson-scene';
+import {boxDiagonalIntroduction} from '@/core/box-diagonal';
+import {stickGroups,subjectModels} from '@/core/subject-models';
+import { lessonToolPolicy } from '@/core/lesson-tool-policy';
+import { lectureDirection, markLectureShot } from '@/core/lecture-direction';
 import { withReadingFloor } from '@/core/lesson-timing';
 import { layoutDirection, openingDirection } from '@/core/lesson-presentation';
 import { visualRequirement } from '@/core/visual-semantics';
-import { exerciseContext, lessonIssues } from '@/core/lesson-contract';
+import { exerciseContext, lessonConstraints, lessonIssues } from '@/core/lesson-contract';
 import {RELATION_CALL,RELATION_TOPIC,relationEngine,relationOptions,relationSource,sourceRelationScene} from '@/core/relation-flow-source';
 import {CASHFLOW_CALL,CASHFLOW_TOPIC,cashflowSource,sourceCashflowScene} from '@/core/cashflow-source';
 import {MARKET_CALL,MARKET_TOPIC,marketSource,sourceMarketScene} from '@/core/market-source';
@@ -101,6 +108,7 @@ import {
   auditH5VarietyCompliance,
   detectBeatDomainSimCandidates,
   enforceStageShellInHtml,
+  modelShellDirective,
   extractUsedSimEngines,
   isPhysical3dOrMechanicalBeat,
   type BeatVarietyPlan,
@@ -148,6 +156,10 @@ export interface GenerateH5Input {
   fullSourceText?: string;
   /** Original exercise, independent of document excerpts and generated narration. */
   lessonPrompt?: string;
+  sequence?: readonly VideoBeat[];
+  /** Free opening layouts can still have a specific required subject model. */
+  openingEngine?: string;
+  stickTotals?: number[];
   /** Optional beat position for Offline Slide Blueprint layout diversity */
   beatIndex?: number;
   totalBeats?: number;
@@ -451,6 +463,8 @@ export function buildCompactLocalH5SystemPrompt(
 }
 
 export const SPECIALIZED_DOMAIN_RECIPE_CATALOG: Record<string, string> = {
+  ...Object.fromEntries(Object.entries(subjectModels).map(([id,m])=>[id,m.recipe+
+    ' Cần gọi trực tiếp phương thức này trên một div HTML đủ rộng, không đặt trong SVG. Truyền số thực từ nguồn. Gọi setProgress(p) trên kết quả trong window.__seek(p); không thay đổi dữ kiện để vừa hình.'])),
   'MathViz.geometry2D':
     '- Dựng hình học phẳng chuẩn định lý 100% chính xác từng bước (tam giác 3 cạnh `triangle`, điểm tự do `points`, trung điểm `midpoint`, chân đường cao `foot`, giao điểm `intersect`, đường tròn ngoại tiếp `circumcircle` / nội tiếp `incircle`, góc vuông `rightAngle`, cung góc `angleArc` — hình gốc hiện ngay từ `p=0`, nét dựng phụ chạy theo `setProgress(p)`): `const viz = MathViz.geometry2D("#sim", { title: "...", triangle: { a: 5, b: 6, c: 7, labels: ["C","A","B"], sideLabels: ["a=5","b=6","c=7"] }, constructions: [{ type: "foot", name: "H", from: "B", toLine: ["C","A"], drawAltitude: true, rightAngle: true }, { type: "circumcircle", name: "O", points: ["A","B","C"], label: "R", showRadiusTo: "B" }] });`',
   'MathViz.cobweb':
@@ -495,8 +509,10 @@ export const SPECIALIZED_DOMAIN_RECIPE_CATALOG: Record<string, string> = {
     '- PhysicsViz.bodePlot mô tả hệ thông thấp bậc hai G(s)=Kωn²/(s²+2ζωn s+ωn²). Đọc nguyên K (kể cả số âm hoặc 0), ωn theo rad/s và ζ của nguồn. Gọi PhysicsViz.bodePlot("#sim",{title,k,wn,zeta}) và setProgress(p) trong __seek. Khi câu giảng đọc giá trị tại tần số riêng, giữ con trỏ tại 0.5 xuyên suốt câu bằng LectureTiming.track([{phrase,edge:"start",progress:0.5},{phrase,edge:"end",progress:0.5}]). Với hàm truyền khác, chọn cách vẽ phù hợp.',
   'PhysicsViz.powerGrid':
     '- Sơ đồ đơn tuyến hệ thống điện & trào lưu công suất: `const viz = PhysicsViz.powerGrid("#sim", { title: "..." });`',
+  'MathViz.plotFunction': 'Tạo trục const ax = MathViz.createAxes2D("#sim",{xRange:[xmin,xmax],yRange:[ymin,ymax],gridStepX:dx,gridStepY:dy}). Chọn dx, dy theo từng miền để mỗi trục có 4–8 vạch. Đặt chú giải ngoài đồ thị. Dùng MathViz.plotFunction(ax, x=>f(x), {color:"#2563eb"}) cho từng hàm thật trên cùng hệ trục. Chọn miền xác định, đơn vị và công thức theo nguồn.',
+  'EditorialViz.timeline': 'Dùng EditorialViz.timeline("#sim",{events:[{year:"…",title:"…",desc:"…"}]}) với các mốc theo đúng niên đại. Điều khiển setProgress(p), phân biệt năm sự kiện và năm ghi chép.',
   'PhysicsViz.vectorDiagram':
-    '- Giản đồ phân tích véc-tơ lực, tổng hợp lực hình bình hành hoặc mặt phẳng nghiêng (`inclineDeg: 30` khi có mặt phẳng nghiêng; tọa độ cực `{ label, angleDeg, mag, color }` hoặc Đề-các `{ label, fx, fy, color }`): `const viz = PhysicsViz.vectorDiagram("#sim", { title: "...", inclineDeg: 0, resultantLabel: "F_hl = 50 N", vectors: [{ label: "F₁ = 30 N", angleDeg: 0, mag: 30, color: "#38BDF8" }, { label: "F₂ = 40 N", angleDeg: 90, mag: 40, color: "#34D399" }] });`',
+    '- Với vận tốc dùng đúng km/h hoặc m/s và showResultant:false khi so sánh hay trừ hai vận tốc, không hiện tổng lực mặc định. Giản đồ phân tích véc-tơ lực, tổng hợp lực hình bình hành hoặc mặt phẳng nghiêng (`inclineDeg: 30` khi có mặt phẳng nghiêng; tọa độ cực `{ label, angleDeg, mag, color }` hoặc Đề-các `{ label, fx, fy, color }`): `const viz = PhysicsViz.vectorDiagram("#sim", { title: "...", inclineDeg: 0, resultantLabel: "F_hl = 50 N", vectors: [{ label: "F₁ = 30 N", angleDeg: 0, mag: 30, color: "#38BDF8" }, { label: "F₂ = 40 N", angleDeg: 90, mag: 40, color: "#34D399" }] });`',
   'PhysicsViz.beamStress':
     '- Dầm gối đơn có tải tập trung giữa nhịp: `const viz = PhysicsViz.beamStress("#sim", { title: "...", span: 12, loadKn: 24 });`. Truyền nhịp theo mét và tải theo kN từ nguồn. Biểu đồ M = P × L / 4 đồng bộ với tải; đường võng chỉ minh họa dạng biến dạng. Với bài có tải phân bố hoặc điều kiện gối khác, chọn mô hình phù hợp với nguồn.',
   'WaveViz.timing':
@@ -599,6 +615,12 @@ export const SPECIALIZED_DOMAIN_RECIPE_CATALOG: Record<string, string> = {
     '- Bảng phối hợp chất liệu hoàn thiện nội thất & thiết kế công nghiệp CMF (Color · Material · Finish) kèm hệ số phản xạ sáng `LRV %` & độ nhám: `const viz = InteriorViz.materialBoard("#sim", { title: "...", materials: [{ name: "Gỗ Sồi Tự Nhiên", type: "wood", hex: "#C89F72", ratio: "40%", lrv: 42, roughness: "0.55 (Mờ nhẹ)", usage: "Sàn & Hệ tủ" }, { name: "Đá Terrazzo Kem", type: "stone", hex: "#E5E0D8", ratio: "30%", lrv: 74, roughness: "0.30 (Bán bóng)", usage: "Đảo bếp" }, { name: "Vải Linen Thô", type: "fabric", hex: "#D6CFC2", ratio: "20%", lrv: 62, roughness: "0.90 (Tiêu âm)", usage: "Sofa & Rèm" }, { name: "Đồng Xước Brass", type: "metal", hex: "#B4833E", ratio: "10%", lrv: 36, roughness: "0.28 (Ánh kim)", usage: "Đèn & Tay nắm" }] });`',
   'InteriorViz.sectionCut':
     '- Mặt cắt đứng không gian kiến trúc (tự vẽ đúng số tầng 2/3/4 theo mảng `floors`, góc nắng & đối lưu ống khói giếng trời): `const viz = InteriorViz.sectionCut("#sim", { title: "...", sunAngleDeg: 68, floors: [{ label: "Tầng 1 · Khách - Bếp", height: 3.6 }, { label: "Tầng 2 · Phòng ngủ", height: 3.4 }] });`',
+  'SketchViz.drawDimensionLine': [
+    'Dùng const dim = SketchViz.drawDimensionLine(embeddedSvg, {x1,y1,x2,y2,label}) trên SVG có viewBox đặt sẵn. Hàm tự gắn nhóm SVG và trả về bộ điều khiển {group,setProgress,update}.',
+    'Chỉ dim.group là phần tử SVG. Không appendChild(dim), không gọi dim.setAttribute. Tạo một lần, dùng GSAP thay đổi opacity của dim.group. dim.setProgress(p) tác động lên toàn SVG.',
+    'Dùng cùng một tỷ lệ cho hai trục. Giữ nguyên kích thước hình, không tween attr.height. Đặt kích thước ngoài cạnh, gióng đúng hai đầu. Chỉ ghi số và đơn vị ngắn trên đường đo, để phép tính ở vùng HTML riêng.',
+    'Chừa lề cho nhãn do thư viện tự vẽ. Không vẽ lại nhãn hay đặt nền chữ đè lên khung. Ở khung dọc, đặt hình toàn chiều rộng, gom các phép tính xuống dưới.',
+  ].join('\n'),
   'SketchViz.drawGoldenRatio':
     '- Ký họa Bố cục Mỹ thuật & Nhiếp ảnh bằng nét chì Rough.js (`mode`: `"golden"` Xoắn ốc Tỷ lệ Vàng Fibonacci `1 : 1,618` | `"rule-of-thirds"` Lưới Quy tắc 1/3 `3×3` & 4 giao điểm mạnh thị giác | `"diagonal"` Bố cục Đối xứng Động Đường chéo Baroque & 2 tia đối ứng vuông góc `90°`; gọi `viz.setProgress(p)` trong `window.__seek(p)`): `const viz = SketchViz.drawGoldenRatio("#sim", { title: "...", mode: "golden", steps: 6 });`',
   'SketchViz.drawPerspectiveBox':
@@ -618,7 +640,7 @@ export const SPECIALIZED_DOMAIN_RECIPE_CATALOG: Record<string, string> = {
   'MathViz.drawPlane3D':
     '- Chiếu vuông góc: chép tọa độ từng điểm, tạo planeFromPoints(A,B,C) và H=projectPointToPlane(M,plane). Dùng cùng cam cho drawPlane3D(target,cam,[A,B,C]) và drawSegment3D(target,cam,M,H). Đặt nhãn MathViz.placeLabels(target,cam,[{point:A,text:"A",dx:12,dy:-12},...]) cho đủ năm điểm ngay trên hình. Dùng drawRightAngle3D(target,cam,H,dirHM,dirAB) với vectơ 3D. Giữ điểm, đoạn chiếu và mặt phẳng rõ khi kết thúc.',
   'MathViz.drawPolyhedron':
-    '- Hình học không gian: lấy tọa độ, tên đỉnh, các mặt và tỷ lệ cạnh đúng theo nguồn. Với số đo, bảo toàn tỷ lệ cả ba chiều; chỉ ghi đường cao khi nguồn xác định chân. Dùng MathViz.fitCamera3D(vertices,{width:640,height:380,mode:"orthographic",yaw:.6+.32*p,pitch:.45}); gọi MathViz.drawPolyhedron("#sim",cam,vertices,faces,{vertexLabels:labels}) sau khi xóa khung trong __seek(p). Nếu chỉ minh họa định tính, ghi rõ trên hình và không gắn số đo.',
+    '- Hình học không gian: lấy tọa độ, tên đỉnh, các mặt và tỷ lệ cạnh đúng theo nguồn. Với số đo, bảo toàn tỷ lệ cả ba chiều; chỉ ghi đường cao khi nguồn xác định chân. vertices là mảng các bộ [x,y,z] số hữu hạn. faces là mảng các mảng chỉ số nguyên từ 0. Không gộp chúng vào object. Dùng const cam=MathViz.fitCamera3D(vertices,{width:640,height:380,mode:"orthographic",yaw:.6+.32*p,pitch:.45}); gọi MathViz.drawPolyhedron("#sim",cam,vertices,faces,{vertexLabels:labels}) sau khi xóa khung trong __seek(p). Nếu chỉ minh họa định tính, ghi rõ trên hình và không gắn số đo.',
   'FlowLayout.erdDiagram':
     '- Lược đồ ERD: dùng FlowLayout.erdDiagram("#sim", {tables, relations}). Giữ đủ bảng và cột của ví dụ, cả độ chính xác của kiểu và khóa PK/FK kết hợp. Mỗi bảng có {id,name,cols:[{name,type,key}]}. Mỗi quan hệ có {from,to,fromColumn,toColumn,label,card}. Khi DDL nêu REFERENCES, truyền đúng cột ở cả hai đầu. Khi nguồn chỉ nêu quan hệ giữa bảng, bỏ tên cột. Chỉ ghi card nếu nguồn nêu bội số. Không thêm bảng hay quan hệ mẫu.',
   'EChartsViz.radar':
@@ -1092,7 +1114,7 @@ export function buildJustInTimeMicroRecipe(
 
 function sceneGrounding(input: GenerateH5Input, params: Parameters<typeof buildH5GroundingDirective>[0]) {
   const source = buildH5GroundingDirective(params);
-  if (input.groundingMode === 'strict-source' || input.groundingMode === 'guided-expand') return source;
+  if (input.groundingMode === 'strict-source' || input.groundingMode === 'guided-expand') return source + '\n' + lessonConstraints(input.domain,input.beat.narration);
   return exerciseContext(input.domain, input.lessonPrompt);
 }
 
@@ -1221,6 +1243,7 @@ export function buildH5UserPrompt(input: GenerateH5Input): string {
     'NGUYÊN TẮC THIẾT KẾ CONTENT-FIRST (TEMPLATE CHỈ LÀ CÁCH THỂ HIỆN — TUYỆT ĐỐI KHÔNG ÉP KHUÔN NGÀNH KHÁC):',
     '- Toàn bộ đối tượng đồ họa, sơ đồ, ví dụ, cửa sổ code/quy trình/biểu đồ PHẢI sinh ra tự nhiên từ ĐÚNG nội dung lời thuyết minh & trích đoạn tài liệu của cảnh này.',
     '- Hệ class sân khấu điện ảnh `StageKit` (`.st-canvas`, `.st-caption`, `.st-hero-grid`, `.st-triptych`, `.st-arena`, `.st-timeline`, `.st-takeaway`, `.st-note`) đã nạp sẵn trong `@layer studio-stagekit` cho cả `16:9` & `9:16` — hãy dùng đúng `data-archetype` được giao (đặc biệt trên `frameless-canvas` TUYỆT ĐỐI KHÔNG bọc hộp trắng `.h5-sim-pane` và KHÔNG thêm cột 3 gạch `.h5-notes-pane`!).',
+    '- Nối đúng mép vật thể. Nếu di chuyển nút, cập nhật cả điểm neo và đường chạy của hạt. Mũi tên dùng marker-end orient="auto", refY giữa đầu mũi. Chừa một đoạn thẳng tiếp tuyến dài ít nhất một đầu mũi trước đích. Tách các cổng vào, tránh giao nhau.',
     '- ƯU TIÊN DÙNG THẲNG bộ máy mô phỏng có sẵn (`SimViz`, `ThreeViz`, `WhiteboardViz`, `MetaphorViz`, `EChartsViz`, `EditorialViz`, `MathViz`, `SketchViz`, `FinanceViz`, `CivilViz`, `ChartViz`, `MotionKit`) theo đúng Công thức Khuyên dùng phía trên (đã được hệ thống nhúng sẵn 100% trên `window` trong `<head>` — gọi thẳng tên hàm, KHÔNG viết `if (!window.X)` / `window.X = window.X || {...}`, và KHÔNG vẽ tay `<path stroke-dasharray="200">` cố định!).',
     input.referenceImageName
       ? `Ảnh gốc giáo viên đã tải lên đính kèm: "${input.referenceImageName}" — hãy phân tích ảnh và chuyển hóa thành minh họa trực quan sinh động.`
@@ -1276,7 +1299,7 @@ export function shouldRunVlmScreenshotAudit(params: SmartVlmGateInput): boolean 
   const flag = params.envFlag ?? process.env.H5_VLM_AUDIT;
   if (flag === '0') return false;
   if (!['gemini', 'antigravity-cli'].includes(params.providerId)) return false;
-  if (params.h5Mode === 'opening-intro') return false;
+
   if (!params.hasGraphicalElements || !params.technicalOk || !params.groundingOk || !params.browserOk) {
     return false;
   }
@@ -2132,6 +2155,7 @@ export function scoreH5CandidateSeverity(params: {
 async function generateH5SceneInternal(
   settings: StudioProviderSettings,
   input: GenerateH5Input,
+  verified: Set<string>,
 ): Promise<GenerateH5Result> {
   if (settings.providerId === 'demo') {
     throw new Error(
@@ -2269,7 +2293,8 @@ async function generateH5SceneInternal(
   };
 
   // Lane A Typed Compiler Fast-Path (`decision-tree` & `echarts-compare`) — OpenMAIC-style deterministic rendering (~8–15s, 0 pixel collisions!)
-  const isDecisionTreeCompilerCandidate =
+  const modelRequired = Boolean(requiredTeachingEngine(input.varietyPlan?.teachingDesign));
+  const isDecisionTreeCompilerCandidate = !modelRequired &&
     !parsedRefImg &&
     input.h5Mode !== 'opening-intro' &&
     !isClosingScene &&
@@ -2357,7 +2382,12 @@ async function generateH5SceneInternal(
   const isMisconceptionBeat =
     input.varietyPlan?.teachingDesign?.representation === 'misconception-contrast' ||
     /bẫy hiểu nhầm|hiểu lầm|lầm tưởng|misconception/i.test(input.beat.title);
-  const isEChartsCompareCompilerCandidate =
+  const chartBrief = [input.beat.title,input.beat.narration].join(' ');
+  const repeatedChart = input.varietyPlan?.priorScenes?.some(s=>/data-dsl-skin=["']echarts-compare/.test(s.html));
+  const isEChartsCompareCompilerCandidate = !modelRequired && !repeatedChart &&
+    /so sánh|đối chiếu|t[ỉỷ] (?:lệ|trọng)|cơ cấu|xu hướng|chênh lệch|biến động|thống kê|phân bố|biểu đồ/iu.test(chartBrief) &&
+    !visualRequirement(input.beat) &&
+    !lessonToolPolicy(input.lessonPrompt || '',beatContentForDna)?.excludes('echarts-compare') &&
     !parsedRefImg &&
     !echartsForbiddenByVariety &&
     !isMisconceptionBeat &&
@@ -2410,7 +2440,7 @@ async function generateH5SceneInternal(
           beatNarration: beatNarrationForGrounding,
           mode: input.groundingMode,
         });
-        if (ecGroundingAudit.ok) {
+        if (ecGroundingAudit.ok && !checkLesson(input,compiledEc).length) {
           const browser = await verifyH5InBrowser({
             beatDurationMs: input.beat.durationMs,
             html: compiledEc,
@@ -3072,7 +3102,8 @@ async function generateH5SceneInternal(
     .filter(Boolean)
     .join('\n');
 
-  const systemPrompt = isLocalOffline
+  const structuredBoard=useLessonScene(input);
+  const systemPrompt = structuredBoard ? lessonSceneSystem : isLocalOffline
     ? buildCompactLocalH5SystemPrompt(
         input.aspectRatio,
         episodeDomainPack.visualGrammarVi,
@@ -3261,8 +3292,27 @@ async function generateH5SceneInternal(
     let previousDocument = '';
     for (let attempt = 0; attempt < rawAttempts; attempt++) {
       const patch = attempt > 0 && attempt % 3 !== 0 && previousDocument && previousDocument.length <= 24000;
-      const promptForAttempt = [
+      const engine=sceneEngine(input);
+      const promptForAttempt = structuredBoard ? [
+        lessonSceneRequest(input,engine ? SPECIALIZED_DOMAIN_RECIPE_CATALOG[engine] ?? '' : '',[
+          visualRequirement(input.beat)?.instruction,
+          lessonToolPolicy(input.lessonPrompt || '',beatContentForDna)?.direction,
+          input.varietyPlan?.teachingDesign?.directiveVi,
+        ].filter(Boolean).join('\n')),
+        ...lastRepairFeedback,
+        patch ? 'Sửa dữ liệu sau theo lỗi đã đo, trả lại duy nhất JSON. '+previousDocument.slice(0,12000) : '',
+      ].filter(Boolean).join('\n') : [
         userPrompt,
+        lectureDirection(input).direction,
+        visualRequirement(input.beat)?.instruction,
+        input.varietyPlan?.teachingDesign?.engine==='MathViz.plotFunction' &&
+          'Dành riêng vùng vẽ cho trục và nét đồ thị. Ghi tên, đơn vị, hàm và tọa độ giao điểm trong chú giải HTML ngoài SVG. Không đặt công thức hoặc hộp chữ trên đường. Khai báo gridStepX và gridStepY cho tối đa 8 vạch mỗi trục. Dùng svg viewBox="0 0 640 400", vùng vẽ x=60, y=32, width=520, height=310. Sử dụng đúng miền và dữ kiện của cảnh.',
+        'Nếu đánh dấu vùng chữ, dùng outline hoặc box-shadow trên chính phần tử, tránh đo tọa độ một lần bằng getBoundingClientRect trong callback vì kích thước thay đổi khi xoay màn hình.',
+        lessonToolPolicy(input.lessonPrompt || '',beatContentForDna)?.direction,
+        !modelRequired && repeatedChart && 'Bài trước đã có biểu đồ so sánh. Dùng đối tượng thật, sơ đồ có chú thích hoặc phép đối chiếu cùng đơn vị ngay trên mô hình. Không dựng lại cụm cột trong khung toàn màn hình.',
+        modelRequired && 'Ưu tiên phương thức đã chọn thay cho gợi ý mẫu biểu đồ của kịch bản. Giữ nguyên số liệu, đơn vị, quan hệ và nội dung cần giải thích. Dùng SVG bổ trợ cho chi tiết nằm ngoài API.',
+        input.openingEngine && ('Giữ cảnh mở nhưng phải dựng mô hình thật bằng '+input.openingEngine+
+          ' theo dữ kiện của cảnh. '+(SPECIALIZED_DOMAIN_RECIPE_CATALOG[input.openingEngine] || '')),
         ...(input.h5Mode === 'opening-intro' ? [
           openingDirection(input.lessonPrompt || input.projectTitle),
           'Minh họa đúng tình huống mở đầu bằng vật thể, hiện tượng hoặc câu hỏi của cảnh. Không rút gọn cả bài thành biểu đồ hoặc cột chữ trong phần mở đầu.',
@@ -3289,11 +3339,20 @@ async function generateH5SceneInternal(
         }
         break;
       }
+      if(structuredBoard){
+        previousDocument=text.trim();
+        try { text=compileLessonScene(text,input); }
+        catch(error) {
+          lastQualityErrors=lastRepairFeedback=[String(error).slice(0,800)];
+          console.info('[lesson-scene]',input.beat.title,attempt+1,lastQualityErrors[0]);
+          continue;
+        }
+      }
       const rawTrim = text.trim();
       const hasCompleteDoc = /<\/body>|<\/html>/i.test(rawTrim) && /window\.__seek/.test(rawTrim);
-      previousDocument = hasCompleteDoc ? rawTrim : '';
-      sanitized = sanitizeH5Html(text);
-      if (input.h5Mode !== 'opening-intro') {
+      if(!structuredBoard) previousDocument = hasCompleteDoc ? rawTrim : '';
+      sanitized = fitGeneratedLabels(markLectureShot(sanitizeH5Html(text),input));
+      if (!structuredBoard && input.h5Mode !== 'opening-intro') {
         // Zero-token deterministic layout shell enforcement (prevents LLM ignoring data-shell rotation!)
         sanitized = enforceStageShellInHtml(sanitized, input.varietyPlan);
       }
@@ -3379,8 +3438,7 @@ async function generateH5SceneInternal(
       const canEverRunVlm =
         ['gemini', 'antigravity-cli'].includes(settings.providerId) &&
         process.env.H5_VLM_AUDIT !== '0' &&
-        input.h5Mode !== 'opening-intro' &&
-        hasGraphicalElements;
+        !process.env.VITEST;
       const checkLayout = (beatDurationMs: number) => verifyH5InBrowser({
             beatDurationMs,
             html: sanitized,
@@ -3391,7 +3449,8 @@ async function generateH5SceneInternal(
             artStyleId: input.artStyleId,
             checkBothAspectRatios: !process.env.VITEST,
             captureScreenshot169: canEverRunVlm,
-            requiredVendorMethod: requiredTeachingEngine(teachingDesign),
+            requiredVendorMethod: input.openingEngine ?? requiredTeachingEngine(teachingDesign),
+            expectedSticks:input.stickTotals,checkPortraitFill:true,
             expectedBoq: isBoqScene(boqTopic,sanitized)?citedBoq(input.sourceExcerpt || input.beat.sourceExcerpt):undefined,
             expectedParcel: parcelScene([input.beat.title,input.beat.visualConcept,input.beat.animationAction].join(' '),sanitized) ? citedParcel(input.sourceExcerpt || input.beat.sourceExcerpt) : undefined,
             expectedZoning: zoningScene([input.beat.title,input.beat.visualConcept,input.beat.animationAction].join(' '),sanitized) ? citedZoning(input.sourceExcerpt || input.beat.sourceExcerpt) : undefined,
@@ -3446,16 +3505,16 @@ async function generateH5SceneInternal(
       const browserOk = !browserAudit || browserAudit.ok;
       if (browserOk && varietyAudit.ok && input.varietyPlan?.priorScenes?.length && !process.env.VITEST) {
         const repeated=await findRenderedPresentationRepeat(sanitized,input.varietyPlan.priorScenes,input);
-        if(repeated){varietyAudit.ok=false;varietyAudit.violations.push(`LẶP BỐ CỤC ĐÃ DỰNG với cảnh ${repeated.beatId} (${Math.round(repeated.similarity*100)}%). Thay quan hệ hình học/trình tự quan sát theo hoạt động học; đổi chữ, màu, vị trí toàn khung không đủ. Không đổi sang thư viện sai ngành.`);}
+        if(repeated){varietyAudit.ok=false;varietyAudit.violations.push(`LẶP BỐ CỤC ĐÃ DỰNG với cảnh ${repeated.beatId} (${repeated.pattern ?? Math.round(repeated.similarity*100)+"%"}). Thay quan hệ hình học/trình tự quan sát theo hoạt động học; đổi chữ, màu, vị trí toàn khung không đủ. Không đổi sang thư viện sai ngành. ${alternateExplanation(repeated.pattern)}`);}
       }
 
-      // Pillar 3 (Smart Conditional VLM Scorer): Only invokes Gemini Vision when genuinely needed
-      // (skips redundant Vision calls on clean, active offline-engine scenes that passed 100% Chromium 16:9 & 9:16!)
-      const runVlmNow = shouldRunVlmScreenshotAudit({
+      // Inspect semantic agreement even on the opening and plugin-backed scenes.
+      const runVlmNow = canEverRunVlm && varietyAudit.ok && shouldRunVlmScreenshotAudit({
+        envFlag: 'always',
         providerId: settings.providerId,
         h5Mode: input.h5Mode,
         html: sanitized,
-        hasGraphicalElements,
+        hasGraphicalElements: hasGraphicalElements || !!sanitized,
         technicalOk,
         groundingOk: groundingAudit.ok,
         varietyOk: varietyAudit.ok,
@@ -3474,7 +3533,7 @@ async function generateH5SceneInternal(
           motionDeltaPct: browserAudit.motionDeltaPct,
           beatTitle: input.beat.title,
           narration: input.beat.narration,
-          sourceExcerpt: input.sourceExcerpt ?? input.beat.sourceExcerpt ?? input.lessonPrompt,
+          sourceExcerpt: input.sourceExcerpt || input.beat.sourceExcerpt || input.lessonPrompt,
           groundingMode: input.groundingMode,
         });
         inputTokens += vlmAudit.inputTokens;
@@ -3482,8 +3541,9 @@ async function generateH5SceneInternal(
         cachedInputTokens += vlmAudit.cachedInputTokens;
         thinkingTokens += vlmAudit.thinkingTokens;
       }
-      // If VLM audit was skipped due to API/CLI transport or JSON-parse error (not a real visual defect),
-      // never reject a slide that already passed 100% real headless Chromium verification + source grounding!
+      // A missing verdict is not a passing grade. The final gate below
+      // retries transport errors on the same candidate, without redrawing it.
+      if (vlmAudit?.ok && !vlmAudit.skipped) verified.add(sanitized);
       const vlmHasRealDefects = Boolean(vlmAudit && !vlmAudit.ok && !vlmAudit.skipped);
       const vlmOk = !vlmHasRealDefects;
       lastVlmAudit = vlmAudit;
@@ -3548,6 +3608,7 @@ async function generateH5SceneInternal(
       }
     }
 
+    if(structuredBoard && !bestCandidate)throw Error(lastQualityErrors.join(' ') || 'Chưa dựng được cảnh theo dữ liệu.');
     // Use best technically-valid candidate across attempts (even if attempt 2 had a syntax/timeout error!)
     if (bestCandidate) {
       sanitized = bestCandidate.html;
@@ -3567,6 +3628,7 @@ async function generateH5SceneInternal(
         i.code === 'VENDOR_CONTRACT_ERROR' ||
         i.code === 'BLANK_CANVAS' ||
         i.code === 'STUCK_INVISIBLE' ||
+        i.code === 'ARTWORK_TOO_SMALL' ||
         i.code === 'STAGE_CLIP' ||
         i.code === 'OPAQUE_BOX_COVERING_TEXT' ||
         i.code === 'STROKE_IN_CAPTION_BAND' ||
@@ -3585,7 +3647,7 @@ async function generateH5SceneInternal(
         ? new Set(lastBrowserAudit.issues.map((i) => i.code)).size
         : 0;
     const severeVlmFailure = Boolean(
-      lastVlmAudit && !lastVlmAudit.ok && !lastVlmAudit.skipped && lastVlmAudit.score <= 4 && lastVlmAudit.defects.length > 0,
+      lastVlmAudit && !lastVlmAudit.ok,
     );
     // ANTI-HALLUCINATION GUARD ("Chống AI ngáo do RESCUE"):
     // If we already have a domain-accurate, runnable `bestCandidate` (0 quality errors, grounding OK, 0 JS crashes,
@@ -3600,6 +3662,7 @@ async function generateH5SceneInternal(
       severeBrowserIssues.every((i) => i.code === 'SVG_CONNECTOR_COLLISION' || i.code === 'SVG_DANGLING_ARROW');
 
     const needsVisualRescue =
+      !structuredBoard &&
       input.h5Mode !== 'opening-intro' &&
       input.renderMode !== 'creative' &&
       !parsedRefImg &&
@@ -5051,20 +5114,46 @@ export async function suggestH5PromptsWithSettings(
 /** Production must never report an unverified scene as successfully generated. */
 export async function generateH5SceneWithSettings(settings: StudioProviderSettings, input: GenerateH5Input): Promise<GenerateH5Result> {
   await requireBrowserH5Verifier();
+  const verified = new Set<string>();
+  const reviewImages = !process.env.VITEST && process.env.H5_VLM_AUDIT !== '0' &&
+    ['gemini','antigravity-cli'].includes(settings.providerId);
   const pythonLabRequired = !input.disableInteractiveControls && input.h5Mode !== 'opening-intro' && requiresPythonLab(input.beat, input);
-  const primary = input.h5Mode !== 'opening-intro' && isPrimaryMath(input.projectTitle+' '+input.domain);
+  const elementary = isPrimaryMath(input.projectTitle+' '+input.domain);
+  const primary = input.h5Mode !== 'opening-intro' && elementary;
+  const groups = elementary && (input.h5Mode==='opening-intro' || input.varietyPlan?.teachingDesign?.engine==='MathViz.countingSticks')
+    ? stickGroups(input.sourceExcerpt || input.beat.sourceExcerpt || input.lessonPrompt || '', (input.beat.visualConcept||'')+' '+input.beat.title) : [];
+  if(groups.length) {
+    const opening=input.h5Mode==='opening-intro';
+    const direction='Dùng riêng một vùng MathViz.countingSticks cho mỗi nhóm theo đúng tên và thứ tự trong đề: '+
+      groups.map(total=>'MathViz.countingSticks(target, {total:'+total+', reveal:'+!opening+'})').join(', ')+
+      '. Bố trí các vùng theo chiều dọc trên điện thoại. Không vẽ thêm que mẫu hoặc bó minh hoạ vì sẽ làm sai số lượng.'+
+      (opening?' Chỉ để tên từng nhóm. Không ghi tổng số, chưa cho đáp án.':'');
+    input={...input,stickTotals:groups,openingEngine:opening?'MathViz.countingSticks':input.openingEngine,
+      customInstruction:[input.customInstruction,direction].filter(Boolean).join('\n')};
+  }
   const model = primary && primaryModel(input.beat);
-  if (primary) {
+  if (primary && (!model || (groups.length && model.kind==='compare')) && input.varietyPlan?.teachingDesign?.engine==='MathViz.countingSticks') {
+    input={...input,renderMode:input.disableInteractiveControls?(input.renderMode??'auto'):'creative',customInstruction:[input.customInstruction,PRIMARY_MATH_DIRECTION].filter(Boolean).join('\n')};
+  } else if (primary) {
     const plan = input.varietyPlan;
-    input = {...input, renderMode:'creative', customInstruction:[input.customInstruction, PRIMARY_MATH_DIRECTION].filter(Boolean).join('\n'),
+    input = {...input, renderMode:input.disableInteractiveControls?(input.renderMode??'auto'):'creative', customInstruction:[input.customInstruction, PRIMARY_MATH_DIRECTION].filter(Boolean).join('\n'),
       varietyPlan:plan && {...plan, preferredSimEngine:'custom-svg-metaphor', reservedMotionEngine:undefined,
-        varietyPromptVi:PRIMARY_MATH_DIRECTION, recommendedTools:[], stageShell:'frameless-canvas',
+        varietyPromptVi:PRIMARY_MATH_DIRECTION+'\n'+modelShellDirective(plan.stageShell), recommendedTools:[],
         teachingDesign:{operation:'manipulate-quantities',representation:model ? model.kind : 'concrete-math',motion:'state-transition',
-          engine:'custom-svg-metaphor',family:'interactive-workbench',shell:'frameless-canvas',preserveModel:true,
+          engine:'custom-svg-metaphor',family:'interactive-workbench',shell:plan.stageShell,preserveModel:true,
           phase:plan.teachingDesign?.phase ?? 'explanation', interaction:input.disableInteractiveControls ? 'none' : model ? (model.kind==='missing'?'predict-reveal':'state-controls') : interactionRequirement(input.beat,input.customInstruction), directiveVi:PRIMARY_MATH_DIRECTION}}};
   }
+  const box = input.h5Mode==='opening-intro' && input.groundingMode==='open-knowledge' &&
+    input.beat.visualPlan?.visualPrimitive==='MathViz.drawPolyhedron' && !input.customInstruction && !input.referenceImageDataUrl
+    ? boxDiagonalIntroduction(input.lessonPrompt || '',input.beat.title,input.beat.narration) : undefined;
   let result:GenerateH5Result;
-  if (model && !input.disableInteractiveControls && !input.referenceImageDataUrl && input.customInstruction===PRIMARY_MATH_DIRECTION) {
+  if (box) {
+    const quality=auditH5SceneQuality(box);
+    if(!quality.ok) throw new Error(quality.errors.join(' '));
+    const groundingAudit=auditH5Grounding({html:box,sourceText:input.lessonPrompt || '',beatNarration:input.beat.narration,mode:input.groundingMode});
+    result={h5Html:box,groundingAudit,usedFallback:false,usage:computeUsage(settings,0,0,'MathViz · đường chéo hình hộp',{stage:'h5'})};
+    input={...input,openingEngine:'MathViz.drawPolyhedron'};
+  } else if (model && !input.disableInteractiveControls && !input.referenceImageDataUrl && input.customInstruction===PRIMARY_MATH_DIRECTION) {
     const html=primaryMathScene(model,input.beat.title,input.beat.diagramLabels);
     const quality=auditH5SceneQuality(html);
     if(!quality.ok) throw new Error(quality.errors.join(' '));
@@ -5074,8 +5163,9 @@ export async function generateH5SceneWithSettings(settings: StudioProviderSettin
       checkBothAspectRatios:true,teachingInteraction:model.kind==='missing'?'predict-reveal':'state-controls',forceRun:true});
     result={h5Html:html,groundingAudit,browserAudit,usedFallback:false,usage:computeUsage(settings,0,0,'Học cụ Toán tiểu học: '+input.beat.title,{stage:'h5'})};
   } else {
-    result=await generateH5SceneInternal(settings, pythonLabRequired ? {...input, renderMode:'creative'} : input);
+    result=await generateH5SceneInternal(settings, pythonLabRequired ? {...input, renderMode:'creative'} : input, verified);
   }
+  result.h5Html = fitGeneratedLabels(markLectureShot(result.h5Html,input));
   const minimumMs = result.browserAudit?.readingTimeCheck?.minimumMs;
   if (minimumMs && result.browserAudit?.ok) {
     input = {...input, beat: {...input.beat, durationMs: Math.max(input.beat.durationMs, minimumMs)}};
@@ -5116,10 +5206,11 @@ export async function generateH5SceneWithSettings(settings: StudioProviderSettin
   const expectedZoning=zoningScene([input.beat.title,input.beat.visualConcept,input.beat.animationAction].join(' '),result.h5Html) ? citedZoning(input.sourceExcerpt || input.beat.sourceExcerpt) : undefined;
   const expectedRoute = usesGeographicRoute([input.beat.title,input.beat.visualConcept,input.beat.animationAction].join(' '),result.h5Html) ? citedRouteTable(input.sourceExcerpt || input.beat.sourceExcerpt) : undefined;
   const expectedBohr = BOHR_CALL.test(result.h5Html) ? citedBohrAtom(input.sourceExcerpt || input.beat.sourceExcerpt) : undefined;
-  const requiredVendorMethod = (expectedBoq?'ProjectViz.boqTable':undefined) ?? (expectedParcel?parcelEngine(result.h5Html):undefined) ?? (expectedZoning?'GeoViz.urbanZoning':undefined) ?? (expectedRoute ? 'GeoViz.mount' : undefined) ?? (expectedBohr ? 'ChemViz.bohrAtom' : undefined) ?? groupEngine ?? (step ? 'PhysicsViz.pidStepResponse' : tour ? 'HospitalityViz.tourCosting' : requiredTeachingEngine(teachingDesign)) ??
+  const requiredVendorMethod = (expectedBoq?'ProjectViz.boqTable':undefined) ?? (expectedParcel?parcelEngine(result.h5Html):undefined) ?? (expectedZoning?'GeoViz.urbanZoning':undefined) ?? (expectedRoute ? 'GeoViz.mount' : undefined) ?? (expectedBohr ? 'ChemViz.bohrAtom' : undefined) ?? groupEngine ?? (step ? 'PhysicsViz.pidStepResponse' : tour ? 'HospitalityViz.tourCosting' : input.openingEngine ?? requiredTeachingEngine(teachingDesign)) ??
     (BODE_CALL.test(result.h5Html) ? 'PhysicsViz.bodePlot' : /\bWaveViz\s*\.\s*timing\s*\(/.test(result.h5Html) ? 'WaveViz.timing' : /\bDesignViz\s*\.\s*bezierLab\s*\(/.test(result.h5Html) ? 'DesignViz.bezierLab' : /\bPhysicsViz\s*\.\s*oscilloscope\s*\(/.test(result.h5Html) ? 'PhysicsViz.oscilloscope' : /\bProjectViz\s*\.\s*cpmGantt\s*\(/.test(result.h5Html) ? 'ProjectViz.cpmGantt' : /\bProjectViz\s*\.\s*evmCurve\s*\(/.test(result.h5Html) ? 'ProjectViz.evmCurve' : /\bAlgoViz\s*\.\s*arraySort\s*\(/.test(result.h5Html) ? 'AlgoViz.arraySort' : /\bFinanceViz\s*\.\s*candlestick\s*\(/.test(result.h5Html) ? 'FinanceViz.candlestick' : /\bFinanceViz\s*\.\s*sankey\s*\(/.test(result.h5Html) ? 'FinanceViz.sankey' : undefined);
-  if (expectedRelations || expectedCashflow || expectedMarket || expectedWhiteboard || teachingInteraction !== 'none' || pythonLabRequired || requiredVendorMethod || /\bLectureTiming\b/.test(result.h5Html)) {
-    result.browserAudit = await verifyH5InBrowser({beatDurationMs: input.beat.durationMs, html:result.h5Html,expectedRelations,expectedCashflow,expectedMarket,expectedWhiteboard,expectedBoq,expectedParcel,expectedZoning,expectedRoute,expectedBohr,expectedGroupedQuantity:groupTable,hanziSource:input.groundingMode === 'strict-source' ? input.sourceExcerpt || input.beat.sourceExcerpt : undefined,expectedTourCost:tour,expectedStep:step,expectedBode:BODE_CALL.test(result.h5Html)?citedBodeReference(input.sourceExcerpt || input.beat.sourceExcerpt,undefined,true):undefined,expectedErd: ERD_CALL.test(result.h5Html) ? citedErdSchema(input.sourceExcerpt || input.beat.sourceExcerpt) : undefined,expectedTiming: /\bWaveViz\s*\.\s*timing\s*\(/.test(result.h5Html) ? citedTimingReference(input.sourceExcerpt || input.beat.sourceExcerpt) : undefined,expectedReplay:replaySource(result.h5Html,input.sourceExcerpt || input.beat.sourceExcerpt),expectedObservations:usesObservationChart(result.h5Html)?chartObservations(input.sourceExcerpt || input.beat.sourceExcerpt):undefined,expectedGlbArea:glbAreaExpectation(input.beat.title+' '+input.beat.narration,input.sourceExcerpt || input.beat.sourceExcerpt,result.h5Html),expectedStl:stlVolumeExpectation(input.beat.title+' '+input.beat.narration,input.sourceExcerpt || input.beat.sourceExcerpt,result.h5Html),themeId:input.themeId,artStyleId:input.artStyleId,brandPaletteId:input.brandPaletteId,aspectRatio:input.aspectRatio,checkBothAspectRatios:true,teachingInteraction,requiredVendorMethod,narration:input.beat.narration,expectedMath:mathPlotSource(input.sourceExcerpt || input.beat.sourceExcerpt),expectedMetric:metricChartTable(input.sourceExcerpt || input.beat.sourceExcerpt),expectedFlows:sankeySource(input.sourceExcerpt || input.beat.sourceExcerpt),expectedScope:oscilloscopeSource(input.sourceExcerpt || input.fullSourceText),expectedCpm:sourceCpmTable(input.fullSourceText || input.sourceExcerpt),expectedEvm:sourceEvmTable(input.fullSourceText || input.sourceExcerpt),expectedCandles:candleExpectation(input.sourceExcerpt || input.beat.sourceExcerpt),syntaxSource:input.groundingMode === 'strict-source' ? input.sourceExcerpt || input.beat.sourceExcerpt : undefined,expectedBezier:requiredVendorMethod==='DesignViz.bezierLab'?citedBezier(input.sourceExcerpt || input.beat.sourceExcerpt):undefined,expectedContrast:requiredVendorMethod==='DesignViz.wcagContrast'||/DesignViz\.wcagContrast/.test(result.h5Html)?contrastPairs(input.sourceExcerpt || input.beat.sourceExcerpt):undefined,expectedGraph:graphSource(input.sourceExcerpt || input.beat.sourceExcerpt,input.beat.title+" "+input.beat.narration),expectedSort:sortModelExpectation(input.beat,input.sourceExcerpt),requireFunctionSurface:hasExplicitSurfaceEquation([input.beat.title,input.beat.narration].join(' ')),forceRun:true});
+  const needsReview = reviewImages && !verified.has(result.h5Html);
+  if (result.h5Html) {
+    result.browserAudit = await verifyH5InBrowser({captureScreenshot169:needsReview,beatDurationMs: input.beat.durationMs, html:result.h5Html,expectedRelations,expectedCashflow,expectedMarket,expectedWhiteboard,expectedBoq,expectedParcel,expectedZoning,expectedRoute,expectedBohr,expectedGroupedQuantity:groupTable,hanziSource:input.groundingMode === 'strict-source' ? input.sourceExcerpt || input.beat.sourceExcerpt : undefined,expectedTourCost:tour,expectedStep:step,expectedBode:BODE_CALL.test(result.h5Html)?citedBodeReference(input.sourceExcerpt || input.beat.sourceExcerpt,undefined,true):undefined,expectedErd: ERD_CALL.test(result.h5Html) ? citedErdSchema(input.sourceExcerpt || input.beat.sourceExcerpt) : undefined,expectedTiming: /\bWaveViz\s*\.\s*timing\s*\(/.test(result.h5Html) ? citedTimingReference(input.sourceExcerpt || input.beat.sourceExcerpt) : undefined,expectedReplay:replaySource(result.h5Html,input.sourceExcerpt || input.beat.sourceExcerpt),expectedObservations:usesObservationChart(result.h5Html)?chartObservations(input.sourceExcerpt || input.beat.sourceExcerpt):undefined,expectedGlbArea:glbAreaExpectation(input.beat.title+' '+input.beat.narration,input.sourceExcerpt || input.beat.sourceExcerpt,result.h5Html),expectedStl:stlVolumeExpectation(input.beat.title+' '+input.beat.narration,input.sourceExcerpt || input.beat.sourceExcerpt,result.h5Html),themeId:input.themeId,artStyleId:input.artStyleId,brandPaletteId:input.brandPaletteId,aspectRatio:input.aspectRatio,checkBothAspectRatios:true,checkPortraitFill:true,teachingInteraction,requiredVendorMethod,narration:input.beat.narration,expectedMath:mathPlotSource(input.sourceExcerpt || input.beat.sourceExcerpt),expectedMetric:metricChartTable(input.sourceExcerpt || input.beat.sourceExcerpt),expectedFlows:sankeySource(input.sourceExcerpt || input.beat.sourceExcerpt),expectedScope:oscilloscopeSource(input.sourceExcerpt || input.fullSourceText),expectedCpm:sourceCpmTable(input.fullSourceText || input.sourceExcerpt),expectedEvm:sourceEvmTable(input.fullSourceText || input.sourceExcerpt),expectedCandles:candleExpectation(input.sourceExcerpt || input.beat.sourceExcerpt),syntaxSource:input.groundingMode === 'strict-source' ? input.sourceExcerpt || input.beat.sourceExcerpt : undefined,expectedBezier:requiredVendorMethod==='DesignViz.bezierLab'?citedBezier(input.sourceExcerpt || input.beat.sourceExcerpt):undefined,expectedContrast:requiredVendorMethod==='DesignViz.wcagContrast'||/DesignViz\.wcagContrast/.test(result.h5Html)?contrastPairs(input.sourceExcerpt || input.beat.sourceExcerpt):undefined,expectedGraph:graphSource(input.sourceExcerpt || input.beat.sourceExcerpt,input.beat.title+" "+input.beat.narration),expectedSort:sortModelExpectation(input.beat,input.sourceExcerpt),requireFunctionSurface:hasExplicitSurfaceEquation([input.beat.title,input.beat.narration].join(' ')),forceRun:true});
   }
   if (!process.env.VITEST && (!result.browserAudit || result.browserAudit.skipped)) {
     throw new Error('Cảnh H5 chưa được kiểm chứng vì trình kiểm định Chromium không khả dụng.');
@@ -5133,6 +5224,22 @@ export async function generateH5SceneWithSettings(settings: StudioProviderSettin
   if(input.varietyPlan?.priorScenes?.length&&!process.env.VITEST){
     const repeated=await findRenderedPresentationRepeat(result.h5Html,input.varietyPlan.priorScenes,input);
     if(repeated)throw new Error(`LẶP BỐ CỤC ĐÃ DỰNG với cảnh ${repeated.beatId}; chưa lưu cảnh thay thế.`);
+  }
+  if (needsReview) {
+    const audit = result.browserAudit;
+    if (!audit?.filmstrip169Base64 && !audit?.screenshot169Base64)
+      throw new Error('Chưa chụp được hình để kiểm tra nội dung. Chưa lưu cảnh.');
+    const review = await auditH5ScreenshotWithVlm({
+      settings, screenshotBase64:audit.screenshot169Base64 || '',filmstripBase64:audit.filmstrip169Base64,
+      beatTitle:input.beat.title,narration:input.beat.narration,groundingMode:input.groundingMode,
+      sourceExcerpt:input.sourceExcerpt || input.beat.sourceExcerpt || input.lessonPrompt,
+    });
+    if (review.skipped || !review.ok)
+      throw new Error('Chưa xác minh được hình với lời. '+review.defects.join(' '));
+    const extra=computeUsage(settings,review.inputTokens,review.outputTokens,'Kiểm tra hình với lời',
+      {cachedInputTokens:review.cachedInputTokens,thinkingTokens:review.thinkingTokens});
+    for(const key of ['inputTokens','outputTokens','cachedInputTokens','thinkingTokens','totalTokens','costUsd','costVnd'] as const)
+      result.usage[key]=(result.usage[key]??0)+(extra[key]??0);
   }
   result.h5Html = withReadingFloor(result.h5Html, Math.max(minimumMs ?? 0, result.browserAudit?.readingTimeCheck?.minimumMs ?? 0));
   return result;

@@ -367,11 +367,27 @@ export function assignH5SceneBlueprint(input: {
   return { dna, blueprint: chosen };
 }
 
-/**
- * Dedicated prompt builder for Scene #1 (Subject- & Topic-Adaptive Animated Opening Slide).
- * Gives AI full freedom to design an opening composition matching the exact subject & topic —
- * NEVER locking every lecture into a rigid `.h5-split` + 3 cards or generic trigonometry curves!
- */
+// Opening H5 bypasses the regular layout plan to preserve the title and
+// subject model. Choose a composition from the problem itself, never invent
+// a second case, a statistic, or a chronology solely to fill a template.
+export function openingComposition(projectTitle:string, beat:Pick<VideoBeat,'title'|'narration'>) {
+  const topic=(projectTitle+' '+beat.title).normalize('NFC');
+  const spoken=(beat.title+' '+beat.narration).normalize('NFC');
+  if (/so sánh|đối chiếu|hai (?:tư liệu|phương án|mẫu|trường hợp)|trước và sau|\d+ hay \d+/iu.test(topic)) {
+    return {shell:'split-contrast-arena',direction:'Dùng .st-arena, đặt hai đối tượng hoặc hai giả thuyết cạnh nhau trên cùng thang đo. Thể hiện chúng bằng vật thật hoặc trích đoạn, không đặt hai hộp văn bản.'};
+  }
+  if (/dòng thời gian|trình tự|mốc thời gian|các giai đoạn|quá khứ đơn/iu.test(topic)) {
+    return {shell:'journey-timeline',direction:'Dùng .st-timeline, đặt hành động lên trục thời gian. Chỉ dùng mốc có trong nguồn, không tạo năm tháng mới.'};
+  }
+  if (/\d[.,\d]*\s*%/u.test(spoken) && /tỷ lệ|khảo sát|phần trăm|tỉ lệ|xác suất/iu.test(topic)) {
+    return {shell:'hero-stat-spotlight',direction:'Dùng .st-hero-grid. Đặt tỷ lệ đã nêu bên cạnh hình mô tả chính mẫu hoặc mẫu số. Giữ nguyên nghi vấn và phạm vi của con số.'};
+  }
+  if (/kích thước|tỷ lệ bản vẽ|chi tiết|vì sao|giả thuyết|tình huống|chẩn đoán/iu.test(topic)) {
+    return {shell:'sim-right-notes-left',direction:'Dùng teaching-workbench, câu hỏi và dữ kiện ngắn ở .h5-notes-pane bên trái, vật thể chính cỡ lớn ở .h5-sim-pane bên phải. Trên điện thoại xếp hình rồi câu hỏi theo chiều dọc.'};
+  }
+  return {shell:'frameless-canvas',direction:'Dùng .st-canvas. Mở trực tiếp trên vật thể đang hoạt động, dùng hết chiều rộng nếu cần quan sát chuyển động hoặc đọc mã.'};
+}
+
 export function buildOpeningIntroDirective(input: {
   domain?: string;
   projectTitle: string;
@@ -403,6 +419,7 @@ export function buildOpeningIntroDirective(input: {
       'Poster Y sinh học chuẩn Osmosis / Kurzgesagt: minh họa cơ chế tế bào, cấu trúc giải phẫu hoặc nhịp sinh học mềm mại đúng chuyên khoa của bài.',
   };
 
+  const view=openingComposition(rawTitle,input.beat);
   const parts = [
     'CHẾ ĐỘ MỞ ĐẦU LINH HOẠT THEO ĐÚNG MÔN HỌC & CHỦ ĐỀ (SUBJECT-ADAPTIVE ANIMATED OPENING SLIDE 60FPS):',
     '- KHÔNG GÒ BÓ KHUÔN MẪU: TUYỆT ĐỐI KHÔNG ép vào khung 2 cột cố định kèm 3 thẻ đánh số `01 / 02 / 03`, và TUYỆT ĐỐI CẤM vẽ các hình trang trí vô nghĩa/lạc đề (như đồ thị sóng sin lượng giác trong bài Ngoại ngữ, hay hộp quy trình IT trong bài Kinh tế/Văn học!).',
@@ -410,12 +427,7 @@ export function buildOpeningIntroDirective(input: {
     labels.length > 0
       ? `- Có thể điểm xuyết tinh gọn tối đa 2–3 cụm từ khóa định hướng bài học (dạng chip/subtitle nhẹ, KHÔNG biến thành 3 khối hộp nặng nề): ${labels.join(' • ')}.`
       : '',
-    `- TỰ DO CHỌN 1 TRONG 5 BỐ CỤC MỞ ĐẦU HỢP NHẤT VỚI CHỦ ĐỀ BÀI GIẢNG:`,
-    '  1. Bìa Tạp chí Học thuật (Editorial Cover): tiêu đề lớn tinh tế phía trên/trái + 1 khung minh họa bối cảnh thực tế sống động làm tâm điểm.',
-    '  2. Sân khấu Hoạt cảnh Tình huống (Contextual Vignette): 1 cảnh minh họa SVG/GSAP rộng thoáng ở trung tâm diễn tả ngay tình huống mở đầu bài giảng (VD: quầy phục vụ & thực đơn, dây chuyền sản xuất, giao lộ đô thị...) kết hợp tiêu đề sắc nét.',
-    '  3. Poster Trung tâm Tối giản (Minimalist Typographic Hero): tiêu đề căn giữa nổi bật với 1 biểu tượng chuyên ngành chuyển động mượt tinh tế phía trên/dưới.',
-    '  4. Khung Trình diễn Cơ chế Sống (Live Preview Stage): hé lộ ngay vật thể/mô hình/số liệu chính của bài học đang chuyển động nhẹ cùng tiêu đề gọn gàng.',
-    '  5. Bố cục Chia đôi Tạp chí (Asymmetric Showcase): chỉ dùng khi thực sự cần đặt tiêu đề song song với 1 đồ họa dọc/vuông độc bản — KHÔNG nhồi 3 dòng danh sách dài.',
+    `- Bố cục mở bài trên .h5-stage dùng data-shell="${view.shell}". ${view.direction} Bố trí phần tử thật tương ứng. Không chỉ đổi tên data-shell. Giữ công cụ chuyên ngành, nội dung giáo viên yêu cầu và khả năng đọc trên hai tỷ lệ.`,
     `- BẢN SẮC CHUYÊN NGÀNH (${dna.nameVi} — cảm hứng ${dna.inspiredBy}): ${motifHints[dna.id]}`,
     input.teacherStyleNote?.trim()
       ? `- YÊU CẦU GU THẨM MỸ RIÊNG CỦA GIÁO VIÊN (ƯU TIÊN TUYỆT ĐỐI): "${input.teacherStyleNote.trim()}".`

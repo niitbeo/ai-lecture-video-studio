@@ -17,7 +17,7 @@ it('carries every cited stop through the route DSL and refuses a partial GPS pai
     const html=compileSceneDslToH5(parsed.spec);
     expect(html).toContain('"lat":7,"lon":22');
     expect(html).toContain('8. Trạm 7');
-    expect(auditTeachingOutput(html,{title:'Bản đồ hành trình qua Thái Bình Dương',narration:'Lần theo từng điểm trên tuyến.',sourceExcerpt:source}).ok).toBe(true);
+    expect(auditTeachingOutput(html,{id:'route',visualMode:'h5-scene',title:'Bản đồ hành trình qua Thái Bình Dương',narration:'Lần theo từng điểm trên tuyến.',sourceExcerpt:source}).ok).toBe(true);
   }
   expect(parseAndValidateSceneDsl(JSON.stringify({...spec,stops:[...places,{label:'Thiếu',lat:1}]})).ok).toBe(false);
   expect(citedRouteTable(source+'\nC | | 50')?.error).toBeTruthy();

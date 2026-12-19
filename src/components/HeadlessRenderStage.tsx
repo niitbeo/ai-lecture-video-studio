@@ -463,6 +463,7 @@ export function HeadlessRenderStage({ project, hideSubtitles = false }: { projec
 
   return (
     <div
+      data-render-stage=""
       style={{
         position: 'relative',
         width: `${logicalW}px`,

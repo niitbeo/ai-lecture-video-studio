@@ -1,3 +1,8 @@
+import {scopeErrors} from '@/core/lesson-checks';
+import {STORY_REVIEW,readStoryReview} from './story-review';
+import { lessonToolPolicy } from '@/core/lesson-tool-policy';
+import { openingDirection, openingIssue } from '@/core/lesson-presentation';
+import {lessonConstraints, narrationIssues} from '@/core/lesson-contract';
 import {isPrimaryMath, PRIMARY_MATH_DIRECTION} from '@/core/primary-math';
 import { CHAPTER_TEACHING_DIRECTIVE } from '@/core/teaching-design';
 import { assertSourceCoverage } from '@/core/source-coverage';
@@ -20,6 +25,7 @@ import {
   isDslAllowedInPack,
   isEngineAllowedInPack,
   resolveDomainSkillPack,
+  canonicalPackEngine,
   sanitizeBeatVisualPlan,
 } from '@/core/skill-packs';
 import { getPhotoOverlayForBeat } from '@/core/channel-dna';
@@ -37,7 +43,7 @@ import { callAgyCli, resolveFastAgyModel } from '@/server/agy-cli-bridge';
 import {
   buildStoryboardGroundingContract,
   resolveBeatSource,
-  resolveEffectiveGroundingMode,
+  isGroundingDocument, resolveEffectiveGroundingMode,
   verifyStoryboardGrounding,
   type ProjectGroundingReport,
   type SourceGroundingMode,
@@ -268,7 +274,7 @@ function buildSystemPrompt(
             'CHẾ ĐỘ TỰ ĐỘNG THÔNG MINH (ƯU TIÊN MÔ PHỎNG H5 + CHÈN ẢNH THẬT TÙY NGỮ CẢNH):',
             '- KHÔNG ép buộc bài nào cũng phải có ảnh thật! Chỉ chọn **1 đến tối đa 2 cảnh nội dung** (hoặc 0 nếu bài thuần lý thuyết/công thức) mà nội dung đang mô tả bối cảnh/địa điểm/vật thể đời thực rõ ràng (cảng biển container, kho hàng, siêu thị bán lẻ, nhà hàng/khách sạn, công trình thực tế, sân bay...) để đặt `visualMode="image-focus"`, `photoOverlay="canva-split"` hoặc `"canva-split-right"` (một bên 3 ý chữ súc tích – một bên ảnh chụp thực tế sinh động, 0 token H5!).',
             '- QUY TẮC NGHIÊM NGẶT CHO CẢNH ẢNH THẬT: (a) KHÔNG đặt ở cảnh #1 mở đầu hay cảnh kết thúc; (b) KHÔNG đặt 2 cảnh ảnh liên tiếp; (c) ghi `"imageQuery"` bằng TIẾNG ANH cụ thể 3–6 danh từ mô tả ảnh chụp thật nằm ngang rõ nét, KHÔNG đặt `"assetId"`, để `"annotations": []`, và viết ĐÚNG 3 ý ngắn gọn vào `"diagramLabels"`.',
-            '- Toàn bộ các cảnh còn lại (mở đầu, cơ chế, công thức, biểu đồ, bảng số liệu, sơ đồ, bẫy hiểu nhầm, tổng kết) BẮT BUỘC dùng `visualMode="h5-scene"` để AI vẽ hoạt hình/mô phỏng trực quan!',
+            '- Toàn bộ các cảnh còn lại (mở đầu, cơ chế, công thức, biểu đồ, bảng số liệu, sơ đồ, vận dụng) BẮT BUỘC dùng `visualMode="h5-scene"` để AI vẽ hoạt hình/mô phỏng trực quan!',
           ].join('\n')
       : [
           'CHẾ ĐỘ 100% HOẠT HÌNH AI H5 VECTOR (GIÁO VIÊN KHÔNG TẢI ẢNH LÊN):',
@@ -361,11 +367,13 @@ function buildSystemPrompt(
     'NGUYÊN TẮC CỐT LÕI:',
     groundingMode === 'strict-source'
       ? '1. BÁM SÁT 100% NỘI DUNG TÀI LIỆU GỐC — giữ nguyên định nghĩa, tên bảng, cú pháp, ví dụ và con số của sách (TUYỆT ĐỐI KHÔNG bịa con số hoặc ví dụ ngoài sách!). LƯU Ý QUAN TRỌNG: Khóa nguyên bản CHỈ cấm bịa dữ kiện/số liệu sai sách — hoàn toàn ĐƯỢC PHÉP và KHUYẾN KHÍCH sáng tạo ẨN DỤ THỊ GIÁC, THANG ĐO ĐỊNH TÍNH (Nhanh → Nghẽn, Thấp → Cao), CÁN CÂN, PHÂN TẦNG LỒNG NHAU, ĐỐI CHIẾU 2 VẾ và HOẠT HÌNH MÔ PHỎNG CƠ CHẾ để giải thích kiến thức gốc cực sinh động!'
-      : '1. BÁM SÁT 100% CHỦ ĐỀ NGƯỜI DÙNG NHẬP — có ví dụ thực tế và con số khoa học cụ thể.',
-    '2. ĐẠO DIỄN MÔ PHỎNG ĐA DẠNG & ĐÚNG BẢN CHẤT CHUYÊN NGÀNH (CHỐNG LẶP SƠ ĐỒ HỘP MŨI TÊN): Với MỌI cảnh diagram-2d, BẮT BUỘC điền đủ `simulationFamily`, `stageShell`, `visualConcept` và `animationAction` thật cụ thể theo nội dung bài! Trong 1 tập 10–15 cảnh, PHẢI pha trộn ít nhất 5–6 `simulationFamily` khác nhau (`physical-metaphor`, `layered-cutaway`, `metric-chart-gauge`, `dramatic-split-contrast`, `causal-timeline`, `interactive-workbench`, `editorial-hero-poster`, `live-flow-sankey`), CẤM lặp `simulationFamily` ở 2 cảnh liền kề, và KHỐNG CHẾ tối đa <= 25% số cảnh dùng sơ đồ luồng `live-flow-sankey`! Luôn khớp ĐÚNG bản chất: (a) cảnh bố trí mặt bằng / phân khu tầng kiến trúc → mô tả bản vẽ mặt bằng 2D có kích thước & trục thông gió (KHÔNG dùng bảng chữ); (b) cảnh mật độ xây dựng / khoảng lùi 1 lô đất → mô tả sơ đồ thửa đất & khoảng lùi sân trước/sân sau (KHÔNG vẽ bản đồ phân khu TOD toàn đô thị); (c) cảnh so sánh đối lập 2 phương án (Có vs Không, Trước vs Sau) → BẮT BUỘC chọn `simulationFamily="dramatic-split-contrast"`, `stageShell="split-contrast-arena"` (CẤM chọn `causal-timeline` cho so sánh A vs B!); (d) cảnh vật liệu / quang học / cách nhiệt (kính Low-E, bức xạ UV/IR) → chọn `simulationFamily="physical-metaphor"` mô phỏng tia truyền qua & phản xạ (CẤM biến thành 3 hộp quy trình IT!); (e) cảnh kiểm tra kỹ thuật / địa kỹ thuật / kết cấu (áp lực đáy móng p_tb / p_max ≤ R, ứng suất, độ lún nền, chọc thủng móng, phản lực đất) → BẮT BUỘC mô tả mặt cắt cấu kiện/móng kèm biểu đồ phân bố áp lực hình thang ngay dưới đáy móng và đường giới hạn nét đứt R (CẤM mô tả "biểu đồ cột so sánh" kiểu báo cáo kinh doanh!). CHỈ có DUY NHẤT 1 cảnh tổng kết/kết thúc ở cuối bài.',
+      : '1. BÁM SÁT ĐỀ GỐC. Khi có bài toán, chỉ dùng dữ kiện đã cho và kết quả suy ra.',
+    '2. ĐẠO DIỄN MÔ PHỎNG ĐA DẠNG & ĐÚNG BẢN CHẤT CHUYÊN NGÀNH (CHỐNG LẶP SƠ ĐỒ HỘP MŨI TÊN): Với MỌI cảnh diagram-2d, BẮT BUỘC điền đủ `simulationFamily`, `stageShell`, `visualConcept` và `animationAction` thật cụ thể theo nội dung bài! Trong 1 tập 10–15 cảnh, PHẢI pha trộn ít nhất 5–6 `simulationFamily` khác nhau (`physical-metaphor`, `layered-cutaway`, `metric-chart-gauge`, `dramatic-split-contrast`, `causal-timeline`, `interactive-workbench`, `editorial-hero-poster`, `live-flow-sankey`), CẤM lặp `simulationFamily` ở 2 cảnh liền kề, và KHỐNG CHẾ tối đa <= 25% số cảnh dùng sơ đồ luồng `live-flow-sankey`! Luôn khớp ĐÚNG bản chất: (a) cảnh bố trí mặt bằng / phân khu tầng kiến trúc → mô tả bản vẽ mặt bằng 2D có kích thước (chỉ thêm thông gió khi đề yêu cầu) (KHÔNG dùng bảng chữ); (b) cảnh mật độ xây dựng / khoảng lùi 1 lô đất → mô tả sơ đồ thửa đất & khoảng lùi sân trước/sân sau (KHÔNG vẽ bản đồ phân khu TOD toàn đô thị); (c) cảnh so sánh đối lập 2 phương án (Có vs Không, Trước vs Sau) → BẮT BUỘC chọn `simulationFamily="dramatic-split-contrast"`, `stageShell="split-contrast-arena"` (CẤM chọn `causal-timeline` cho so sánh A vs B!); (d) cảnh vật liệu / quang học / cách nhiệt (kính Low-E, bức xạ UV/IR) → chọn `simulationFamily="physical-metaphor"` mô phỏng tia truyền qua & phản xạ (CẤM biến thành 3 hộp quy trình IT!); (e) cảnh kiểm tra kỹ thuật / địa kỹ thuật / kết cấu (áp lực đáy móng p_tb / p_max ≤ R, ứng suất, độ lún nền, chọc thủng móng, phản lực đất) → BẮT BUỘC mô tả mặt cắt cấu kiện/móng kèm biểu đồ phân bố áp lực hình thang ngay dưới đáy móng và đường giới hạn nét đứt R (CẤM mô tả "biểu đồ cột so sánh" kiểu báo cáo kinh doanh!). CHỈ có DUY NHẤT 1 cảnh tổng kết/kết thúc ở cuối bài.',
     `3. CHỌN CÔNG CỤ TRỰC QUAN & KẾ HOẠCH HÌNH ẢNH (\`visualPlan\` + \`engineHint\`) THEO ĐÚNG GÓI KỸ NĂNG NGÀNH:\n${buildScopedStoryboardCatalog(skillPack)}\n- Điền trung thực \`dataRequirements\`: chỉ đặt \`hasNumericData: true\` khi cảnh có số liệu/tỷ lệ thật (tránh lưới đếm rỗng); chỉ đặt \`hasExplicitCode: true\` khi cảnh dạy mã nguồn/giả mã/SQL thật; đặt \`hasDiagramStructure: true\` cho cây/đồ thị/mặt bằng/mạch điện.`,
+    lessonConstraints(domain ?? '', promptHint),
+    'Đặt từng visualConcept trong một không gian cụ thể gắn với bài học. Mô tả riêng hậu cảnh, vật thể chính, nhãn tĩnh và vị trí tương đối. Trong animationAction nêu vật nào di chuyển và thời điểm đổi góc nhìn theo lời. Không phóng cả slide. Mỗi cảnh phải giải thích một thao tác mới. Tránh lặp vị trí và kích cỡ của các khối giữa các cảnh, kể cả khi có cùng công cụ. Nếu số liệu cần so sánh trên cùng hệ trục thì giữ nguyên thang và chỉ đổi thao tác quan sát.',
     '4. Mọi tọa độ y nằm trong [0.16..0.72] để không đè lên phụ đề phía dưới (y > 0.78). Mỗi cảnh tối đa 1–2 annotations rõ ràng, KHÔNG trùng lặp nhau.',
-    '5. SƯ PHẠM VIDEO & ĐỊNH TUYẾN ĐỘNG TỪ + CHỐNG GIẢ ĐỊNH: (a) Định tuyến theo ĐỘNG TỪ ý định — giải thích cơ chế/trực giác buộc dùng mô phỏng không gian (`physical-metaphor` / `layered-cutaway` / `custom-svg-metaphor`), chỉ dùng `live-flow-sankey` cho quy trình tuần tự thật; (b) Mở video bằng năng lực học viên làm được sau bài (không đọc mục lục khô khan), mỗi khái niệm khó chỉ chọn 1 ẩn dụ đời thực sắc nét kèm 1 câu chỉ rõ điểm ẩn dụ khác thực tế; với bài ngoại ngữ ghi rõ tên ngôn ngữ đích vào tiêu đề (VD: "Từ trái nghĩa Tiếng Anh"); (c) Lời thuyết minh (`narration`) viết câu ngắn <= 18–20 từ để phụ đề luôn gọn <= 2 dòng, đọc công thức thành lời tự nhiên ("x bình phương", "một phần hai"), CẤM để chuỗi LaTeX thô (`\\frac`, `\\sum`) lọt vào `narration`; (d) Phản giả định ảnh/đề: KHÔNG tự bịa trung điểm, vuông góc, song song hay mốc số chỉ vì "nhìn có vẻ giống"; với bài giải toán/bài tập, cảnh mở đề hiển thị rõ dữ kiện & hình gốc, KHÔNG lộ đáp án ngay câu mở đầu.',
+    '5. SƯ PHẠM VIDEO & ĐỊNH TUYẾN ĐỘNG TỪ + CHỐNG GIẢ ĐỊNH: (a) Định tuyến theo ĐỘNG TỪ ý định — giải thích cơ chế/trực giác buộc dùng mô phỏng không gian (`physical-metaphor` / `layered-cutaway` / `custom-svg-metaphor`), chỉ dùng `live-flow-sankey` cho quy trình tuần tự thật; (b) Mở video trực tiếp từ vấn đề cần giải quyết, để người học nhận ra mục tiêu qua tình huống, mỗi khái niệm khó chỉ chọn 1 ẩn dụ đời thực sắc nét kèm 1 câu chỉ rõ điểm ẩn dụ khác thực tế; với bài ngoại ngữ ghi rõ tên ngôn ngữ đích vào tiêu đề (VD: "Từ trái nghĩa Tiếng Anh"); (c) Lời thuyết minh (`narration`) viết câu ngắn <= 18–20 từ để phụ đề luôn gọn <= 2 dòng, đọc công thức thành lời tự nhiên ("x bình phương", "một phần hai"), CẤM để chuỗi LaTeX thô (`\\frac`, `\\sum`) lọt vào `narration`; (d) Phản giả định ảnh/đề: KHÔNG tự bịa trung điểm, vuông góc, song song hay mốc số chỉ vì "nhìn có vẻ giống"; với bài giải toán/bài tập, cảnh mở đề hiển thị rõ dữ kiện & hình gốc, KHÔNG lộ đáp án ngay câu mở đầu.',
   ].join('\n');
 }
 
@@ -387,11 +395,14 @@ function buildUserPrompt(
   const isAutoDomain = !input.domain || input.domain === 'auto' || input.domain.toLowerCase().includes('tự động');
   const lines: string[] = [
     ...(isPrimaryMath([input.prompt,input.domain,input.overrideTitle,input.sourceLabel,...input.assets.map(a=>a.name)].join(' ')) ? [PRIMARY_MATH_DIRECTION] : []),
+    openingDirection(input.prompt),
+    'Lập kế hoạch góc nhìn cho cả bài. Đặt vật thể hoặc tình huống chính ngay trong khung đầu. Trong visualConcept, nhắc lại đúng tên, hình dáng, màu quy ước và trạng thái của vật khi nối cảnh. Nếu minh họa một thiết kế hãy dùng cùng nội dung mẫu qua các lần chỉnh. Chỉ thay yếu tố cần khảo sát.',
+    'Mỗi animationAction ghi thao tác cụ thể gắn với một cụm lời đọc, từ trạng thái ban đầu đến kết quả kiểm tra được. Đan xen toàn cảnh, cận cảnh, theo dấu và dựng từng bước theo mục đích. Kết thúc bằng cách áp dụng lại trên vật mở bài. Tránh chuyển động trang trí, số liệu ngoài đề và thay đổi góc nhìn làm sai hình đo.',
     ...(isAutoDomain ? [] : [`Lĩnh vực: ${input.domain}`]),
     ...(input.seriesContextBlock
       ? [input.seriesContextBlock]
       : [
-          'QUY TẮC KẾT BÀI CHO BÀI GIẢNG ĐƠN LẺ ĐỘC LẬP (NGƯỜI DÙNG CHỈ SOẠN 1 BÀI GIẢNG, KHÔNG THEO CHUỖI CHƯƠNG MỤC): Ở cảnh cuối cùng, chỉ tổng kết quy tắc cốt lõi & gợi ý ứng dụng thực tế của CHÍNH bài giảng này — TUYỆT ĐỐI CẤM bịa ra hoặc nhắc đến "Bài học tiếp theo", "Tập tiếp theo", "Chương tiếp theo", "Ở video sau..." trong tiêu đề cảnh, diagramLabels hay lời thuyết minh narration!',
+          'QUY TẮC KẾT BÀI CHO BÀI GIẢNG ĐƠN LẺ ĐỘC LẬP (NGƯỜI DÙNG CHỈ SOẠN 1 BÀI GIẢNG, KHÔNG THEO CHUỖI CHƯƠNG MỤC): Ở cảnh cuối cùng, kiểm tra lại kết quả hoặc trả lời câu hỏi mở đầu bằng chính dữ kiện của bài — TUYỆT ĐỐI CẤM bịa ra hoặc nhắc đến "Bài học tiếp theo", "Tập tiếp theo", "Chương tiếp theo", "Ở video sau..." trong tiêu đề cảnh, diagramLabels hay lời thuyết minh narration!',
         ]),
     `Chủ đề / Yêu cầu của người dùng: ${input.prompt}`,
     `Tỷ lệ video: ${input.aspectRatio}`,
@@ -792,7 +803,7 @@ export async function generateStoryboardWithSettings(
   const docChars = textAssets.reduce((sum, a) => sum + (a.extractedText?.length ?? 0), 0);
   const effectiveGroundingMode = resolveEffectiveGroundingMode({
     requestedMode: input.groundingMode,
-    hasTextDocs: textAssets.length > 0,
+    hasTextDocs: textAssets.some(isGroundingDocument),
   });
   const allowInternetPhotos = shouldEnableInternetRealPhotos({
     visualMixMode: input.visualMixMode,
@@ -816,7 +827,7 @@ export async function generateStoryboardWithSettings(
     input.sourceLabel,
     input.pageRangeLabel,
     input.visualMixMode ?? 'auto-hybrid',
-  );
+  ) + '\nMỗi cảnh phải có mục tiêu quan sát cụ thể trong visualConcept và chuyển động giải thích mục tiêu đó trong animationAction. Xác định đối tượng, đại lượng, trục, đơn vị, điều kiện áp dụng và mốc kiểm tra từ nguồn trước khi chọn công cụ. Giữ đúng bước nhảy, dấu, số nhỏ khác 0. Phân biệt quan hệ giữa hai đại lượng với diễn biến theo thời gian. Không thay cơ chế bằng thẻ chữ hay ví dụ của môn khác. Nếu nguồn thiếu dữ kiện, ghi rõ giới hạn và không suy diễn kết quả. Chỉ lặp hình khi cần so sánh và nêu rõ biến thay đổi.';
   const userPrompt = buildUserPrompt(
     input,
     allowInternetPhotos,
@@ -831,15 +842,57 @@ export async function generateStoryboardWithSettings(
       : settings;
 
   try {
-    const result =
+    const generate = (request: string) =>
       effectiveSettings.providerId === 'antigravity-cli'
-        ? await callAgyCliProvider(effectiveSettings, systemPrompt, userPrompt, visionImageAssets, 'storyboard')
+        ? callAgyCliProvider(effectiveSettings, systemPrompt, request, visionImageAssets, 'storyboard')
         : effectiveSettings.providerId === 'gemini'
-          ? await callGeminiProvider(effectiveSettings, systemPrompt, userPrompt, visionImageAssets, 'storyboard')
-          : await callOpenAICompatibleProvider(effectiveSettings, systemPrompt, userPrompt, visionImageAssets);
+          ? callGeminiProvider(effectiveSettings, systemPrompt, request, visionImageAssets, 'storyboard')
+          : callOpenAICompatibleProvider(effectiveSettings, systemPrompt, request, visionImageAssets);
 
-    const parsed = extractJsonObject(result.text);
-    const rawBeats = Array.isArray(parsed?.beats) ? (parsed.beats as Array<Partial<VideoBeat>>) : [];
+    const first = await generate(userPrompt);
+    let parsed = extractJsonObject(first.text);
+    const result = { ...first };
+    let rawBeats = Array.isArray(parsed?.beats) ? (parsed.beats as Array<Partial<VideoBeat>>) : [];
+    {
+      const open=effectiveGroundingMode==='open-knowledge';
+      const account = (call: typeof first) => {
+        result.inputTokens += call.inputTokens;
+        result.outputTokens += call.outputTokens;
+        result.cachedInputTokens = (result.cachedInputTokens ?? 0) + (call.cachedInputTokens ?? 0);
+        result.thinkingTokens = (result.thinkingTokens ?? 0) + (call.thinkingTokens ?? 0);
+      };
+      const audit = async () => {
+        const lines=rawBeats.map(b=>String(b.narration??''));
+        const issues = open ? [
+          ...narrationIssues(input.prompt, lines),
+          ...openingIssue(input.prompt, lines[0]??''),
+        ] : scopeErrors(lines);
+        if(lines.some(l=>!l.trim()))issues.push('Kịch bản có cảnh thiếu lời giảng.');
+        if (!rawBeats.length) return ['Kịch bản thiếu danh sách cảnh.'];
+        if (issues.length) return issues;
+        // Fresh context: ask for counterexamples, not self-scoring or rewriting.
+        const question = JSON.stringify({domain:input.domain, exercise:input.prompt,
+          source:open?undefined:userPrompt,
+          scenes:rawBeats.map(({title,narration,visualConcept,animationAction},i)=>({scene:i+1,title,narration,visualConcept,animationAction}))});
+        const instructions=STORY_REVIEW+(open?'':' Đối chiếu từng phát biểu với học liệu trong source. Không bổ sung dữ kiện ngoài nguồn. Nếu nguồn mâu thuẫn, báo rõ điểm mâu thuẫn.');
+        const review = effectiveSettings.providerId==='antigravity-cli'
+          ? await callAgyCliProvider(effectiveSettings,instructions,question,visionImageAssets,'storyboard')
+          : effectiveSettings.providerId==='gemini'
+            ? await callGeminiProvider(effectiveSettings,instructions,question,visionImageAssets,'storyboard')
+            : await callOpenAICompatibleProvider(effectiveSettings,instructions,question,visionImageAssets);
+        account(review);
+        return readStoryReview(extractJsonObject(review.text),rawBeats.length);
+      };
+      for (let attempt=0;attempt<3;attempt++) {
+        const issues=await audit();
+        if (!issues.length) break;
+        if (attempt===2) throw new Error(issues.join(' '));
+        const retry = await generate([userPrompt, 'Tạo lại kịch bản đầy đủ. Khắc phục các lỗi chuyên môn:', ...issues].join('\n'));
+        account(retry);
+        parsed = extractJsonObject(retry.text);
+        rawBeats = Array.isArray(parsed?.beats) ? parsed.beats as Array<Partial<VideoBeat>> : [];
+      }
+    }
     const normalizedBeats =
       slideImageAssets.length === 0 && !allowInternetPhotos
         ? rawBeats.map((b) =>
@@ -867,20 +920,23 @@ export async function generateStoryboardWithSettings(
         : input.prompt.slice(0, 64));
     const episodeSkillPack = resolveDomainSkillPack({
       domain: input.domain,
-      projectTitle: resolvedTitle,
-      contentHint: `${input.prompt} ${rawSanitized.map((b) => b.title).join(' ')}`,
+      projectTitle: input.sourceLabel,
+      contentHint: input.prompt || resolvedTitle,
     });
     const beats = rawSanitized.map((b) => {
       const sourceExcerpt =
         effectiveGroundingMode !== 'open-knowledge' && textAssets.length
           ? resolveBeatSource(textAssets, b).sourceExcerpt
           : b.sourceExcerpt;
-      const sanitizedPlan = sanitizeBeatVisualPlan(b.visualPlan, episodeSkillPack);
+      const plan = sanitizeBeatVisualPlan(b.visualPlan, episodeSkillPack);
+      const policy = lessonToolPolicy(input.prompt, b.title + ' ' + b.narration);
+      const sanitizedPlan = plan && policy?.excludes(plan.visualPrimitive)
+        ? {...plan, visualPrimitive:'custom-svg-metaphor'} : plan;
       const safeEngineHint =
-        b.engineHint &&
+        b.engineHint && !policy?.excludes(b.engineHint) &&
         (isEngineAllowedInPack(episodeSkillPack, b.engineHint) ||
           isDslAllowedInPack(episodeSkillPack, b.engineHint, sanitizedPlan?.dataRequirements))
-          ? b.engineHint
+          ? canonicalPackEngine(b.engineHint)
           : sanitizedPlan?.visualPrimitive;
       if (b.visualMode !== 'image-focus') {
         return { ...b, sourceExcerpt, visualPlan: sanitizedPlan, engineHint: safeEngineHint };

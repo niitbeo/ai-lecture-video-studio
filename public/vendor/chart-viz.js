@@ -108,7 +108,7 @@
     var width = this.axis === 'y' ? this.chart.width * 0.34 : (this.chart.width - 68) / count - 8;
     width = Math.max(46, Math.min(200, width));
     ctx.save();
-    ctx.font = '600 11px system-ui, sans-serif';
+    ctx.font = '600 15px system-ui, sans-serif';
     try {
       if (ctx.measureText(label).width <= width) return label;
       var lines = [], line = '';
@@ -374,7 +374,7 @@
         plugins: {
           legend: {
             display: chartDatasets.length > 1,
-            labels: { color: tk.ink, font: { size: 11, weight: '600' }, boxWidth: 12, padding: 10 },
+            labels: { color: tk.ink, font: { size: 15, weight: '600' }, boxWidth: 12, padding: 10 },
           },
           tooltip: { enabled: false },
         },
@@ -383,7 +383,7 @@
             stacked: isStacked,
             title: {display: horizontal && Boolean(unit), text: unit, color: tk.ink},
             grid: { display: horizontal, color: tk.grid },
-            ticks: Object.assign({ color: tk.muted, font: { size: 11, weight: '600' } }, horizontal ? {} : {callback:categoryTick,maxRotation:0}),
+            ticks: Object.assign({ color: tk.muted, font: { size: 15, weight: '600' } }, horizontal ? {} : {callback:categoryTick,maxRotation:0}),
             suggestedMin: horizontal && hasNegative ? minVal - Math.max(Math.abs(minVal) * 0.36, span * 0.24) : undefined,
             suggestedMax: horizontal ? Math.max(maxVal * (isStacked ? 1.14 : 1.28), hasPositive ? maxVal + span * (isStacked ? 0.12 : 0.22) : 0) : undefined,
           },
@@ -392,7 +392,7 @@
             title: {display: !horizontal && Boolean(unit), text: unit, color: tk.ink},
             beginAtZero: !hasNegative,
             grid: { display: !horizontal, color: tk.grid },
-            ticks: Object.assign({ color: tk.muted, font: { size: 11, weight: horizontal ? '600' : '500' } }, horizontal ? {callback:categoryTick} : {}),
+            ticks: Object.assign({ color: tk.muted, font: { size: 15, weight: horizontal ? '600' : '500' } }, horizontal ? {callback:categoryTick} : {}),
             suggestedMin: !horizontal && hasNegative ? minVal - Math.max(Math.abs(minVal) * 0.28, span * 0.18) : undefined,
             suggestedMax: !horizontal ? Math.max(maxVal * (isStacked ? 1.14 : 1.22), hasPositive ? maxVal + span * (isStacked ? 0.10 : 0.16) : 0) : undefined,
           },
@@ -508,13 +508,13 @@
         scales: {
           x: {
             grid: { display: false },
-            ticks: { color: tk.ink, font: { size: 11, weight: '700' }, callback:categoryTick, maxRotation:0 },
+            ticks: { color: tk.ink, font: { size: 15, weight: '700' }, callback:categoryTick, maxRotation:0 },
           },
           y: {
             suggestedMin: minY < 0 ? minY * 1.15 : 0,
             suggestedMax: maxY * 1.18,
             grid: { color: tk.grid },
-            ticks: { color: tk.muted, font: { size: 11 } },
+            ticks: { color: tk.muted, font: { size: 15 } },
           },
         },
       },
@@ -611,18 +611,18 @@
         plugins: {
           legend: {
             display: chartDatasets.length > 1,
-            labels: { color: tk.ink, font: { size: 11, weight: '600' }, boxWidth: 12 },
+            labels: { color: tk.ink, font: { size: 15, weight: '600' }, boxWidth: 12 },
           },
           tooltip: { enabled: false },
         },
         scales: {
-          x: { grid: { color: tk.grid }, ticks: { color: tk.muted, font: { size: 11, weight: '600' }, callback:categoryTick,maxRotation:0 } },
+          x: { grid: { color: tk.grid }, ticks: { color: tk.muted, font: { size: 15, weight: '600' }, callback:categoryTick,maxRotation:0 } },
           y: {
             title: {display: Boolean(opts && opts.unit), text: opts && opts.unit, color: tk.ink},
             suggestedMin: minY >= 0 ? 0 : minY * 1.12,
             suggestedMax: maxY * 1.15,
             grid: { color: tk.grid },
-            ticks: { color: tk.muted, font: { size: 11 } },
+            ticks: { color: tk.muted, font: { size: 15 } },
           },
         },
       },
@@ -703,7 +703,7 @@
         }
 
         // 2. Crisp white % badge inside each revealed slice (never on the trailing track slice)
-        ctx.font = '800 11px system-ui, -apple-system, sans-serif';
+        ctx.font = '800 15px system-ui, -apple-system, sans-serif';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         for (var i = 0; i < values.length; i++) {
@@ -735,7 +735,7 @@
           ctx.fillText(mainTxt, cx, centerSub ? cy - 8 : cy);
           if (centerSub) {
             ctx.fillStyle = tk.muted;
-            ctx.font = '600 11px system-ui, -apple-system, sans-serif';
+            ctx.font = '600 15px system-ui, -apple-system, sans-serif';
             ctx.fillText(centerSub, cx, cy + 12);
           }
         }
@@ -781,7 +781,7 @@
             position: (opts && opts.legendPosition) || (canvas.parentElement.clientWidth < 420 ? 'bottom' : 'right'),
             labels: {
               color: tk.ink,
-              font: { size: 11, weight: '600' },
+              font: { size: 15, weight: '600' },
               boxWidth: 12,
               padding: 10,
               filter: function (item) {

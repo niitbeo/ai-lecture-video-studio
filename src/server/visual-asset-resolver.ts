@@ -1,3 +1,4 @@
+import { photoSourceFromId } from '@/core/video-dsl';
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -24,7 +25,7 @@ export type RealPhotoProviderLabel =
 
 export interface ResolvedVisualPhoto {
   asset: IngestedAsset;
-  source: 'wikimedia' | 'ai-generated';
+  source: import('@/core/video-dsl').ResolvedPhotoSource;
   providerLabel?: RealPhotoProviderLabel;
   creditVi: string;
 }
@@ -113,7 +114,7 @@ async function downloadAndPackCandidate(params: {
   query: string;
   mime?: string;
   providerLabel: Exclude<RealPhotoProviderLabel, 'Gemini AI'>;
-  idPrefix: string;
+  idPrefix: 'wiki' | 'pexels' | 'pixabay' | 'openverse';
 }): Promise<ResolvedVisualPhoto | null> {
   try {
     const imgRes = await fetch(params.url, {
@@ -140,9 +141,9 @@ async function downloadAndPackCandidate(params: {
         height: compressed.height,
         sizeBytes: compressed.sizeBytes,
       },
-      source: 'wikimedia',
+      source: params.idPrefix === 'wiki' ? 'wikimedia' : params.idPrefix,
       providerLabel: params.providerLabel,
-      creditVi: `Ảnh thật miễn phí bản quyền (${params.providerLabel}): ${cleanTitle || params.query}`,
+      creditVi: `Nguồn ảnh (${params.providerLabel}): ${cleanTitle || params.query}`,
     };
   } catch {
     return null;
@@ -442,7 +443,7 @@ export async function searchRealPhotoCandidates(
     const raw = await fs.readFile(cachePath, 'utf8');
     const cached = JSON.parse(raw) as ResolvedVisualPhoto[];
     if (Array.isArray(cached) && cached.length > 0 && cached[0]?.asset?.dataUrl) {
-      return cached;
+      return cached.map(normalizeCachedPhoto);
     }
   } catch {
     // Cache miss
@@ -456,10 +457,10 @@ export async function searchRealPhotoCandidates(
   ]);
 
   const combined = [
-    ...pexelsList.map((x) => ({ ...x, providerLabel: 'Pexels' as const, idPrefix: 'pexels' })),
-    ...pixabayList.map((x) => ({ ...x, providerLabel: 'Pixabay' as const, idPrefix: 'pixabay' })),
-    ...wikiList.map((x) => ({ ...x, providerLabel: 'Wikimedia Commons' as const, idPrefix: 'wiki' })),
-    ...openList.map((x) => ({ ...x, providerLabel: 'Openverse CC' as const, idPrefix: 'openverse' })),
+    ...pexelsList.map((x) => ({ ...x, providerLabel: 'Pexels' as const, idPrefix: 'pexels' as const })),
+    ...pixabayList.map((x) => ({ ...x, providerLabel: 'Pixabay' as const, idPrefix: 'pixabay' as const })),
+    ...wikiList.map((x) => ({ ...x, providerLabel: 'Wikimedia Commons' as const, idPrefix: 'wiki' as const })),
+    ...openList.map((x) => ({ ...x, providerLabel: 'Openverse CC' as const, idPrefix: 'openverse' as const })),
   ].sort((a, b) => b.score - a.score);
 
   const seenUrls = new Set<string>();
@@ -517,7 +518,7 @@ export async function searchWikimediaPhoto(
   try {
     const cachedRaw = await fs.readFile(cachePath, 'utf8');
     const cached = JSON.parse(cachedRaw) as ResolvedVisualPhoto;
-    if (cached?.asset?.dataUrl) return cached;
+    if (cached?.asset?.dataUrl) return normalizeCachedPhoto(cached);
   } catch {
     // Cache miss
   }
@@ -872,4 +873,13 @@ export async function generateStyledInfographicImage(
 
   await fs.writeFile(cachePath, JSON.stringify(resolved), 'utf8').catch(() => {});
   return { photo: resolved };
+}
+
+function normalizeCachedPhoto(photo: ResolvedVisualPhoto): ResolvedVisualPhoto {
+  const source = photoSourceFromId(photo.asset?.id, photo.source);
+  return {
+    ...photo,
+    source: source && source !== 'upload' ? source : photo.source,
+    creditVi: photo.creditVi?.replace('Ảnh thật miễn phí bản quyền (', 'Nguồn ảnh ('),
+  };
 }

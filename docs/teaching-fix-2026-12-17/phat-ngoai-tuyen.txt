@@ -1,0 +1,36 @@
+ngang 00:00 / 01:23 Cảnh 1/6 · true
+doc 00:00 / 01:23 Cảnh 1/6 · true
+doc 00:07 / 01:23 Cảnh 1/6 · true
+ngang 00:07 / 01:23 Cảnh 1/6 · true
+doc 00:11 / 01:23 Cảnh 1/6 · true
+ngang 00:11 / 01:23 Cảnh 1/6 · true
+doc 00:17 / 01:23 Cảnh 2/6 · true
+ngang 00:17 / 01:23 Cảnh 2/6 · true
+doc 00:21 / 01:23 Cảnh 2/6 · true
+ngang 00:21 / 01:23 Cảnh 2/6 · true
+doc 00:25 / 01:23 Cảnh 2/6 · true
+ngang 00:25 / 01:23 Cảnh 2/6 · true
+doc 00:29 / 01:23 Cảnh 3/6 · true
+ngang 00:29 / 01:23 Cảnh 3/6 · true
+doc 00:36 / 01:23 Cảnh 3/6 · true
+ngang 00:36 / 01:23 Cảnh 3/6 · true
+ngang 00:40 / 01:23 Cảnh 3/6 · true
+doc 00:40 / 01:23 Cảnh 3/6 · true
+ngang 00:46 / 01:23 Cảnh 4/6 · true
+doc 00:46 / 01:23 Cảnh 4/6 · true
+ngang 00:50 / 01:23 Cảnh 4/6 · true
+doc 00:50 / 01:23 Cảnh 4/6 · true
+ngang 00:54 / 01:23 Cảnh 4/6 · true
+doc 00:54 / 01:23 Cảnh 4/6 · true
+ngang 01:01 / 01:23 Cảnh 5/6 · true
+doc 01:01 / 01:23 Cảnh 5/6 · true
+ngang 01:05 / 01:23 Cảnh 5/6 · true
+doc 01:05 / 01:23 Cảnh 5/6 · true
+ngang 01:09 / 01:23 Cảnh 5/6 · true
+doc 01:09 / 01:23 Cảnh 5/6 · true
+ngang 01:15 / 01:23 Cảnh 6/6 · true
+doc 01:15 / 01:23 Cảnh 6/6 · true
+doc 01:19 / 01:23 Cảnh 6/6 · true
+ngang 01:19 / 01:23 Cảnh 6/6 · true
+doc 6 [["playing",13.25],["ended",13.25],["playing",13.8],["ended",13.8],["playing",12.19],["ended",12.19],["playing",12.67],["ended",12.67],["playing",12.22],["ended",12.22],["playing",10.68],["ended",10.68]]
+ngang 6 [["playing",13.25],["ended",13.25],["playing",13.8],["ended",13.8],["playing",12.19],["ended",12.19],["playing",12.67],["ended",12.67],["playing",12.22],["ended",12.22],["playing",10.68],["ended",10.68]]

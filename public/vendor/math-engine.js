@@ -69,6 +69,20 @@
   }
 
   // 1. Safe KaTeX LaTeX Renderer (offline, zero throw)
+  // KaTeX renders two trees. Size the visible formula as a unit so scripts
+  // keep their baselines. Prevent inline fitting on its clipped accessibility
+  // duplicate: the verifier compares that semantic tree to a fresh render.
+  // The smallest fitted stage scale is .45, hence 32px * .45 > 14px.
+  if (typeof document !== 'undefined' && document.head && !document.querySelector('style[data-math-typesetting]')) {
+    var mathStyle = document.createElement('style');
+    mathStyle.setAttribute('data-math-typesetting', '');
+    mathStyle.textContent = [
+      'html:has([data-lesson-typesetting]) .h5-body .katex:has(.msupsub,.mfrac){font-size:max(1.21em,22px)}',
+      'html:has([data-lesson-typesetting]) .h5-body .katex .katex-mathml{font-size:32px}',
+      'html:has([data-lesson-typesetting]) .h5-body .katex .katex-mathml math *{font-size:inherit}'
+    ].join('');
+    document.head.appendChild(mathStyle);
+  }
   function renderTex(target, latex, opts) {
     var el = typeof target === 'string' ? document.querySelector(target) : target;
     if (!el) return;
@@ -840,9 +854,9 @@
     var svgHost=resolveSvgHost(container);
     var labelSvg=svgHost && (svgHost.ownerSVGElement || svgHost);
     var labelWidth=labelSvg && labelSvg.getBoundingClientRect().width;
-    var vertexFont=13;
+    var vertexFont=Number.isFinite(o.vertexFont) ? Math.min(30,Math.max(13,o.vertexFont)) : 13;
     if(global.innerHeight>global.innerWidth && labelWidth>global.innerWidth*.6 && vertices.length<=12 && labelSvg.viewBox?.baseVal.width>0)
-      vertexFont=Math.min(28,Math.max(vertexFont,21*labelSvg.viewBox.baseVal.width/labelWidth));
+      vertexFont=Math.max(vertexFont,Math.min(28,21*labelSvg.viewBox.baseVal.width/labelWidth));
     proj.forEach(function (p, idx) {
       elSvg('circle', { cx: p.x.toFixed(1), cy: p.y.toFixed(1), r: 3.8, fill: o.vertexColor }, container);
       if (o.vertexLabels && o.vertexLabels[idx]) {
@@ -1391,7 +1405,9 @@
         if (left === '$') {
           if (/\s$|[\r\n]/.test(tex) || text.charAt(end+1) === '$') continue;
           // A price followed by another price or by prose is not an inline formula.
-          if (/^\d/.test(tex) && (/\s\p{L}{2,}/u.test(tex) || /\d/.test(text.charAt(end+1)))) continue;
+          // Keep the currency heuristic in sync with h5-formula-source. Unit labels
+          // inside TeX commands are not prose separating two prices.
+          if (/^\d/.test(tex) && (/\s\p{L}{2,}/u.test(tex.replace(/\\(?:text|mathrm|operatorname)\s*\{[^{}]*\}/g,'')) || /\d/.test(text.charAt(end+1)))) continue;
         }
         fragment.appendChild(document.createTextNode(text.slice(last, match.index)));
         var span = document.createElement('span');
@@ -2335,7 +2351,55 @@
     };
   }
 
+
+  function countingSticks(target, {total, reveal=true}) {
+    const el=typeof target==='string'?document.querySelector(target):target;
+    if(!el || !Number.isInteger(total) || total<0 || total>100)throw new Error('Expected 0–100 sticks');
+    const tens=Math.floor(total/10), units=total%10;
+    const groups=[];
+    const row=document.createElement('div'),label=document.createElement('div');
+    row.setAttribute('data-keep-columns','');
+    row.style.cssText='display:flex;align-items:center;justify-content:center;gap:10px;flex-wrap:wrap';
+    label.style.cssText='font:700 23px system-ui;text-align:center;margin-top:16px';
+    // The ones are one place-value group, even when bundles wrap.
+    const singles=document.createElement('div');
+    singles.setAttribute('data-keep-columns','');
+    singles.style.cssText='display:flex;gap:7px;flex:none';
+    for(let i=0;i<tens+units;i++){
+      const bundle=i<tens,g=document.createElement('div');
+      g.setAttribute('data-keep-columns','');
+      g.style.cssText='display:flex;position:relative;gap:1.5px;align-items:center';
+      for(let j=0;j<(bundle?10:1);j++){
+        const stick=document.createElement('span');
+        stick.style.cssText='display:block;height:88px;border-radius:4px;width:4px;background:'+(bundle?'#0d9488':'#ea580c');
+        g.append(stick);
+      }
+      if(bundle){
+        const band=document.createElement('b');
+        band.textContent='10';
+        band.style.cssText='position:absolute;inset:auto 0;text-align:center;background:#075985;color:white;border-radius:5px;font:700 16px/24px system-ui';
+        g.append(band);
+      }
+      groups.push(g);
+      (bundle?row:singles).append(g);
+    }
+    const panel=document.createElement('div');
+    panel.style.cssText='width:100%;min-width:0';
+    if(units)row.append(singles);
+    panel.dataset.stickTotal=String(total);
+    if (!reveal) label.hidden=true;
+    panel.append(row,label);
+    el.replaceChildren(panel);
+    function setProgress(p){
+      groups.forEach((g,i)=>g.style.opacity=p*1.45*groups.length>=i+1?1:.2);
+      label.textContent=!reveal?'':p<.72?'Đếm từng bó rồi đếm que rời':tens+' bó × 10 + '+units+' que rời = '+total+' que';
+    }
+    setProgress(0);
+    return {setProgress,tens,units};
+  }
+
   global.MathViz = {
+    countingSticks: countingSticks,
     clear: clearNode,
     renderTex: renderTex,
     autoRenderInlineMath: autoRenderInlineMath,

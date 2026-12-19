@@ -1,3 +1,4 @@
+import { lessonIssues, narrationIssues } from '@/core/lesson-contract';
 import {RELATION_CALL,RELATION_TOPIC,citedRelations} from '@/core/relation-flow-source';
 import {CASHFLOW_TOPIC,CASHFLOW_CALL,citedCashflow} from '@/core/cashflow-source';
 import {MARKET_TOPIC,MARKET_CALL,citedMarket} from '@/core/market-source';
@@ -37,19 +38,25 @@ import crypto from 'node:crypto';
 import path from 'node:path';
 import fs from 'node:fs/promises';
 import os from 'node:os';
-import { isSceneVisualPending, isSingleStageSimulation, type LectureVideoProject } from '@/core/video-dsl';
+import { representationIssues } from '@/core/visual-semantics';
+import { computeSimulationPhaseStarts, isSceneVisualPending, isSingleStageSimulation, type LectureVideoProject } from '@/core/video-dsl';
 import { lectureReviewContent } from '@/core/lecture-review';
 import { sourceCoverageIssues } from '@/core/source-coverage';
-import { auditH5Grounding, verifyStoryboardGrounding, resolveEffectiveGroundingMode } from '@/core/source-grounding';
+import { auditH5Grounding, verifyStoryboardGrounding, isGroundingDocument, resolveEffectiveGroundingMode } from '@/core/source-grounding';
 import { scopeSourceAssets } from '@/core/source-validation';
 import { resolveChannelDna } from '@/core/channel-dna';
-import { sortModelExpectation, hasExplicitSurfaceEquation, interactionRequirement, isPrecisionSubjectEngine, requiredTeachingEngine, teachingSceneContent } from '@/core/teaching-design';
+import {subjectModels} from '@/core/subject-models';
+import { observeTeachingOutput, sortModelExpectation, hasExplicitSurfaceEquation, interactionRequirement, isPrecisionSubjectEngine, requiredTeachingEngine, teachingSceneContent } from '@/core/teaching-design';
 import { readAudioBufferStorage } from '@/server/cloud-storage';
 import { probeAudioDurationMs, TTS_CACHE_DIR } from '@/server/tts-ffmpeg';
 import { verifyH5InBrowser } from './browser-h5-verifier';
 import { inlineLocal3dModelsInHtml } from './lms-html-exporter';
 
 export const lectureContentHash = (project: LectureVideoProject) => crypto.createHash('sha256').update(lectureReviewContent(project)).digest('hex');
+export function hasCurrentApproval(project: LectureVideoProject): boolean {
+  return Boolean(project.reviewedByTeacher && project.teacherReview?.contentHash === lectureContentHash(project));
+}
+
 export interface ReadinessIssue { code: string; message: string; beatId?: string }
 export class LectureNotReadyError extends Error {
   constructor(public issues: ReadinessIssue[]) { super(issues.map(i => i.message).join('\n')); }
@@ -57,7 +64,7 @@ export class LectureNotReadyError extends Error {
 /** A delayed export must be tied to the version that passed its request-time review. */
 export function assertExportRevision(project: LectureVideoProject, requested: number | undefined): void {
   if (!Number.isInteger(requested) || requested !== (project.revision ?? 0)) {
-    throw new Error('Phiên bản yêu cầu xuất MP4 đã thay đổi hoặc thiếu trong job cũ. Hãy gửi lại yêu cầu từ phiên bản đã duyệt.');
+    throw new Error('Phiên bản yêu cầu xuất MP4 đã thay đổi hoặc thiếu trong job cũ. Hãy gửi lại yêu cầu từ phiên bản hiện tại.');
   }
 }
 
@@ -65,14 +72,17 @@ export function inspectLectureContent(project: LectureVideoProject, requireRevie
   const issues: ReadinessIssue[] = sourceCoverageIssues(project.assets ?? []).map(message => ({code:'SOURCE_COVERAGE', message}));
   const mode = resolveEffectiveGroundingMode({
     requestedMode: project.groundingMode,
-    hasTextDocs: project.assets?.some((a) => a.kind !== 'image' && a.mimeType !== 'text/x-verified-factsheet') ?? false,
+    hasTextDocs: project.assets?.some(isGroundingDocument) ?? false,
   });
   if (mode !== 'open-knowledge') {
     const report = verifyStoryboardGrounding({mode, beats:project.beats, assets:project.assets});
     for (const check of report.beats) if (check.status !== 'grounded') issues.push({code:'SOURCE_REVIEW',beatId:check.beatId,message:`${check.beatTitle}: cần đối chiếu nguồn (${check.unmatchedEntities.join('; ') || (check.status === 'unverified' ? 'chưa có nguồn xác minh' : `mức khớp từ ngữ với nguồn còn thấp: ${check.score}/100; cần kiểm tra cách diễn đạt`)}).`});
-    const source = project.assets.map(a => a.extractedText ?? '').filter(Boolean);
-    for (const beat of project.beats) if (beat.visualMode === 'h5-scene' && beat.h5Html) {
-      const sourceScope = scopeSourceAssets(project.assets, beat.sourceRef);
+    const source = project.assets.filter(isGroundingDocument).map(a => a.extractedText ?? '').filter(Boolean);
+    const sourceStages = isSingleStageSimulation(project) && project.beats.length
+      ? [{...project.beats[0],visualMode:'h5-scene',h5Html:project.sharedStageHtml,sourceRef:undefined}]
+      : project.beats;
+    for (const beat of sourceStages) if (beat.visualMode === 'h5-scene' && beat.h5Html) {
+      const sourceScope = scopeSourceAssets(project.assets.filter(isGroundingDocument), beat.sourceRef);
       const audit = auditH5Grounding({mode:'strict-source',sourceText:sourceScope.text,fullDocumentText:source.join('\n\n'),html:beat.h5Html});
       for (const v of audit.violations) {
         const ref = beat.sourceRef ? ` (${beat.sourceRef})` : '';
@@ -83,10 +93,22 @@ export function inspectLectureContent(project: LectureVideoProject, requireRevie
   if (!project.beats.length) issues.push({code:'EMPTY',message:'Bài giảng chưa có cảnh.'});
   const ids = new Set<string>();
   for (const beat of project.beats) {
+    if (mode === 'open-knowledge') {
+      for (const message of narrationIssues(project.prompt ?? '', [beat.narration ?? ''])) {
+        issues.push({code:'SOURCE_REVIEW',beatId:beat.id,message:beat.title+' — '+message});
+      }
+    }
     if (ids.has(beat.id)) issues.push({code:'DUPLICATE_BEAT',beatId:beat.id,message:`Trùng mã cảnh ${beat.id}.`});
     ids.add(beat.id);
     if (!beat.narration?.trim() || !Number.isFinite(beat.durationMs) || beat.durationMs <= 0) issues.push({code:'INCOMPLETE_BEAT',beatId:beat.id,message:`${beat.title}: thiếu lời giảng hoặc thời lượng không hợp lệ.`});
     if (!isSingleStageSimulation(project) && isSceneVisualPending(beat)) issues.push({code:'VISUAL_MISSING',beatId:beat.id,message:`${beat.title}: hình ảnh chưa hoàn tất.`});
+    if (!isSingleStageSimulation(project) && beat.visualMode === 'h5-scene' && beat.h5Html) {
+      const brief = mode === 'open-knowledge' ? project.prompt : beat.sourceExcerpt ?? project.prompt;
+      for (const detail of [...representationIssues(beat, beat.h5Html),
+        ...lessonIssues(brief ?? '', project.title+' '+project.domain+' '+beat.title, beat.h5Html)]) {
+        issues.push({code:'VISUAL_SEMANTICS',beatId:beat.id,message:beat.title+' — '+detail});
+      }
+    }
     if (beat.visualMode === 'image-focus' && !project.assets.some(a => a.id === beat.assetId && a.dataUrl)) issues.push({code:'IMAGE_MISSING',beatId:beat.id,message:`${beat.title}: thiếu ảnh gốc.`});
   }
   if (!isSingleStageSimulation(project)) {
@@ -112,8 +134,8 @@ export function inspectLectureContent(project: LectureVideoProject, requireRevie
       }
     }
   }
-  if (requireReview && (!project.reviewedByTeacher || !project.teacherReview || project.teacherReview.contentHash !== lectureContentHash(project))) {
-    issues.push({code:'TEACHER_REVIEW_REQUIRED',message:'Cần giảng viên duyệt phiên bản hiện tại trước khi xuất bài giảng. Sửa nội dung sẽ cần duyệt lại.'});
+  if (requireReview && !hasCurrentApproval(project)) {
+    issues.push({code:'TEACHER_REVIEW_REQUIRED',message:'Phiên bản hiện tại chưa được đánh dấu đã duyệt.'});
   }
   return issues;
 }
@@ -135,7 +157,10 @@ export async function inspectLectureReadiness(project: LectureVideoProject, requ
       else if (duration > beat.durationMs + 500) fail('thời lượng cảnh ngắn hơn giọng đọc, có nguy cơ cắt mất lời.');
     }
   } finally { await fs.rm(tmp, {recursive:true,force:true}); }
-  if (!issues.length) issues.push(...await inspectLectureVisuals(project));
+  // Audio and visual diagnostics are independent. Keep reporting both on drafts.
+  if (!issues.some(issue => issue.code === 'TEACHER_REVIEW_REQUIRED')) {
+    issues.push(...await inspectLectureVisuals(project));
+  }
   return issues;
 }
 
@@ -143,10 +168,15 @@ async function inspectLectureVisuals(project: LectureVideoProject): Promise<Read
   const issues: ReadinessIssue[] = [];
   const rendered: { beatId: string; html: string }[] = [];
   const singleStageSim = isSingleStageSimulation(project);
+  const stages = singleStageSim && project.beats.length ? [{
+    ...project.beats[0], visualMode: 'h5-scene' as const, h5Html: project.sharedStageHtml,
+    narration: project.beats.map(b => b.narration).join(' '),
+    durationMs: project.beats.reduce((sum, b) => sum + Math.max(800, b.durationMs), 0),
+  }] : project.beats;
   const plans = !singleStageSim && project.beats.some(beat=>beat.visualConcept || beat.animationAction)
-    ? planEpisodeVisualVariety(project.beats) : [];
+    ? planEpisodeVisualVariety(project.beats, [], {domain:project.domain, projectTitle:project.title, lessonPrompt: project.prompt}) : [];
   const channelDnaId = resolveChannelDna(project.domain, project.title, project.beats.map(beat => beat.title).join(' ')).id;
-  for (const [index, beat] of project.beats.entries()) {
+  for (const [index, beat] of stages.entries()) {
     if (beat.visualMode !== 'h5-scene' || !beat.h5Html) continue;
     const html = await inlineLocal3dModelsInHtml(beat.h5Html);
     if (html.includes('/api/assets-3d?')) {
@@ -199,7 +229,7 @@ async function inspectLectureVisuals(project: LectureVideoProject): Promise<Read
     const checkCashflow=CASHFLOW_CALL.test(html) || CASHFLOW_TOPIC.test(graphTopic);
     const checkRelations=RELATION_CALL.test(html) || RELATION_TOPIC.test(graphTopic);
     const checkMarket=MARKET_CALL.test(html) || MARKET_TOPIC.test(graphTopic);
-    const page = (checkRelations || checkCashflow || checkMarket || WHITEBOARD_CALL.test(html) || checkBoq || checkParcel || checkZoning || usesRoute || usesBohr || groupLesson || neuronLesson || checkTour || checkStep || checkBode || checkErd || checkTiming || replay || observationChart || glbLesson || stlLesson || bezierLesson || contrastLesson || graphLesson || projectionLesson || scopeLesson || usesScope || usesCpm || usesEvm || usesSort || usesSyntax || usesMath || usesCandles || usesSankey || usesMetric) && beat.sourceRef ? scopeSourceAssets(project.assets,beat.sourceRef).text : undefined;
+    const page = (checkRelations || checkCashflow || checkMarket || WHITEBOARD_CALL.test(html) || checkBoq || checkParcel || checkZoning || usesRoute || usesBohr || groupLesson || neuronLesson || checkTour || checkStep || checkBode || checkErd || checkTiming || replay || observationChart || glbLesson || stlLesson || bezierLesson || contrastLesson || graphLesson || projectionLesson || scopeLesson || usesScope || usesCpm || usesEvm || usesSort || usesSyntax || usesMath || usesCandles || usesSankey || usesMetric) && beat.sourceRef ? scopeSourceAssets(project.assets.filter(isGroundingDocument),beat.sourceRef).text : undefined;
     const expectedGroupedQuantity = groupLesson ? groupedQuantitySource(page ?? beat.sourceExcerpt) ??
       (beat.sourceExcerpt && page?.includes(beat.sourceExcerpt) ? groupedQuantitySource(beat.sourceExcerpt) : undefined) : undefined;
     const expectedCashflow=checkCashflow ? citedCashflow(beat.sourceExcerpt,page) : undefined;
@@ -217,9 +247,25 @@ async function inspectLectureVisuals(project: LectureVideoProject): Promise<Read
     const expectedBezier = bezierLesson ? citedBezier(beat.sourceExcerpt,page) : undefined;
     const expectedContrast = contrastLesson ? citedContrastPairs(beat.sourceExcerpt, page) : [];
     const hanziSource = /\bHanziViz\b/.test(html) && project.groundingMode !== 'open-knowledge'
-      ? (beat.sourceRef ? scopeSourceAssets(project.assets, beat.sourceRef).text : beat.sourceExcerpt) : undefined;
-    const selected = requiredTeachingEngine(plans[index]?.teachingDesign);
-    const directedEngine = selected && (selected.startsWith('WhiteboardViz.') || ((beat.visualConcept || beat.animationAction) && isPrecisionSubjectEngine(selected,teachingSceneContent(beat)))) ? selected : undefined;
+      ? (beat.sourceRef ? scopeSourceAssets(project.assets.filter(isGroundingDocument), beat.sourceRef).text : beat.sourceExcerpt) : undefined;
+    const topic = teachingSceneContent(beat);
+    // A newer planner can suggest a different library. Honour a saved
+    // specialist choice only when called by the scene and relevant to it.
+    // The verifier still requires a visible result and source-specific checks.
+    const saved = beat.engineHint;
+    const matched = saved && isPrecisionSubjectEngine(saved,topic) &&
+      observeTeachingOutput(html).engines.includes(saved);
+    // Studio requests a free-form opening, without the body scene's planned
+    // widget. Do not invent an absent required plugin on the export path.
+    // Explicit expectations for source data and actual plugin calls still run.
+    const freeOpening = index === 0 && project.beats.length > 1 && !singleStageSim &&
+      beat.h5TemplateId === 'ai-generated' && beat.visualPlan?.visualPrimitive === 'custom-svg-metaphor' &&
+      !beat.sourceExcerpt && project.groundingMode === 'open-knowledge';
+    const selected = matched ? saved : freeOpening ? undefined : requiredTeachingEngine(plans[index]?.teachingDesign);
+    // Re-evaluating a legacy lesson must not invent a new API requirement.
+    // New models are enforced on generation and checked again when present.
+    const applies = !selected || !(selected in subjectModels) || observeTeachingOutput(html).engines.includes(selected);
+    const directedEngine = applies && selected && (matched || selected.startsWith('WhiteboardViz.') || ((beat.visualConcept || beat.animationAction) && isPrecisionSubjectEngine(selected,teachingSceneContent(beat)))) ? selected : undefined;
     const audit = await verifyH5InBrowser({
       hanziSource,
       expectedRelations:checkRelations?citedRelations(beat.sourceExcerpt,page):undefined,
@@ -259,7 +305,8 @@ async function inspectLectureVisuals(project: LectureVideoProject): Promise<Read
       subtitleBottomPct: project.subtitleBottomPct,
       channelDnaId,
       beatDurationMs: beat.durationMs, narration: beat.narration,
-      checkBothAspectRatios: false,
+      simPhaseStarts: singleStageSim ? computeSimulationPhaseStarts(project.beats) : undefined,
+      checkBothAspectRatios: true, checkPortraitFill: true,
       teachingInteraction,
       forceRun: true,
     });
@@ -288,6 +335,6 @@ async function inspectLectureVisuals(project: LectureVideoProject): Promise<Read
 }
 
 export async function assertLectureReady(project: LectureVideoProject): Promise<void> {
-  const issues = await inspectLectureReadiness(project, false);
+  const issues = await inspectLectureReadiness(project);
   if (issues.length) throw new LectureNotReadyError(issues);
 }

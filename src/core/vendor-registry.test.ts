@@ -1,3 +1,4 @@
+import { gunzipSync } from 'node:zlib';
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -136,6 +137,9 @@ describe('VENDOR_REGISTRY Single Source of Truth (Zero LMS HTML 404 Guarantee)',
     };
 
     const exported = await buildStandaloneLmsHtml(project);
+    const compressed = exported.html.match(/var BUNDLE_GZ = "([A-Za-z0-9+/=]+)"/)?.[1];
+    expect(compressed).toBeTruthy();
+    const {vendors} = JSON.parse(gunzipSync(Buffer.from(compressed!, 'base64')).toString('utf8'));
     for (const expectedFile of [
       'civil-viz.js',
       'project-viz.js',
@@ -146,9 +150,8 @@ describe('VENDOR_REGISTRY Single Source of Truth (Zero LMS HTML 404 Guarantee)',
       'design-viz.js',
       'gsap.min.js',
     ]) {
-      expect(exported.html, `Standalone LMS HTML missing embedded vendor key "${expectedFile}"`).toContain(
-        `"${expectedFile}":`,
-      );
+      expect(vendors[expectedFile], expectedFile).toBeTruthy();
+      expect(vendors[expectedFile].length, expectedFile).toBeGreaterThan(100);
     }
   });
 

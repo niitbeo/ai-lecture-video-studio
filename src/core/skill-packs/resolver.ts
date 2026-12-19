@@ -26,7 +26,7 @@ function matchPackFromText(raw: string): DomainPackId | null {
 
   // 3. CS / IT / Networking / Programming / AI / Databases
   if (
-    /cntt|công nghệ thông tin|\bit\b|tin học|khoa học máy tính|hệ quản trị cơ sở dữ liệu|cơ sở dữ liệu|\bcsdl\b|\bdbms\b|\bsql\b|database|lập trình|kiến trúc hệ thống|kiến trúc phần mềm|kiến trúc máy tính|mạng máy tính|mạng con|\bcidr\b|subnet|ipv4|ipv6|firewall|tường lửa|router|switch|\bdns\b|\bdhcp\b|\btcp\b|\budp\b|\bosi\b|\bhttp\b|\btls\b|\bvpn\b|gói tin|định tuyến|đệ quy|call stack|\bstack\b|\bheap\b|con trỏ|bộ nhớ|cấu trúc dữ liệu|giải thuật|thuật toán|big-?o|hệ điều hành|deadlock|b-?tree|transaction|\bacid\b|học máy|trí tuệ nhân tạo|machine learning|deep learning|cây quyết định|decision tree|transformer|attention|embedding|vector|\brag\b|\bllm\b|\bagent\b|neural|nơ-?ron|heuristic|\bbfs\b|\bdfs\b|an ninh mạng|python|java|javascript|typescript|c\+\+|rust|golang|docker|kubernetes|github|\bgit\b|microservices|redis|api gateway|cloud|backend|frontend/.test(
+    /tìm kiếm nhị phân|binary search|thuật toán|cntt|công nghệ thông tin|\bit\b|tin học|khoa học máy tính|hệ quản trị cơ sở dữ liệu|cơ sở dữ liệu|\bcsdl\b|\bdbms\b|\bsql\b|database|lập trình|kiến trúc hệ thống|kiến trúc phần mềm|kiến trúc máy tính|mạng máy tính|mạng con|\bcidr\b|subnet|ipv4|ipv6|firewall|tường lửa|router|switch|\bdns\b|\bdhcp\b|\btcp\b|\budp\b|\bosi\b|\bhttp\b|\btls\b|\bvpn\b|gói tin|định tuyến|đệ quy|call stack|\bstack\b|\bheap\b|con trỏ|bộ nhớ|cấu trúc dữ liệu|giải thuật|thuật toán|big-?o|hệ điều hành|deadlock|b-?tree|transaction|\bacid\b|học máy|trí tuệ nhân tạo|machine learning|deep learning|cây quyết định|decision tree|transformer|attention|embedding|vector|\brag\b|\bllm\b|\bagent\b|neural|nơ-?ron|heuristic|\bbfs\b|\bdfs\b|an ninh mạng|python|java|javascript|typescript|c\+\+|rust|golang|docker|kubernetes|github|\bgit\b|microservices|redis|api gateway|cloud|backend|frontend/.test(
       hay,
     )
   ) {
@@ -78,6 +78,33 @@ export function isValidDomainPackId(value?: string | null): value is DomainPackI
   return Boolean(value && value in DOMAIN_SKILL_PACKS);
 }
 
+// Keep persisted plans readable without offering obsolete API names to the model.
+const legacy:ReadonlyMap<string,string> = new Map([
+  ['PhysicsViz.circuitSim','PhysicsViz.circuit'], ['AlgoViz.sortingBars','AlgoViz.arraySort'],
+  ['AlgoViz.neuralLayer','AlgoViz.neuralNet'], ['AlgoViz.memoryBlocks','AlgoViz.memoryMap'],
+  ['MathViz.coordinatePlane','MathViz.createAxes2D'], ['MathViz.graph2D','MathViz.createAxes2D'],
+  ['MathViz.functionPlot','MathViz.plotFunction'], ['MathViz.matrixTransform','MathViz.drawMatrixGrid'],
+  ['LangViz.conjugationMatrix','LangViz.conjugationBoard'],
+]);
+export function canonicalPackEngine(id:string){return legacy.get(id.trim()) ?? id.trim();}
+
+// The general pack also serves faculties without a dedicated pack. Expose their
+// specialist APIs only for matching subjects. Never mutate the shared pack.
+function academicPack(topic:string):DomainSkillPack {
+  const pack=DOMAIN_SKILL_PACKS['general-academic'];
+  const extra:string[]=[];
+  if (/di truyền|kiểu gen|phép lai|giao tử|alen|punnett/iu.test(topic))
+    extra.push('BioMedViz.punnettSquare');
+  if (/y khoa|y học|y sinh|sinh học|dược|điện tâm đồ|\becg\b|xináp|synap|màng tế bào|bán thải/iu.test(topic))
+    extra.push('BioMedViz.ecgMonitor','BioMedViz.cellMembrane','BioMedViz.synapse','BioMedViz.pkCurve');
+  if (/h[oó]a học|hoá học|phân tử|nguyên tử|liên kết hoá|\b(?:dna|adn)\b/iu.test(topic))
+    extra.push('ChemViz.molecule','ChemViz.reaction','ChemViz.bohrAtom','ChemViz.dnaHelix');
+  if (!extra.length) return pack;
+  return {...pack,allowedEngines:[...pack.allowedEngines,...extra],
+    forbiddenEngines:pack.forbiddenEngines.filter(e=>!extra.includes(e)),
+    storyboardCatalogVi:pack.storyboardCatalogVi+'\n- Chỉ dùng khi đúng mô hình trong nguồn: '+extra.join(', ')+'.'};
+}
+
 /**
  * Deterministic zero-token Skill-Pack Resolver.
  * Priority: explicitPackId -> user-selected domain -> projectTitle -> contentHint -> general-academic.
@@ -88,11 +115,25 @@ export function resolveDomainSkillPack(input: {
   projectTitle?: string | null;
   contentHint?: string | null;
 }): DomainSkillPack {
+  const subject=[input.domain,input.projectTitle,input.contentHint].filter(Boolean).join(' ').normalize('NFC');
+  if (input.explicitPackId==='general-academic') return academicPack(subject);
   if (isValidDomainPackId(input.explicitPackId)) {
     return DOMAIN_SKILL_PACKS[input.explicitPackId];
   }
 
   const cleanDomain = (input.domain || '').trim();
+  // Combined catalogue labels contain keywords for several different disciplines.
+  const topic = [input.projectTitle, input.contentHint].filter(Boolean).join(' ').normalize('NFC');
+  if (/^(?:cs-general|cntt.*điện tử)$/i.test(cleanDomain)) {
+    const electrical = matchPackFromText(topic) === 'electrical-electronics' ||
+      /điện trở|định luật ôm|điện áp|dòng điện|mắc song song/i.test(topic);
+    return DOMAIN_SKILL_PACKS[electrical ? 'electrical-electronics' : 'cs-ai'];
+  }
+  if (/^(?:physics-eng|Khoa học, Vật lý & Kỹ thuật)$/i.test(cleanDomain) &&
+      /vận tốc|chuyển động|quỹ đạo|gia tốc|động học/i.test(topic) && !/kết cấu|xây dựng|dầm cầu/i.test(topic)) {
+    return DOMAIN_SKILL_PACKS['general-academic'];
+  }
+  if (/y khoa|y học|sinh học|hóa học|hoá học|dược học|^bio-med/i.test(cleanDomain)) return academicPack(subject);
   const isGenericDomain =
     !cleanDomain ||
     /^auto$/i.test(cleanDomain) ||
@@ -113,11 +154,11 @@ export function resolveDomainSkillPack(input: {
     if (byHint) return DOMAIN_SKILL_PACKS[byHint];
   }
 
-  return DOMAIN_SKILL_PACKS['general-academic'];
+  return academicPack(subject);
 }
 
 export function isEngineAllowedInPack(pack: DomainSkillPack, engineId: string): boolean {
-  const clean = engineId.trim();
+  const clean = canonicalPackEngine(engineId);
   if (!clean) return false;
   if (clean === 'custom-svg-metaphor') return true;
   if (pack.forbiddenEngines.includes(clean)) return false;
@@ -210,7 +251,7 @@ export function sanitizeBeatVisualPlan(
     hasDiagramStructure: Boolean(rawData.hasDiagramStructure),
   };
 
-  let visualPrimitive = rawPrimitive;
+  let visualPrimitive = canonicalPackEngine(rawPrimitive);
   const allowedAsEngine = isEngineAllowedInPack(pack, visualPrimitive);
   const allowedAsDsl = isDslAllowedInPack(pack, visualPrimitive, dataRequirements);
   if (!allowedAsEngine && !allowedAsDsl) {

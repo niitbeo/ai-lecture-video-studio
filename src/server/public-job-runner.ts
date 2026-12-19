@@ -1,4 +1,6 @@
-import { resolveBeatSource, resolveEffectiveGroundingMode } from '@/core/source-grounding';
+import { sceneDurationMs } from '@/core/lesson-timing';
+import { findRenderedPresentationRepeat } from './presentation-render-audit';
+import { resolveBeatSource, isGroundingDocument, resolveEffectiveGroundingMode } from '@/core/source-grounding';
 import { findCandidateSvgRepeat } from '@/core/visual-composition';
 import type { LectureVideoProject, TokenUsageRecord } from '@/core/video-dsl';
 import { assertExportRevision, assertLectureReady } from '@/server/lecture-preflight';
@@ -344,7 +346,7 @@ async function runGenerateLecture(input: GenerateLectureJobInput, initial: Publi
       let workingBeats: VideoBeat[] = [...(ctx.checkpoint.storyboardApplied ? created.beats : storyboard.beats)];
       const workingAssets: IngestedAsset[] = [...(ctx.checkpoint.storyboardApplied ? created.assets : assets)];
 
-      const groundingMode = resolveEffectiveGroundingMode({requestedMode:storyboard.groundingMode, hasTextDocs:workingAssets.some(a => Boolean(a.extractedText?.trim()))});
+      const groundingMode = resolveEffectiveGroundingMode({requestedMode:storyboard.groundingMode, hasTextDocs:workingAssets.some(isGroundingDocument)});
       let saveBase = structuredClone(created);
       const persistProject = async (_id: string, patch: Partial<LectureVideoProject>, usage?: TokenUsageRecord) => {
         const saved = await updateProjectFromSnapshot(saveBase, patch, usage);
@@ -455,8 +457,10 @@ async function runGenerateLecture(input: GenerateLectureJobInput, initial: Publi
                   beat: {...b, sourceExcerpt:source.sourceExcerpt},
                   groundingMode,
                   sourceExcerpt: source.sourceExcerpt,
+                  lessonPrompt: groundingMode === 'open-knowledge' ? input.prompt : undefined,
                   fullSourceText: source.fullSourceText,
                   hasUploadedImages: workingAssets.some((a) => a.kind === 'image'),
+                  sequence: workingBeats,
                   beatIndex: idx,
                   totalBeats: workingBeats.length,
                   varietyPlan,
@@ -479,7 +483,7 @@ async function runGenerateLecture(input: GenerateLectureJobInput, initial: Publi
           const wavePlans = planEpisodeVisualVariety(workingBeats, [], {
             forbidTechBoxes: jobDna.forbidTechBoxes,
             domain: created.domain,
-            projectTitle: created.title,
+            lessonPrompt: created.prompt, projectTitle: created.title,
             episodeOrdinal,
             priorEpisodeFamilies: priorEpisodeFamilies.length > 0 ? priorEpisodeFamilies : undefined,
             priorEpisodeEngines: priorEpisodeEngines.length > 0 ? priorEpisodeEngines : undefined,
@@ -493,14 +497,16 @@ async function runGenerateLecture(input: GenerateLectureJobInput, initial: Publi
             if (outcome.status === 'fulfilled') {
               let res = outcome.value;
               const targetBeat = workingBeats[targetIdx];
-              if (findCandidateSvgRepeat(workingBeats,{...targetBeat,h5Html:res.h5Html})) {
+              const freshPlan = planEpisodeVisualVariety(workingBeats,[],{forbidTechBoxes:jobDna.forbidTechBoxes,domain:created.domain,lessonPrompt: created.prompt, projectTitle:created.title,episodeOrdinal,regenerateBeatIndex:targetIdx,priorEpisodeFamilies,priorEpisodeEngines})[targetIdx];
+              const repeated = async (html: string) => findCandidateSvgRepeat(workingBeats,{...targetBeat,h5Html:html}) ||
+                (!process.env.VITEST && await findRenderedPresentationRepeat(html,freshPlan.priorScenes??[],created));
+              if (await repeated(res.h5Html)) {
                 await persistProject(created.id,{}, {...res.usage,eventId:`${job.id}:h5:${targetBeat.id}:repeat`});
                 try {
-                  const freshPlan = planEpisodeVisualVariety(workingBeats,[],{forbidTechBoxes:jobDna.forbidTechBoxes,domain:created.domain,projectTitle:created.title,episodeOrdinal,regenerateBeatIndex:targetIdx,priorEpisodeFamilies,priorEpisodeEngines})[targetIdx];
                   res = await runOneWithRetry(targetBeat,targetIdx,freshPlan);
-                  if (findCandidateSvgRepeat(workingBeats,{...targetBeat,h5Html:res.h5Html})) {
+                  if (await repeated(res.h5Html)) {
                     await persistProject(created.id,{}, {...res.usage,eventId:`${job.id}:h5:${targetBeat.id}:repeat-rejected`});
-                    throw new Error('Hình SVG vẫn lặp sau một lượt sửa; cần duyệt lại.');
+                    throw new Error('Bố cục vẫn lặp sau một lượt sửa. Hãy dựng lại cảnh.');
                   }
                 } catch (error) {
                   const message=String(error);failedH5Beats.push({title:targetBeat.title,error:message});
@@ -514,6 +520,7 @@ async function runGenerateLecture(input: GenerateLectureJobInput, initial: Publi
                 sourceExcerpt: groundingMode === 'open-knowledge' ? targetBeat.sourceExcerpt : resolveBeatSource(workingAssets,targetBeat).sourceExcerpt,
                 visualMode: 'h5-scene',
                 h5Html: res.h5Html,
+                durationMs: sceneDurationMs(targetBeat.durationMs,res.h5Html),
                 h5TemplateId: res.compiledFromDsl ? `dsl:${res.compiledFromDsl}` : 'ai-generated',
                 ...renderedTeachingMetadata(res.h5Html,res.compiledFromDsl ? `dsl:${res.compiledFromDsl}` : 'ai-generated'),
               };
@@ -573,7 +580,7 @@ async function runGenerateLecture(input: GenerateLectureJobInput, initial: Publi
               ...workingBeats[idx],
               audioId: res.audioId,
               audioUrl: res.audioUrl,
-              durationMs: res.durationMs,
+              durationMs: sceneDurationMs(res.durationMs, workingBeats[idx].h5Html),
             };
           });
           await persistProject(created.id, {beats:workingBeats,assets:workingAssets});
@@ -596,10 +603,10 @@ async function runGenerateLecture(input: GenerateLectureJobInput, initial: Publi
         job.errorMessage = `Có ${failedH5Beats.length} cảnh lỗi AI chưa vẽ H5 (${failedH5Beats.map((f) => f.title).join(', ')}): ${failedH5Beats[0].error}`;
         job.stageVi = `Hoàn tất một phần — còn ${failedH5Beats.length} cảnh lỗi AI cần vẽ lại (${workingBeats.length} cảnh · ${audioReadyCount}/${workingBeats.length} âm thanh)`;
       } else {
-        job.stageVi = `Đã tạo bản nháp, chờ giảng viên duyệt (${workingBeats.length} cảnh · ${audioReadyCount}/${workingBeats.length} âm thanh)`;
+        job.stageVi = `Đã tạo bài giảng (${workingBeats.length} cảnh · ${audioReadyCount}/${workingBeats.length} âm thanh)`;
       }
       job.result = {
-        readiness: 'needs-review',
+        readiness: failedH5Beats.length || audioReadyCount !== workingBeats.length ? 'incomplete' : 'generated',
         projectId: finalSaved?.id ?? created.id,
         title: storyboard.title,
         beatCount: workingBeats.length,

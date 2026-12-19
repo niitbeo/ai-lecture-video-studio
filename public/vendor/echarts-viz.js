@@ -95,13 +95,8 @@
   function formatVal(v, unit) {
     var n = Number(v);
     if (!Number.isFinite(n)) return String(v || '');
-    var abs = Math.abs(n);
-    var txt =
-      abs >= 1000
-        ? Math.round(n).toLocaleString('vi-VN')
-        : Math.abs(n - Math.round(n)) < 0.05
-          ? String(Math.round(n))
-          : n.toFixed(1);
+    // Preserve the supplied measurement, even below 0.05 or above 1000.
+    var txt = n.toLocaleString('vi-VN', { maximumSignificantDigits: 17 });
     if (!unit) return txt;
     var u = String(unit).trim();
     return u === '%' || u === '°' || u === 'đ' ? txt + u : txt + ' ' + u;
@@ -220,7 +215,21 @@
     };
   }
 
-  function normalizeDatasets(opts, defaultLabel) {
+  function normalizeDatasets(opts, defaultLabel, method) {
+    // ECharts accepts both primitive samples and per-point option objects.
+    // Normalize before computing limits, stack totals, labels and animation.
+    return readDatasets(opts, defaultLabel).map(function (series) {
+      series.pointColors = series.data.map(function (point) {
+        return point && point.itemStyle && point.itemStyle.color;
+      });
+      series.data = series.data.map(function (point) {
+        return chartNumber(point && typeof point === 'object' ? point.value : point, method);
+      });
+      return series;
+    });
+  }
+
+  function readDatasets(opts, defaultLabel) {
     var src =
       Array.isArray(opts.datasets) && opts.datasets.length
         ? opts.datasets
@@ -395,7 +404,7 @@
               top: 4,
               textStyle: {
                 color: tk.subInk,
-                fontSize: 13,
+                fontSize: 15,
                 fontWeight: 700,
                 fontFamily: 'Be Vietnam Pro, system-ui, sans-serif',
               },
@@ -456,7 +465,7 @@
             axisLabel: {
               color: tk.subInk,
               distance: 24,
-              fontSize: portrait ? 16 : 11.5,
+              fontSize: portrait ? 16 : 15,
               fontWeight: 700,
               fontFamily: 'Be Vietnam Pro, system-ui, sans-serif',
               formatter: function (v) {
@@ -569,7 +578,7 @@
           legend: rawSeries.length > 1
             ? {
                 bottom: 2,
-                textStyle: { color: tk.subInk, fontSize: 11.5, fontWeight: 600 },
+                textStyle: { color: tk.subInk, fontSize: 15, fontWeight: 600 },
               }
             : undefined,
           radar: {
@@ -590,7 +599,7 @@
                 return cleanName + '\n' + metricText(seriesValues[0][index], opts.unit) + ' / ' + metricText(indicator.max, opts.unit);
               },
               color: tk.ink,
-              fontSize: portrait ? 17 : 11.5,
+              fontSize: portrait ? 17 : 15,
               fontWeight: 700,
               lineHeight: portrait ? 21 : 15,
               fontFamily: 'Be Vietnam Pro, system-ui, sans-serif',
@@ -616,22 +625,26 @@
     return { chart: mounted.chart, setProgress: setProgress, destroy: mounted.destroy };
   }
 
+  // Authored charts may provide a flat category list or an ECharts axis config.
+  function categoryLabels(opts) {
+    var axis = opts.xAxis;
+    var flat = Array.isArray(axis) && axis.every(function (v) {
+      return typeof v === 'string' || typeof v === 'number';
+    });
+    var candidates = [opts.labels, opts.categories, flat ? axis : axis && axis.data];
+    return candidates.find(function (v) { return Array.isArray(v) && v.length; }) || [];
+  }
+
   /**
    * 3. Bar / Grouped Bar / Horizontal Bar (OpenMAIC chartOption parity)
    */
   function bar(target, opts) {
     opts = opts || {};
     var tk = themeTokens(opts);
-    var labels = Array.isArray(opts.labels)
-      ? opts.labels
-      : Array.isArray(opts.categories)
-        ? opts.categories
-        : opts.xAxis && Array.isArray(opts.xAxis.data)
-          ? opts.xAxis.data
-          : [];
+    var labels = categoryLabels(opts);
     var horizontal = Boolean(opts.horizontal);
     var unit = opts.unit || '';
-    var rawDs = normalizeDatasets(opts, 'Giá trị');
+    var rawDs = normalizeDatasets(opts, 'Giá trị', 'bar');
     var isStacked = Boolean((opts.stack || opts.stacked) && rawDs.length > 1);
     var titleText = opts.title ? String(opts.title).trim() : '';
 
@@ -698,10 +711,10 @@
         var vals = (ds.data || []).map(function (v, idx) {
           var start = (idx / count) * 0.25;
           var local = easeOutCubic((clamped - start) / 0.3);
-          var num = Number(v) || 0;
-          var itemColor = Array.isArray(ds.color)
+          var num = v;
+          var itemColor = ds.pointColors[idx] || (Array.isArray(ds.color)
             ? ds.color[idx % ds.color.length]
-            : ds.color || (hasNegative && hasPositive && rawDs.length === 1 ? (num < 0 ? '#DC2626' : '#059669') : seriesColor);
+            : ds.color || (hasNegative && hasPositive && rawDs.length === 1 ? (num < 0 ? '#DC2626' : '#059669') : seriesColor));
           var radius = isStacked
             ? isLastStackLayer
               ? (horizontal ? [0, 6, 6, 0] : [6, 6, 0, 0])
@@ -724,7 +737,7 @@
               color: isStacked ? '#FFFFFF' : tk.ink,
               textShadowColor: isStacked ? 'rgba(15, 23, 42, 0.55)' : undefined,
               textShadowBlur: isStacked ? 2 : 0,
-              fontSize: isStacked ? 11 : 11.5,
+              fontSize: 15,
               fontWeight: 700,
               formatter: function () {
                 return formatVal(num, unit);
@@ -752,7 +765,7 @@
         axisTick: { show: false },
         axisLabel: {
           color: tk.subInk,
-          fontSize: !horizontal && narrowW && labels.length >= 5 ? 10.2 : 11.5,
+          fontSize: 15,
           lineHeight: !horizontal && narrowW && labels.length >= 5 ? 12.5 : 14.5,
           fontWeight: 600,
           interval: 0,
@@ -763,7 +776,7 @@
         min: paddedMin,
         max: paddedMax > paddedMin ? paddedMax : undefined,
         splitLine: { lineStyle: { color: tk.grid } },
-        axisLabel: { color: tk.muted, fontSize: 11 },
+        axisLabel: { color: tk.muted, fontSize: 15 },
       };
 
       var hasLegend = rawDs.length > 1;
@@ -778,11 +791,11 @@
                 text: titleText,
                 left: 'center',
                 top: 0,
-                textStyle: { color: tk.ink, fontSize: 12.5, fontWeight: 800 },
+                textStyle: { color: tk.ink, fontSize: 15, fontWeight: 800 },
               }
             : undefined,
           legend: hasLegend
-            ? { top: titleText ? 20 : 2, textStyle: { color: tk.subInk, fontSize: 11.5, fontWeight: 600 } }
+            ? { top: titleText ? 20 : 2, textStyle: { color: tk.subInk, fontSize: 15, fontWeight: 600 } }
             : undefined,
           grid: {
             left: horizontal && hasNegative ? 18 : 14,
@@ -809,15 +822,9 @@
   function line(target, opts) {
     opts = opts || {};
     var tk = themeTokens(opts);
-    var labels = Array.isArray(opts.labels)
-      ? opts.labels
-      : Array.isArray(opts.categories)
-        ? opts.categories
-        : opts.xAxis && Array.isArray(opts.xAxis.data)
-          ? opts.xAxis.data
-          : [];
+    var labels = categoryLabels(opts);
     var unit = opts.unit || '';
-    var rawDs = normalizeDatasets(opts, 'Xu hướng');
+    var rawDs = normalizeDatasets(opts, 'Xu hướng', 'line');
     var titleText = opts.title ? String(opts.title).trim() : '';
 
     if (!labels.length && rawDs[0] && Array.isArray(rawDs[0].data) && rawDs[0].data.length) {
@@ -878,7 +885,7 @@
         seriesColors.push(col);
         var arr = (ds.data || []).map(function (v, idx) {
           if (idx >= visibleCount) return null;
-          var num = Number(v) || 0;
+          var num = v;
           var pos = num < 0 ? 'bottom' : 'top';
           var showLbl = true;
           var dist = 5;
@@ -945,7 +952,7 @@
               position: pos,
               distance: dist,
               color: tk.ink,
-              fontSize: 11,
+              fontSize: 15,
               fontWeight: 700,
               formatter: function () { return formatVal(num, unit); },
             },
@@ -987,25 +994,25 @@
                 text: titleText,
                 left: 'center',
                 top: 0,
-                textStyle: { color: tk.ink, fontSize: 12.5, fontWeight: 800 },
+                textStyle: { color: tk.ink, fontSize: 15, fontWeight: 800 },
               }
             : undefined,
           legend: hasLegend
-            ? { top: titleText ? 20 : 2, textStyle: { color: tk.subInk, fontSize: 11.5, fontWeight: 600 } }
+            ? { top: titleText ? 20 : 2, textStyle: { color: tk.subInk, fontSize: 15, fontWeight: 600 } }
             : undefined,
           grid: { left: 16, right: 26, top: gridTop, bottom: 12, containLabel: true },
           xAxis: {
             type: 'category',
             data: labels,
             axisLine: { lineStyle: { color: tk.grid } },
-            axisLabel: { color: tk.subInk, fontSize: 11, fontWeight: 600 },
+            axisLabel: { color: tk.subInk, fontSize: 15, fontWeight: 600 },
           },
           yAxis: {
             type: 'value',
             min: paddedMin,
             max: paddedMax,
             splitLine: { lineStyle: { color: tk.grid } },
-            axisLabel: { color: tk.muted, fontSize: 11 },
+            axisLabel: { color: tk.muted, fontSize: 15 },
           },
           series: series,
         },
@@ -1081,7 +1088,7 @@
                 ? {
                     show: sweep > 0.35,
                     color: tk.subInk,
-                    fontSize: 10.5,
+                    fontSize: 15,
                     fontWeight: 700,
                     formatter: '{d}%',
                   }
@@ -1290,7 +1297,7 @@
                 backgroundColor: tk.isDark ? 'rgba(15, 23, 42, 0.82)' : 'rgba(255, 255, 255, 0.86)',
                 borderRadius: 3,
                 padding: [1, 4],
-                fontSize: 10.8,
+                fontSize: 15,
                 fontWeight: 700,
                 formatter: String(pt.label),
               }
@@ -1326,7 +1333,7 @@
                 text: titleText,
                 left: 'center',
                 top: 0,
-                textStyle: { color: tk.ink, fontSize: 12.2, fontWeight: 800 },
+                textStyle: { color: tk.ink, fontSize: 15, fontWeight: 800 },
               }
             : undefined,
           grid: {
@@ -1344,9 +1351,9 @@
             name: xLabel,
             nameLocation: 'middle',
             nameGap: 21,
-            nameTextStyle: { color: tk.subInk, fontSize: 11.2, fontWeight: 700 },
+            nameTextStyle: { color: tk.subInk, fontSize: 15, fontWeight: 700 },
             splitLine: { lineStyle: { color: tk.grid } },
-            axisLabel: { color: tk.muted, fontSize: 10.5 },
+            axisLabel: { color: tk.muted, fontSize: 15 },
           },
           yAxis: {
             type: 'value',
@@ -1358,13 +1365,13 @@
             nameGap: 10,
             nameTextStyle: {
               color: tk.subInk,
-              fontSize: 11.2,
+              fontSize: 15,
               fontWeight: 700,
               align: 'left',
               padding: [0, 0, 0, -8],
             },
             splitLine: { lineStyle: { color: tk.grid } },
-            axisLabel: { color: tk.muted, fontSize: 10.5 },
+            axisLabel: { color: tk.muted, fontSize: 15 },
           },
           series: seriesArr,
         },
@@ -1454,7 +1461,7 @@
             position: 'top',
             distance: 5,
             color: tk.ink,
-            fontSize: 11.2,
+            fontSize: 15,
             fontWeight: 800,
             formatter: function () {
               var prefix = !it.isTotal && it.raw > 0 ? '+' : '';
@@ -1472,7 +1479,7 @@
                 text: titleText,
                 left: 'center',
                 top: 0,
-                textStyle: { color: tk.ink, fontSize: 12.5, fontWeight: 800 },
+                textStyle: { color: tk.ink, fontSize: 15, fontWeight: 800 },
               }
             : undefined,
           grid: { left: 14, right: 16, top: titleText ? 44 : 26, bottom: 12, containLabel: true },
@@ -1481,13 +1488,13 @@
             data: parsed.map(function (it) { return wrapLabel(it.label, 14); }),
             axisLine: { lineStyle: { color: tk.grid } },
             axisTick: { show: false },
-            axisLabel: { color: tk.subInk, fontSize: 11, fontWeight: 700, interval: 0 },
+            axisLabel: { color: tk.subInk, fontSize: 15, fontWeight: 700, interval: 0 },
           },
           yAxis: {
             type: 'value',
             max: Math.ceil(maxTop * 1.18),
             splitLine: { lineStyle: { color: tk.grid } },
-            axisLabel: { color: tk.muted, fontSize: 10.8 },
+            axisLabel: { color: tk.muted, fontSize: 15 },
           },
           series: [
             {

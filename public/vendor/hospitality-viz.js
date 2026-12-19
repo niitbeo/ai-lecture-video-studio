@@ -549,15 +549,16 @@
     gauge.appendChild(arc);
     var percentage = makeEl('text', {y:1, 'text-anchor':'middle', fill:c.ink, 'font-size':18, 'font-weight':800}, percent);
     gauge.appendChild(percentage);
-    gauge.appendChild(makeEl('text', {y:19, 'text-anchor':'middle', fill:c.muted, 'font-size':10}, 'Công suất phòng'));
+    var occupancyLabel = makeEl('text', {y:87, 'text-anchor':'middle', fill:c.muted, 'font-size':15}, 'Công suất phòng');
+    gauge.appendChild(occupancyLabel);
     svg.appendChild(gauge);
     var panels = cards.map(function (card) {
       var group = makeEl('g');
       var box = makeEl('rect', {height:69, rx:8, fill:c.panel, stroke:c.border});
       group.appendChild(box);
-      var label = makeEl('text', {x:12, y:17, fill:c.muted, 'font-size':11, 'font-weight':600}, card.label);
+      var label = makeEl('text', {x:12, y:17, fill:c.muted, 'font-size':15, 'font-weight':600}, card.label);
       var value = makeEl('text', {x:12, y:42, fill:card.color, 'font-size':19, 'font-weight':800}, card.value);
-      var detail = makeEl('text', {x:12, y:60, fill:c.muted, 'font-size':10.5}, card.detail);
+      var detail = makeEl('text', {x:12, y:60, fill:c.muted, 'font-size':14}, card.detail);
       [label,value,detail].forEach(function (text) { group.appendChild(text); });
       svg.appendChild(group);
       return {group:group,box:box,text:[label,value,detail]};
@@ -589,14 +590,18 @@
       var width = portrait ? 310 : 540;
       var panelWidth = portrait ? 282 : 316;
       svg.setAttribute('viewBox', portrait ? '0 0 310 440' : '0 0 540 278');
-      gauge.setAttribute('transform', portrait ? 'translate(155 108)' : 'translate(102 151)');
+      gauge.setAttribute('transform', portrait ? 'translate(155 102)' : 'translate(102 151)');
+      occupancyLabel.setAttribute('y', portrait ? 82 : 87);
       fit(percentage, 98);
       fit(heading, width - 32);
       panels.forEach(function (item,index) {
         item.group.setAttribute('transform', 'translate(' + (portrait ? 14 : 208) + ' ' +
           ((portrait ? 191 : 40) + index * (portrait ? 81 : 77)) + ')');
         item.box.setAttribute('width', panelWidth);
-        item.text.forEach(function (label) { fit(label, panelWidth - 24); });
+        item.text.forEach(function (label) {
+          label.setAttribute('data-fit-width', panelWidth - 24);
+          fit(label, panelWidth - 24);
+        });
       });
     }
     function setProgress(p) {

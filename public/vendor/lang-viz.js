@@ -178,6 +178,15 @@
       '.lv-conj-form{display:inline-flex;align-items:center;justify-content:center;padding:4px 12px;border-radius:10px;font-size:clamp(15px,1.75vw,19px);font-weight:900;background:var(--blk-bd);color:var(--conj-form-ink);}',
       '.lv-conj-ex{font-size:clamp(13.5px,1.45vw,16px);font-weight:700;color:var(--lv-ink);line-height:1.35;}',
       '.lv-conj-note{font-size:12px;font-weight:600;color:var(--lv-ink-sub);}',
+      /* Keep the rule visible when the lesson font floor wraps the second track. */
+      '@media (orientation:landscape){',
+      'html:has([data-lesson-typesetting]) .lv-lego-stage{gap:7px;padding:8px 10px;}',
+      'html:has([data-lesson-typesetting]) .lv-lego-stage .lv-eyebrow{margin:0;gap:4px;letter-spacing:normal;}',
+      'html:has([data-lesson-typesetting]) .lv-lego-track{gap:7px;padding:2px 0;}',
+      'html:has([data-lesson-typesetting]) .lv-lego-track .lv-block{padding:5px 7px;min-width:44px;}',
+      'html:has([data-lesson-typesetting]) .lv-block-role{letter-spacing:normal;margin-bottom:1px;}',
+      'html:has([data-lesson-typesetting]) .lv-lego-stage ~ .lv-rule-bar{padding:5px 10px;}',
+      '}',
       /* Portrait 9:16 phone-native breathing room so cards spread gracefully across vertical screens */
       '@media (max-aspect-ratio: 1 / 1){',
       '.lv-root{gap:18px;padding:6px 2px;}',

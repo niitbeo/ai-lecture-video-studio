@@ -1,8 +1,12 @@
+import {isGroundingDocument, excerptOccursInSource} from './source-grounding';
+import {scopeSourceAssets, sourceClaimIssues} from './source-validation';
+import {isSingleStageSimulation} from './video-dsl';
 import type { IngestedAsset, LectureVideoProject, VideoBeat } from '@/core/video-dsl';
 
 export type TruthIssueSeverity = 'error' | 'warning';
 
 export type TruthIssueCode =
+  | 'SOURCE_CONFLICT'
   | 'MATH_MISMATCH'
   | 'PERCENTAGE_SUM_MISMATCH'
   | 'LEDGER_IMBALANCE'
@@ -77,6 +81,7 @@ export function parseNumberToken(raw: string): number | null {
 function scaleFromUnit(unitRaw: string): number {
   const raw = unitRaw.trim();
   if (!raw) return 1;
+  if (raw === 'cm') return 1e-2;
   if (/^M(?:V|A|Ω|W|Hz)$/.test(raw)) return 1e6;
   const u = raw.toLowerCase();
   if (/^t[ỷỉ]\b/.test(u)) return 1e9;
@@ -122,6 +127,30 @@ export function auditSlideArithmetic(visibleText: string): {
   );
 
   const seenExprs = new Set<string>();
+  // A binary matcher must not validate just the tail of a moment balance
+  // or an invoice. Evaluate scalar sums/differences of products first.
+  const product = numPat + '(?:\\s*[×*]\\s*' + numPat + ')*';
+  const chain = new RegExp(
+    '(^|[\\s(\\[,:;])(' + product + '(?:\\s*[+−-]\\s*' + product + ')+)\\s*=\\s*([−-]?' + numPat + ')(?![\\d.,]\\d|\\d|\\s*[+−×*÷/^=-])', 'g');
+  for (const match of normalized.matchAll(chain)) {
+    const lhs = match[2];
+    if (!/[×*]/.test(lhs) && lhs.split(/[+−-]/).length < 3) continue;
+    if (/[+−×*÷/^=-]\s*$/.test(normalized.slice(0,match.index))) continue;
+    const terms = lhs.split(/([+−-])/);
+    let value = 0;
+    for (let i=0;i<terms.length;i+=2) {
+      const factors = terms[i].split(/[×*]/).map(t=>parseNumberToken(t) ?? NaN);
+      value += (i === 0 || terms[i-1] === '+' ? 1 : -1) * factors.reduce((a,b)=>a*b,1);
+    }
+    const stated = parseNumberToken(match[3]);
+    const expr = match[0].trim();
+    if (!Number.isFinite(value) || stated === null || seenExprs.has(expr)) continue;
+    seenExprs.add(expr);
+    const ok = Math.abs(value-stated) <= 1e-9 * Math.max(1,Math.abs(value));
+    checks.push({expr, computed:value, stated, ok});
+    if (!ok) issues.push({code:'MATH_MISMATCH',severity:'error',detail:expr,
+      messageVi:`Sai phép tính trên slide: "${expr}" (kết quả đúng phải là ${fmtNum(value)}).`});
+  }
   let m: RegExpExecArray | null;
   while ((m = re.exec(normalized)) !== null) {
     const leadIdx = m.index;
@@ -130,9 +159,9 @@ export function auditSlideArithmetic(visibleText: string): {
 
     // Skip chained multi-operator expressions (e.g. `1 + 2 × 3 = 7`), powers (`2^3`), trig/log functions, or `==`/`=>`
     // NOTE: allow unit-rate slashes after RHS (e.g. `1,2 triệu/đêm`, `60 km/h`) while skipping math division (`/ 2`)!
-    if (/[+−×*÷/^=]\s*$/.test(beforeCtx)) continue;
+    if (/[+−×*÷/^=-]\s*$/.test(beforeCtx)) continue;
     if (/(?:sin|cos|tan|log|ln|sqrt|exp)\s*\($/i.test(beforeCtx)) continue;
-    if (/^\s*(?:[+−×*÷^=]|\/\s*[\d(])/.test(afterCtx)) continue;
+    if (/^\s*(?:[+−×*÷^=-]|\/\s*[\d(])/.test(afterCtx)) continue;
     // Skip numbers directly glued to identifier characters with NO space (e.g. `x1`, `2x`)
     if (/[A-Za-zÀ-ỹ_]$/.test(beforeCtx)) continue;
     if (/^[A-Za-zÀ-ỹ]/.test(afterCtx)) continue;
@@ -202,14 +231,32 @@ export function auditSlideArithmetic(visibleText: string): {
       }
     }
 
-    const targets = [rhsVal, rhsScaled];
-    const ok = candidates.some((c) =>
-      targets.some((t) => Math.abs(c - t) <= Math.max(0.025, Math.abs(c) * 0.025)),
+    // Clock arithmetic has a different result from elapsed-time addition.
+    const clock = [unitA,unitB,unitR].every(u => /^(giờ|h)$/i.test(u)) &&
+      /(?:đồng hồ|mặt số|clock|modulo|mô-đun|mod\s*12)/iu.test(normalized);
+    if (clock && op === '+' && aVal >= 1 && aVal <= 12 && Number.isInteger(bVal) && !/24\s*(?:giờ|h)/i.test(normalized)) {
+      const wrap = (aVal + bVal) % 12 || 12;
+      if (rhsVal === wrap) candidates.unshift(wrap);
+    }
+    // Where the dimensions are explicit, convert once to the result unit.
+    // Trying raw numbers as well would incorrectly accept 16 cm × 50 = 800 m.
+    const length = (u:string) => /^(?:km|m|cm|mm)$/.test(u);
+    const scalar = (u:string) => !u || u==='%';
+    const lengthResult = length(unitR) && (
+      ((op==='×' || op==='*') && ((length(unitA) && scalar(unitB)) || (scalar(unitA) && length(unitB)))) ||
+      ((op==='/' || op==='÷') && length(unitA) && scalar(unitB)) ||
+      ((op==='+' || op==='-' || op==='−') && length(unitA) && (length(unitB) || bIsPct))
     );
-    const primaryExpected =
+    const lengthRatio = (op==='/' || op==='÷') && length(unitA) && length(unitB) && scalar(unitR);
+    const converted = lengthResult ? candidates[1]/sR : lengthRatio ? candidates[1]*(rIsPct?100:1) : undefined;
+    const targets = converted===undefined ? [rhsVal,rhsScaled] : [rhsVal];
+    const ok = (converted===undefined ? candidates : [converted]).some((c) =>
+      targets.some((t) => c === t || (c !== 0 && t !== 0 && Math.abs(c - t) <= Math.abs(c) * 0.025)),
+    );
+    const primaryExpected = converted ?? (
       sR !== 1 && sA !== 1 && (op === '×' || op === '*' || op === '+' || op === '-' || op === '−')
         ? candidates[1] / sR
-        : candidates[0];
+        : candidates[0]);
 
     checks.push({
       expr: exprText,
@@ -525,21 +572,29 @@ export function buildBeatTruthAudit(
 
   let provenance: BeatProvenanceKind;
   let sourceBadgeVi: string;
-  if (spreadsheetAsset) {
+  const scoped = beat.sourceRef ? scopeSourceAssets(assets.filter(isGroundingDocument),beat.sourceRef) : undefined;
+  const linked = scoped && !scoped.issues.length && scoped.text.trim() && beat.sourceExcerpt?.trim() &&
+    excerptOccursInSource(beat.sourceExcerpt,scoped.text);
+  if (linked && scoped) {
+    for (const conflict of sourceClaimIssues(scoped.text, beat.narration)) {
+      audit.issues.push({code:'SOURCE_CONFLICT', severity:'warning', messageVi:conflict});
+    }
+  }
+  if (linked && spreadsheetAsset && (!docAsset || docAsset === spreadsheetAsset)) {
     provenance = 'verified-spreadsheet';
-    sourceBadgeVi = `Bảng số liệu thật · ${spreadsheetAsset.name.split(' (')[0]}`;
-  } else if (docAsset && (beat.sourceRef || beat.sourceExcerpt)) {
+    sourceBadgeVi = 'Có trích bảng · ' + beat.sourceRef;
+  } else if (linked && docAsset) {
     provenance = 'verified-doc';
-    sourceBadgeVi = beat.sourceRef ? `Tài liệu gốc · ${beat.sourceRef}` : `Tài liệu gốc · ${docAsset.name.split(' (')[0]}`;
-  } else if (docAsset) {
-    provenance = 'verified-doc';
-    sourceBadgeVi = `Tài liệu gốc · ${docAsset.name.split(' (')[0]}`;
+    sourceBadgeVi = 'Có trích nguồn · ' + beat.sourceRef;
+  } else if (docAsset || spreadsheetAsset) {
+    provenance = 'needs-review';
+    sourceBadgeVi = 'Cần đối chiếu trích đoạn với nguồn';
   } else if (isIllustrative) {
     provenance = 'illustrative-example';
     sourceBadgeVi = 'Ví dụ minh họa sư phạm';
   } else if (webFactAsset) {
-    provenance = 'verified-web';
-    sourceBadgeVi = 'Nguồn tra cứu thực tế (Wikipedia)';
+    provenance = 'needs-review';
+    sourceBadgeVi = 'Có phiếu tra cứu · Cần đối chiếu từng nhận định';
   } else if (numbersOnVisual.length > 0 || numbersInNarration.length > 0) {
     provenance = 'needs-review';
     sourceBadgeVi = 'Chủ đề mở · cần giảng viên soát số liệu';
@@ -549,7 +604,7 @@ export function buildBeatTruthAudit(
   }
 
   const hasError = audit.issues.some((i) => i.severity === 'error');
-  const hasWarning = audit.issues.some((i) => i.severity === 'warning') || provenance === 'needs-review';
+  const hasWarning = audit.issues.some((i) => i.severity === 'warning') || !linked;
   const status: BeatTruthAudit['status'] = hasError ? 'error' : hasWarning ? 'warning' : 'verified';
 
   return {
@@ -567,9 +622,11 @@ export function buildBeatTruthAudit(
 }
 
 /** Deterministic Teacher 3-Second Fact Check summary across an entire project. */
-export function buildProjectTruthAudit(project: Pick<LectureVideoProject, 'beats' | 'assets'>): ProjectTruthAudit {
+export function buildProjectTruthAudit(project: Pick<LectureVideoProject, 'beats' | 'assets' | 'projectMode' | 'sharedStageHtml'>): ProjectTruthAudit {
   const assets = project.assets ?? [];
-  const beats = project.beats.map((b, idx) => buildBeatTruthAudit(b, idx, assets));
+  const shared = isSingleStageSimulation(project);
+  const beats = project.beats.map((b, idx) => buildBeatTruthAudit(shared
+    ? {...b, h5Html:idx === 0 ? project.sharedStageHtml : undefined} : b, idx, assets));
   const verifiedSources: ProjectTruthAudit['verifiedSources'] = [];
   for (const a of assets) {
     if (a.kind === 'image') continue;

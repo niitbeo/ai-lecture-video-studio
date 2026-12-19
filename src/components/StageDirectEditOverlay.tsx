@@ -16,7 +16,7 @@ import type { AnnotationType, AspectRatio, IngestedAsset, VideoBeat } from '@/co
 
 export interface PhotoCandidateItem {
   asset: IngestedAsset;
-  source: 'wikimedia' | 'ai-generated';
+  source: import('@/core/video-dsl').ResolvedPhotoSource;
   providerLabel?: string;
   creditVi: string;
 }

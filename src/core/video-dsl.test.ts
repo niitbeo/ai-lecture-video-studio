@@ -1,3 +1,4 @@
+import { readLmsTestBundle } from '@/server/read-lms-test-bundle';
 import { describe, expect, it } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -424,7 +425,10 @@ describe('AI Lecture Video Studio — Core Engine & Ingestor', () => {
     expect(lms.html).toContain('__LMS_PLAYER__');
     expect(lms.html).toContain('btn-ratio-916');
     expect(lms.html).toContain('btn-ratio-169');
-    expect(lms.html).toContain('studio-responsive-fit');
+    const scene = readLmsTestBundle(lms.html).scene(proj.beats[1].id);
+    expect(scene).toContain('studio-responsive-fit');
+    expect(scene).toContain('applyPortraitReflow');
+    expect(scene).not.toContain('cdn.jsdelivr.net');
     expect(lms.html).not.toContain('cdn.jsdelivr.net');
   });
 
@@ -642,6 +646,11 @@ describe('AI Lecture Video Studio — Core Engine & Ingestor', () => {
     expect(orchArgs).toContain('low');
 
     // Fast H5 routing switches Gemini 4 Neon/Carbon/Hydrogen to ultra-fast gemini-4-hydrogen-low (3-5x faster!)
+    for (const level of ['low','medium','high','xhigh']) {
+      const model='gemini-helium-'+level;
+      expect(resolveFastAgyModel(model)).toBe(model);
+      expect(buildAgyCliArgs({prompt:'test',model,effort:'low',timeoutSec:30})).not.toContain('--effort');
+    }
     expect(resolveFastAgyModel('gemini-4-neon-high')).toBe('gemini-4-hydrogen-low');
     expect(resolveFastAgyModel('gemini-4-carbon-xhigh')).toBe('gemini-4-hydrogen-low');
     expect(resolveFastAgyModel('gemini-pro-orchestrator')).toBe('gemini-pro-orchestrator');

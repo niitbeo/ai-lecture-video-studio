@@ -13,6 +13,10 @@ export function lectureReviewContent(project: LectureVideoProject): string {
   const { revision, updatedAt, reviewedByTeacher, teacherReview, groundingReport, tokenHistory, lastTokenUsage, ...content } = project;
   void revision; void updatedAt; void reviewedByTeacher; void teacherReview; void groundingReport; void tokenHistory; void lastTokenUsage;
   let snapshot = JSON.stringify(canonicalLectureValue(content));
+  const rendererChanged = (html?:string) => /\b(?:EChartsViz|InteriorViz|MetaphorViz|WhiteboardViz)\b|<\w+\b[^>]*\btransform=["']translate\(/i.test(html || '');
+  if (rendererChanged(project.sharedStageHtml) || project.beats.some(b => rendererChanged(b.h5Html))) {
+    snapshot = 'svg-position-chart-precision-v2\n' + snapshot;
+  }
   if(project.beats.some(beat=>beat.visualMode==='h5-scene' && RELATION_CALL.test(beat.h5Html??''))) snapshot='relation-topology-v2\n'+snapshot;
   if(project.beats.some(beat=>beat.visualMode==='h5-scene' && CASHFLOW_CALL.test(beat.h5Html??''))) snapshot='cashflow-source-v2\n'+snapshot;
   if(project.beats.some(beat=>beat.visualMode==='h5-scene' && MARKET_CALL.test(beat.h5Html??''))) snapshot='market-policy-v2\n'+snapshot;

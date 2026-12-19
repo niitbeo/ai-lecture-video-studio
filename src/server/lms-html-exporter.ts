@@ -1,3 +1,4 @@
+import {needsTypeSpecimens} from '@/core/contrast-presentation';
 import {hasLearningControls} from '@/core/h5-learning-controls';
 import fs from 'node:fs/promises';
 import fsSync from 'node:fs';
@@ -277,6 +278,8 @@ export async function buildStandaloneLmsHtml(
         startMs,
         audioDataUrl,
         h5Html: themedH5Html,
+        directed: beat.visualMode === 'h5-scene' && /data-lecture-shot="/.test(beat.h5Html || ''),
+        contrastLab: needsTypeSpecimens(project.prompt || '',beat.title) && /data-wcag-specimen|DesignViz\.wcagContrast/.test(beat.h5Html || ''),
         hasInteractiveControls: beat.visualMode === 'h5-scene' && hasLearningControls(beat.h5Html || ''),
         imageDataUrl: beat.assetId ? assetMap.get(beat.assetId) ?? null : null,
         compareImageDataUrl: beat.compareAssetId ? assetMap.get(beat.compareAssetId) ?? null : null,
@@ -1114,6 +1117,12 @@ export async function buildStandaloneLmsHtml(
     z-index: 35;
     transition: opacity 0.25s ease, transform 0.25s ease;
   }
+  #lesson-explore:not([hidden]), #tone-lab:not([hidden]) {
+    display:flex; align-items:center; gap:10px; color:#e2e8f0; font-size:13px;
+  }
+  #lesson-explore input, #tone-lab input { min-width:36px; flex:1; accent-color:#5eead4; }
+  #tone-example { background:#fff; font:16px/1.4 sans-serif; padding:3px 10px; border-radius:4px; }
+  @media(max-width:540px){ #tone-lab:not([hidden]) { flex-wrap:wrap; gap:4px; } }
   .scrubber-wrap {
     position: relative;
     height: 15px;
@@ -1421,6 +1430,18 @@ export async function buildStandaloneLmsHtml(
   </div>
 
   <footer class="lms-controls">
+    <div id="lesson-explore" hidden>
+      <label for="local-phase">Tua trong cảnh</label>
+      <input type="range" id="local-phase" min="0" max="1000" step="1" value="0">
+      <button type="button" class="glass-btn" id="reset-phase">Từ đầu cảnh</button>
+    </div>
+    <div id="tone-lab" hidden>
+      <label for="tone-slider">Thử màu chữ</label>
+      <input type="range" id="tone-slider" min="0" max="255" step="1" value="128">
+      <span id="tone-example">Chú thích</span>
+      <output for="tone-slider" id="tone-result"></output>
+      <button type="button" class="glass-btn" id="reset-tone">Đặt lại</button>
+    </div>
     <div class="scrubber-wrap" id="scrubber-wrap">
       <div class="scrubber-track" id="scrubber-track">
         <div class="scrubber-fill" id="scrubber-fill"><div class="scrubber-thumb"></div></div>
@@ -2951,7 +2972,7 @@ export async function buildStandaloneLmsHtml(
 
     var tStyle = DATA.transitionStyle || 'crossfade';
     var transMs = (tStyle === 'cut' || r.idx === 0) ? 0 : Math.min(560, Math.round((r.beat.durationMs || 4000) * 0.35));
-    var inTrans = transMs > 0 && r.localMs < transMs;
+    var inTrans = transMs > 0 && r.localMs < transMs && (state.playing || !r.beat.directed);
     var rawT = inTrans ? Math.max(0, Math.min(1, r.localMs / transMs)) : 1;
     var eased = 1 - Math.pow(1 - rawT, 3);
 
@@ -3029,6 +3050,15 @@ export async function buildStandaloneLmsHtml(
     if (activeNode) {
       var effectiveFrac = (r.beat.visualMode === 'title-card' && !state.playing && ms < 80) ? 0.22 : r.frac;
       seekSceneNode(activeNode, effectiveFrac);
+      // Background iframes can miss layout while hidden. Refit on reveal
+      // after seeking the correct frame, without restarting its timeline.
+      if (beatChanged && activeNode.kind === 'iframe') {
+        requestAnimationFrame(function() {
+          if (state.activeBeatIdx === r.idx && activeNode.el.contentWindow) {
+            activeNode.el.contentWindow.postMessage({type:'studio-refit'}, '*');
+          }
+        });
+      }
     }
     }
 
@@ -3137,16 +3167,46 @@ export async function buildStandaloneLmsHtml(
     state.rafId = requestAnimationFrame(tick);
   }
 
+  // Explore a single beat without resuming audio. Independent experiments never
+  // overwrite authored examples or play back as part of the recorded timeline.
+  var explore = document.getElementById('lesson-explore');
+  var phase = document.getElementById('local-phase');
+  var toneLab = document.getElementById('tone-lab');
+  var tone = document.getElementById('tone-slider');
+  function exploreAt(value) {
+    var b = DATA.beats[state.activeBeatIdx];
+    if (!b || state.playing || !b.directed) return;
+    seekGlobal(b.startMs + Math.min(b.durationMs-1, value*b.durationMs/1000), false);
+  }
+  phase.oninput = function(){ exploreAt(Number(phase.value)); };
+  document.getElementById('reset-phase').onclick = function(){ exploreAt(0); };
+  function showTone() {
+    var value = Number(tone.value);
+    var hex = '#'+value.toString(16).padStart(2,'0').repeat(3).toUpperCase();
+    var s = value/255;
+    var luminance = s<=0.04045 ? s/12.92 : Math.pow((s+0.055)/1.055,2.4);
+    var ratio = 1.05/(luminance+0.05);
+    document.getElementById('tone-example').style.color=hex;
+    document.getElementById('tone-result').textContent=hex+' / #FFFFFF · '+ratio.toFixed(2).replace('.',',')+':1 · '+(ratio>=4.5?'Đạt':'Chưa đạt')+' AA chữ thường';
+  }
+  tone.oninput=showTone;
+  document.getElementById('reset-tone').onclick=function(){tone.value=tone.defaultValue; showTone();};
+  showTone();
   function updatePlayOverlay() {
     var beat = DATA.beats[state.activeBeatIdx];
     var is3dOrbitable = Boolean(
       (DATA.isSingleStageSimulation && /Cad3DViz|Cyber3DViz|ThreeViz/i.test(DATA.sharedStageHtml || '')) ||
       (beat && beat.visualMode === 'h5-scene' && /Cad3DViz|Cyber3DViz/i.test(beat.h5Html || '')),
     );
+    var exploring = Boolean(beat && beat.directed && !DATA.isSingleStageSimulation && !state.playing && (state.globalMs>0 || !explore.hidden));
+    if (explore.hidden === exploring) explore.hidden = !exploring;
+    var showLab = exploring && beat.contrastLab;
+    if (toneLab.hidden === showLab) toneLab.hidden = !showLab;
+    if (exploring) phase.value = Math.round((state.globalMs-beat.startMs)*1000/beat.durationMs);
     // Keep paused 3D simulations & experiment controls freely interactive (drag-to-orbit / click controls)
     bigOverlay.classList.toggle(
       'hidden',
-      state.playing || Boolean(beat && beat.hasInteractiveControls) || is3dOrbitable,
+      state.playing || exploring || Boolean(beat && beat.hasInteractiveControls) || is3dOrbitable,
     );
   }
 
@@ -3562,6 +3622,7 @@ export async function buildStandaloneLmsHtml(
 
   // Keyboard shortcuts
   window.addEventListener('keydown', function(e) {
+    if (explore.contains(e.target) || toneLab.contains(e.target)) return;
     if (e.code === 'Space') { e.preventDefault(); setPlaying(!state.playing); }
     else if (e.code === 'ArrowRight') {
       var ni = Math.min(DATA.beats.length - 1, state.activeBeatIdx + 1);

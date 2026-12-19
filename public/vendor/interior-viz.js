@@ -1525,6 +1525,14 @@
         layerStrip.appendChild(p);
       });
       stageBox.appendChild(layerStrip);
+      if (topBadge) {
+        var alignLayers = function () {
+          var stacked = topBadge.offsetWidth + layerStrip.offsetWidth + 36 > stageBox.clientWidth;
+          layerStrip.style.top = stacked ? (topBadge.offsetHeight + 16) + 'px' : '10px';
+        };
+        alignLayers();
+        if (global.ResizeObserver) new global.ResizeObserver(alignLayers).observe(stageBox);
+      }
     }
 
     function syncSize() {
@@ -2827,7 +2835,8 @@
       var fW = front!=null ? front*scale : 0;
       var rW = rear!=null ? rear*scale : 0;
       // Architectural hatch inside buildable footprint
-      if (pw - fW - rW > 4) {
+      // Only draw a separate buildable outline for measured setbacks.
+      if ((front != null || rear != null) && pw - fW - rW > 4) {
         buildHatchRect = makeEl('rect',{x:px+fW,y:py,width:pw-fW-rW,height:ph,fill:'url(#pl-hatch)'});
         svg.appendChild(buildHatchRect);
       }
@@ -2844,7 +2853,7 @@
 
       // Interior crisp labels on buildable footprint & setback yards
       if (pw - fW - rW > 42 && ph > 24) {
-        var buildTxt = actual!=null && area!=null ? ('KHỐI NHÀ · ' + fmt(area*(actual/100)) + ' m²') : 'VÙNG XÂY DỰNG';
+        var buildTxt = actual!=null && area!=null ? ('KHỐI NHÀ · ' + fmt(area*(actual/100)) + ' m²') : (front == null && rear == null ? 'RANH LÔ ĐẤT' : 'VÙNG XÂY DỰNG');
         buildCenterTxt = makeEl('text',{x:(px+fW+(pw-fW-rW)/2).toFixed(1),y:(py+ph/2+3).toFixed(1),'text-anchor':'middle','font-size':9.2,'font-weight':800,fill:dark?'#E2E8F0':'#0F172A'},buildTxt);
         svg.appendChild(buildCenterTxt); dynInkTexts.push(buildCenterTxt);
       }

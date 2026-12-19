@@ -46,6 +46,11 @@ export interface ProjectGroundingReport {
   beats: BeatGroundingCheck[];
 }
 
+export function isGroundingDocument(asset: IngestedAsset): boolean {
+  return asset.kind !== 'image' && asset.mimeType !== 'text/x-verified-factsheet' &&
+    !asset.id?.startsWith('factsheet_') && Boolean(asset.extractedText?.trim());
+}
+
 export function resolveEffectiveGroundingMode(params: {
   requestedMode?: SourceGroundingMode;
   hasTextDocs: boolean;
@@ -158,7 +163,7 @@ type SourceBeat = Pick<VideoBeat, 'title' | 'narration' | 'diagramLabels' | 'sou
 
 /** Use the same authority for the model prompt, numerical checks and saved citation. */
 export function resolveBeatSource(assets: IngestedAsset[], beat: SourceBeat, maxChars = 2400) {
-  const scoped = scopeSourceAssets(assets, beat.sourceRef);
+  const scoped = scopeSourceAssets(assets.filter(isGroundingDocument), beat.sourceRef);
   // Older draft/checkpoint jobs can carry just the excerpt. Export still needs an uploaded source.
   const detached = !assets.length && !beat.sourceRef?.trim() ? beat.sourceExcerpt : undefined;
   const fullSourceText = (scoped.text || detached || '').trim();
@@ -390,7 +395,8 @@ export function verifyStoryboardGrounding(params: {
   assets: IngestedAsset[];
   sourceLabel?: string;
 }): ProjectGroundingReport {
-  const sourceDocuments = params.assets
+  const documents = params.assets.filter(isGroundingDocument);
+  const sourceDocuments = documents
     .map((a) => a.extractedText || '')
     .filter(Boolean);
   const sourceText = sourceDocuments.join('\n\n');
@@ -434,7 +440,7 @@ export function verifyStoryboardGrounding(params: {
       beat.sourceAnchor || '',
     ].join(' ');
 
-    const sourceScope = scopeSourceAssets(params.assets, beat.sourceRef);
+    const sourceScope = scopeSourceAssets(documents, beat.sourceRef);
     const normSource = normalizeForMatch(sourceScope.text);
     const teachingText = [beat.narration,...(beat.diagramLabels || [])].join('\n');
     const pairs = translationEvidence(sourceText,sourceScope.text,teachingText);

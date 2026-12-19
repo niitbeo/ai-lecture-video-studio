@@ -432,7 +432,44 @@
     return { setProgress: setProgress };
   }
 
+
+  // Single diploid locus, independent, equiprobable gametes.
+  function punnettSquare(target, {parents}) {
+    const el = typeof target==='string' ? document.querySelector(target) : target;
+    if (!el || !Array.isArray(parents) || parents.length!==2 ||
+        !parents.every(p=>typeof p==='string' && /^[a-z]{2}$/i.test(p)) ||
+        new Set(parents.join('').toUpperCase()).size!==1) throw new Error('Expected two genotypes of one locus');
+    const outcomes = [], grid = document.createElement('div');
+    // These columns encode gametes, not panels to stack on a phone.
+    grid.setAttribute('data-keep-columns','');
+    // A centred flex parent otherwise collapses the square to min-content.
+    grid.style.cssText='display:grid;grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(3,1fr);gap:6px;width:100%;min-width:0;max-width:340px;margin:auto;height:100%;max-height:340px;font:700 28px system-ui';
+    const cells=[];
+    for(let y=0;y<3;y++)for(let x=0;x<3;x++){
+      const cell=document.createElement('div');
+      cell.style.cssText='display:grid;place-items:center;border-radius:10px';
+      if(x && y){
+        const pair=[parents[0][x-1],parents[1][y-1]].sort().join('');
+        outcomes.push(pair);
+        cell.textContent=pair;
+        cell.style.background=pair[0]===pair[1]?'#0284c729':'#0d948839';
+        cells.push(cell);
+      }else {
+        cell.textContent=x?parents[0][x-1]:y?parents[1][y-1]:'×';
+        if(x || y) cell.style.background='color-mix(in srgb,currentColor 8%,transparent)';
+      }
+      grid.append(cell);
+    }
+    el.replaceChildren(grid);
+    function setProgress(p){
+      cells.forEach((c,i)=>{c.style.opacity=String(Math.min(1,Math.max(0,(p-.16*i)*6)));});
+    }
+    setProgress(0);
+    return {outcomes,setProgress};
+  }
+
   global.BioMedViz = {
+    punnettSquare: punnettSquare,
     ecgMonitor: ecgMonitor,
     cellMembrane: cellMembrane,
     synapse: synapse,
