@@ -11,3 +11,72 @@ export function readStoryReview(review: Record<string, unknown>|null,count:numbe
     return item.issue.trim() ? ['Cảnh '+(i+1)+' — '+item.issue.trim()] : [];
   });
 }
+
+export function extractFlaggedSceneNumbers(issues: string[], count: number): number[] {
+  const found = new Set<number>();
+  for (const issue of issues) {
+    const match = /^\s*Cảnh\s+(\d+)\s*(?:[—–:.-]|$)/iu.exec(issue);
+    if (!match) continue;
+    const n = Number(match[1]);
+    if (Number.isInteger(n) && n >= 1 && n <= count) found.add(n);
+  }
+  return [...found].sort((a, b) => a - b);
+}
+
+export function buildStoryboardPatchPrompt(
+  beats: Array<Record<string, unknown>>,
+  issues: string[],
+  flaggedScenes: number[],
+): string {
+  const compactScenes = beats.map((b, i) => ({
+    scene: i + 1,
+    title: typeof b.title === 'string' ? b.title : '',
+    narration: typeof b.narration === 'string' ? b.narration : '',
+    visualConcept: typeof b.visualConcept === 'string' ? b.visualConcept : '',
+    animationAction: typeof b.animationAction === 'string' ? b.animationAction : '',
+  }));
+  return [
+    'Bản kịch bản hiện tại đã đạt ở hầu hết các cảnh, CHỈ có lỗi chuyên môn ở các cảnh sau:',
+    ...issues.map((item) => `- ${item}`),
+    '',
+    'Dữ liệu kịch bản hiện tại (chỉ để đối chiếu mạch bài và sửa đúng cảnh lỗi):',
+    JSON.stringify({ scenes: compactScenes }),
+    '',
+    `YÊU CẦU SỬA CHÍNH XÁC (KHÔNG viết lại các cảnh không có lỗi):`,
+    `- Chỉ sửa đúng các cảnh: ${flaggedScenes.join(', ')}. Giữ nguyên hoàn toàn các cảnh khác để không phát sinh lỗi mới.`,
+    '- Khắc phục triệt để từng điểm phản biện (giữ đúng thuật ngữ, từ hạn định như "thường/typically", cơ chế và tính nhất quán với các cảnh trước theo đúng học liệu nguồn).',
+    '- Chỉ trả về JSON dạng {"patches":[{"scene":<số thứ tự cảnh>,"title":"...","narration":"...","visualConcept":"...","animationAction":"..."}]} chứa đúng các cảnh đã sửa.',
+  ].join('\n');
+}
+
+export function applyStoryboardPatches<T extends Record<string, unknown>>(
+  beats: T[],
+  parsed: Record<string, unknown> | null,
+  flaggedScenes: number[],
+): T[] | null {
+  const rawPatches = parsed?.patches;
+  if (!Array.isArray(rawPatches) || rawPatches.length === 0) return null;
+  const allowed = new Set(flaggedScenes);
+  const next = beats.map((b) => ({ ...b }));
+  let applied = 0;
+  for (const item of rawPatches) {
+    if (!item || typeof item !== 'object') continue;
+    const rec = item as Record<string, unknown>;
+    const sceneNum = Number(rec.scene);
+    if (!Number.isInteger(sceneNum) || sceneNum < 1 || sceneNum > next.length) continue;
+    if (allowed.size > 0 && !allowed.has(sceneNum)) continue;
+    const target = { ...next[sceneNum - 1] } as Record<string, unknown>;
+    let changed = false;
+    for (const key of ['title', 'narration', 'visualConcept', 'animationAction', 'sourceExcerpt', 'keyTakeaway'] as const) {
+      if (typeof rec[key] === 'string' && rec[key].trim()) {
+        target[key] = rec[key].trim();
+        changed = true;
+      }
+    }
+    if (changed) {
+      next[sceneNum - 1] = target as T;
+      applied += 1;
+    }
+  }
+  return applied > 0 ? next : null;
+}

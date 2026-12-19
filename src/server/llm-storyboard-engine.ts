@@ -1,5 +1,11 @@
 import {scopeErrors} from '@/core/lesson-checks';
-import {STORY_REVIEW,readStoryReview} from './story-review';
+import {
+  STORY_REVIEW,
+  readStoryReview,
+  extractFlaggedSceneNumbers,
+  buildStoryboardPatchPrompt,
+  applyStoryboardPatches,
+} from './story-review';
 import { lessonToolPolicy } from '@/core/lesson-tool-policy';
 import { openingDirection, openingIssue } from '@/core/lesson-presentation';
 import {lessonConstraints, narrationIssues} from '@/core/lesson-contract';
@@ -883,11 +889,41 @@ export async function generateStoryboardWithSettings(
         account(review);
         return readStoryReview(extractJsonObject(review.text),rawBeats.length);
       };
-      for (let attempt=0;attempt<3;attempt++) {
-        const issues=await audit();
+      for (let attempt = 0; attempt < 4; attempt++) {
+        const issues = await audit();
         if (!issues.length) break;
-        if (attempt===2) throw new Error(issues.join(' '));
-        const retry = await generate([userPrompt, 'Tạo lại kịch bản đầy đủ. Khắc phục các lỗi chuyên môn:', ...issues].join('\n'));
+        if (attempt === 3) {
+          throw new Error(`Kiểm định chuyên môn kịch bản chưa đạt sau 3 lần sửa: ${issues.join(' ')}`);
+        }
+        const flaggedScenes = rawBeats.length > 0 ? extractFlaggedSceneNumbers(issues, rawBeats.length) : [];
+        if (flaggedScenes.length > 0) {
+          const patchRequest = [
+            userPrompt,
+            buildStoryboardPatchPrompt(rawBeats as Array<Record<string, unknown>>, issues, flaggedScenes),
+          ].join('\n\n');
+          const retry = await generate(patchRequest);
+          account(retry);
+          const retryParsed = extractJsonObject(retry.text);
+          const patched = applyStoryboardPatches(
+            rawBeats as Array<Record<string, unknown>>,
+            retryParsed,
+            flaggedScenes,
+          );
+          if (patched) {
+            rawBeats = patched as Array<Partial<VideoBeat>>;
+            continue;
+          }
+          if (Array.isArray(retryParsed?.beats) && retryParsed.beats.length > 0) {
+            parsed = retryParsed;
+            rawBeats = retryParsed.beats as Array<Partial<VideoBeat>>;
+            continue;
+          }
+        }
+        const draftSummary = rawBeats.length > 0
+          ? ['\nKịch bản hiện tại (giữ nguyên các cảnh đã đạt, chỉ sửa các điểm bị nêu lỗi):',
+             JSON.stringify({ title: parsed?.title, beats: rawBeats })].join('\n')
+          : '';
+        const retry = await generate([userPrompt, draftSummary, 'Tạo lại kịch bản đầy đủ. Khắc phục các lỗi chuyên môn:', ...issues].join('\n'));
         account(retry);
         parsed = extractJsonObject(retry.text);
         rawBeats = Array.isArray(parsed?.beats) ? parsed.beats as Array<Partial<VideoBeat>> : [];
