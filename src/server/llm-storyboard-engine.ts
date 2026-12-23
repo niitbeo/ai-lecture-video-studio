@@ -1,4 +1,5 @@
-import {scopeErrors} from '@/core/lesson-checks';
+import {prepareTeachingStage,scopedTeachingFacts} from './lesson-stage';
+import {lessonFacts,factInstructions} from '@/core/lesson-facts';
 import {
   STORY_REVIEW,
   readStoryReview,
@@ -7,8 +8,8 @@ import {
   applyStoryboardPatches,
 } from './story-review';
 import { lessonToolPolicy } from '@/core/lesson-tool-policy';
-import { openingDirection, openingIssue } from '@/core/lesson-presentation';
-import {lessonConstraints, narrationIssues} from '@/core/lesson-contract';
+import { openingDirection } from '@/core/lesson-presentation';
+import {lessonConstraints} from '@/core/lesson-contract';
 import {isPrimaryMath, PRIMARY_MATH_DIRECTION} from '@/core/primary-math';
 import { CHAPTER_TEACHING_DIRECTIVE } from '@/core/teaching-design';
 import { assertSourceCoverage } from '@/core/source-coverage';
@@ -311,6 +312,7 @@ function buildSystemPrompt(
     'Bạn là Đạo diễn Video Bài giảng Đại học Đa ngành hàng đầu (phong cách 3Blue1Brown / TED-Ed / Kurzgesagt / Vox / Motion Canvas) — chuyên tạo kịch bản Video Giải thích bằng tiếng Việt cuốn hút, chính xác khoa học và giàu mô phỏng trực quan cho MỌI lĩnh vực học thuật.',
     groundingContract,
     CHAPTER_TEACHING_DIRECTIVE,
+    'Chỉ giao cho hình một nhiệm vụ theo lời từng cảnh. Giữ nguyên câu hỏi (hỏi chỉ số khác hỏi số lần), vai trò chủ thể, phủ định, mức chắc chắn, quy tắc làm tròn và đơn vị cả mẫu số. Mỗi nhãn ngắn, rõ, không rút mất từ làm đổi nghĩa. Chỉ kết luận trong phạm vi giả thiết của đề. Không tự thêm quyết định kinh doanh, cơ chế nhân quả hoặc điều kiện còn thiếu. Khi quay lại ví dụ, giữ đúng tên, chữ mẫu, ký hiệu và vật thể ban đầu.',
     'BÀI LẬP TRÌNH: Chọn mô hình theo khái niệm (mảng và con trỏ, dấu vết vòng lặp, cây gọi hàm, sơ đồ bộ nhớ hoặc điều kiện). Ưu tiên tô dòng mã và biến theo từng bước ở cảnh giải thích. Với bài Python có yêu cầu chạy mã trong bài, dành một cảnh H5 thực hành rõ ràng, ghi “Chạy thử Python” hoặc “Thực hành chạy mã Python” ngay trong tiêu đề/mục tiêu. Nêu đầu vào và kết quả dự kiến trong lời giảng hoặc dữ liệu nguồn. Cảnh đó dùng bộ chạy Python của Studio; các ngôn ngữ khác ghi rõ khi chỉ minh họa.',
     autoChapterPedagogyLine,
     isAuto
@@ -349,8 +351,8 @@ function buildSystemPrompt(
     '      "layoutRhythm": "hero-hook" | "full-simulation" | "split-left" | "split-right" | "code-live-graph" | "before-after" | "dark-spotlight",',
     '      "simulationFamily": "physical-metaphor" | "layered-cutaway" | "live-flow-sankey" | "metric-chart-gauge" | "dramatic-split-contrast" | "causal-timeline" | "interactive-workbench" | "editorial-hero-poster",',
     '      "stageShell": "frameless-canvas" | "hero-stat-spotlight" | "triptych-story-strip" | "split-contrast-arena" | "journey-timeline" | "sim-left-notes-right" | "sim-right-notes-left",',
-    '      "visualConcept": "Mô tả cụ thể 1-2 câu CẢNH MÔ PHỎNG sẽ vẽ (VD: Cán cân 1:1 giữa Tiền NHTW và Tiền gửi NHTM nghiêng rồi thăng bằng; hoặc 3 tầng M0 ⊂ M1 ⊂ M2 nở dần từ lõi; hoặc đồng hồ hiệu năng chuyển từ Xanh sang Đỏ khi dữ liệu phình to)",',
-    '      "animationAction": "1 động tác chuyển động dạy học cụ thể (VD: Kim đồng hồ quay từ Xanh sang Đỏ; Đồng xu chảy từ kho NHTW qua đường biên đứt nét ra ví cư dân; Tầng lớp mở rộng dần theo lời đọc)",',
+    '      "visualConcept": "Vật thể thật và quan hệ cần quan sát, dùng cùng tên và đơn vị như trong lời",',
+    '      "animationAction": "Một thay đổi ngắn gắn với lời giảng, ví dụ tô đoạn đang xét hoặc làm hiện nhãn kết quả. Không vẽ icon động.",',
     '      "engineHint": "custom-svg-metaphor | <CôngCụHợpLệTrongGóiNgành>",',
     '      "visualPlan": {',
     `        "domainPackId": "${skillPack.id}",`,
@@ -374,10 +376,11 @@ function buildSystemPrompt(
     groundingMode === 'strict-source'
       ? '1. BÁM SÁT 100% NỘI DUNG TÀI LIỆU GỐC — giữ nguyên định nghĩa, tên bảng, cú pháp, ví dụ và con số của sách (TUYỆT ĐỐI KHÔNG bịa con số hoặc ví dụ ngoài sách!). LƯU Ý QUAN TRỌNG: Khóa nguyên bản CHỈ cấm bịa dữ kiện/số liệu sai sách — hoàn toàn ĐƯỢC PHÉP và KHUYẾN KHÍCH sáng tạo ẨN DỤ THỊ GIÁC, THANG ĐO ĐỊNH TÍNH (Nhanh → Nghẽn, Thấp → Cao), CÁN CÂN, PHÂN TẦNG LỒNG NHAU, ĐỐI CHIẾU 2 VẾ và HOẠT HÌNH MÔ PHỎNG CƠ CHẾ để giải thích kiến thức gốc cực sinh động!'
       : '1. BÁM SÁT ĐỀ GỐC. Khi có bài toán, chỉ dùng dữ kiện đã cho và kết quả suy ra.',
-    '2. ĐẠO DIỄN MÔ PHỎNG ĐA DẠNG & ĐÚNG BẢN CHẤT CHUYÊN NGÀNH (CHỐNG LẶP SƠ ĐỒ HỘP MŨI TÊN): Với MỌI cảnh diagram-2d, BẮT BUỘC điền đủ `simulationFamily`, `stageShell`, `visualConcept` và `animationAction` thật cụ thể theo nội dung bài! Trong 1 tập 10–15 cảnh, PHẢI pha trộn ít nhất 5–6 `simulationFamily` khác nhau (`physical-metaphor`, `layered-cutaway`, `metric-chart-gauge`, `dramatic-split-contrast`, `causal-timeline`, `interactive-workbench`, `editorial-hero-poster`, `live-flow-sankey`), CẤM lặp `simulationFamily` ở 2 cảnh liền kề, và KHỐNG CHẾ tối đa <= 25% số cảnh dùng sơ đồ luồng `live-flow-sankey`! Luôn khớp ĐÚNG bản chất: (a) cảnh bố trí mặt bằng / phân khu tầng kiến trúc → mô tả bản vẽ mặt bằng 2D có kích thước (chỉ thêm thông gió khi đề yêu cầu) (KHÔNG dùng bảng chữ); (b) cảnh mật độ xây dựng / khoảng lùi 1 lô đất → mô tả sơ đồ thửa đất & khoảng lùi sân trước/sân sau (KHÔNG vẽ bản đồ phân khu TOD toàn đô thị); (c) cảnh so sánh đối lập 2 phương án (Có vs Không, Trước vs Sau) → BẮT BUỘC chọn `simulationFamily="dramatic-split-contrast"`, `stageShell="split-contrast-arena"` (CẤM chọn `causal-timeline` cho so sánh A vs B!); (d) cảnh vật liệu / quang học / cách nhiệt (kính Low-E, bức xạ UV/IR) → chọn `simulationFamily="physical-metaphor"` mô phỏng tia truyền qua & phản xạ (CẤM biến thành 3 hộp quy trình IT!); (e) cảnh kiểm tra kỹ thuật / địa kỹ thuật / kết cấu (áp lực đáy móng p_tb / p_max ≤ R, ứng suất, độ lún nền, chọc thủng móng, phản lực đất) → BẮT BUỘC mô tả mặt cắt cấu kiện/móng kèm biểu đồ phân bố áp lực hình thang ngay dưới đáy móng và đường giới hạn nét đứt R (CẤM mô tả "biểu đồ cột so sánh" kiểu báo cáo kinh doanh!). CHỈ có DUY NHẤT 1 cảnh tổng kết/kết thúc ở cuối bài.',
+    '2. Mỗi cảnh xác định một quan hệ cần chứng minh bằng visualConcept và một thay đổi quan sát được bằng animationAction. simulationFamily, stageShell, engineHint chỉ là gợi ý. Không áp chỉ tiêu số loại hình. Không thêm ẩn dụ, biểu đồ, vật thể hay số liệu chỉ để đổi mẫu. Không yêu cầu nhánh khi lời nói cân bằng. Cho phép theo dõi cùng vật thể qua các bước khác nhau. Chỉ có một kết bài.',
+    'Ở từng cảnh viết đúng 3 diagramLabels ngắn (tối đa 42 ký tự) theo thứ tự lời, giữ số, đơn vị, đối tượng. Chúng sẽ dùng trực tiếp làm chú thích hình. Không tự đặt màu hay vị trí cho vật thể trong nhãn khi nguồn không quy định. Dành mỗi bố cục cho một thao tác. Không lặp hình mở đầu ở kết bài. Nếu bài có tính toán, dùng cảnh kết để kiểm chứng ngược. Hình hộp đặt đáy ABCD, AB là kích thước thứ nhất, BC thứ hai, chiều cao CC′, đường chéo AC′. Không gán giả thiết ngoài đề.',
     `3. CHỌN CÔNG CỤ TRỰC QUAN & KẾ HOẠCH HÌNH ẢNH (\`visualPlan\` + \`engineHint\`) THEO ĐÚNG GÓI KỸ NĂNG NGÀNH:\n${buildScopedStoryboardCatalog(skillPack)}\n- Điền trung thực \`dataRequirements\`: chỉ đặt \`hasNumericData: true\` khi cảnh có số liệu/tỷ lệ thật (tránh lưới đếm rỗng); chỉ đặt \`hasExplicitCode: true\` khi cảnh dạy mã nguồn/giả mã/SQL thật; đặt \`hasDiagramStructure: true\` cho cây/đồ thị/mặt bằng/mạch điện.`,
     lessonConstraints(domain ?? '', promptHint),
-    'Đặt từng visualConcept trong một không gian cụ thể gắn với bài học. Mô tả riêng hậu cảnh, vật thể chính, nhãn tĩnh và vị trí tương đối. Trong animationAction nêu vật nào di chuyển và thời điểm đổi góc nhìn theo lời. Không phóng cả slide. Mỗi cảnh phải giải thích một thao tác mới. Tránh lặp vị trí và kích cỡ của các khối giữa các cảnh, kể cả khi có cùng công cụ. Nếu số liệu cần so sánh trên cùng hệ trục thì giữ nguyên thang và chỉ đổi thao tác quan sát.',
+    'Trong visualConcept chỉ nêu vật thể và quan hệ cần minh họa. Studio lo nền, định vị và hiệu ứng. animationAction chỉ ghi một biến đổi có ý nghĩa, không mô tả trang trí. Không phóng cả slide. Mỗi cảnh phải giải thích một thao tác mới. Tránh lặp vị trí và kích cỡ của các khối giữa các cảnh, kể cả khi có cùng công cụ. Nếu số liệu cần so sánh trên cùng hệ trục thì giữ nguyên thang và chỉ đổi thao tác quan sát.',
     '4. Mọi tọa độ y nằm trong [0.16..0.72] để không đè lên phụ đề phía dưới (y > 0.78). Mỗi cảnh tối đa 1–2 annotations rõ ràng, KHÔNG trùng lặp nhau.',
     '5. SƯ PHẠM VIDEO & ĐỊNH TUYẾN ĐỘNG TỪ + CHỐNG GIẢ ĐỊNH: (a) Định tuyến theo ĐỘNG TỪ ý định — giải thích cơ chế/trực giác buộc dùng mô phỏng không gian (`physical-metaphor` / `layered-cutaway` / `custom-svg-metaphor`), chỉ dùng `live-flow-sankey` cho quy trình tuần tự thật; (b) Mở video trực tiếp từ vấn đề cần giải quyết, để người học nhận ra mục tiêu qua tình huống, mỗi khái niệm khó chỉ chọn 1 ẩn dụ đời thực sắc nét kèm 1 câu chỉ rõ điểm ẩn dụ khác thực tế; với bài ngoại ngữ ghi rõ tên ngôn ngữ đích vào tiêu đề (VD: "Từ trái nghĩa Tiếng Anh"); (c) Lời thuyết minh (`narration`) viết câu ngắn <= 18–20 từ để phụ đề luôn gọn <= 2 dòng, đọc công thức thành lời tự nhiên ("x bình phương", "một phần hai"), CẤM để chuỗi LaTeX thô (`\\frac`, `\\sum`) lọt vào `narration`; (d) Phản giả định ảnh/đề: KHÔNG tự bịa trung điểm, vuông góc, song song hay mốc số chỉ vì "nhìn có vẻ giống"; với bài giải toán/bài tập, cảnh mở đề hiển thị rõ dữ kiện & hình gốc, KHÔNG lộ đáp án ngay câu mở đầu.',
   ].join('\n');
@@ -402,7 +405,9 @@ function buildUserPrompt(
   const lines: string[] = [
     ...(isPrimaryMath([input.prompt,input.domain,input.overrideTitle,input.sourceLabel,...input.assets.map(a=>a.name)].join(' ')) ? [PRIMARY_MATH_DIRECTION] : []),
     openingDirection(input.prompt),
-    'Lập kế hoạch góc nhìn cho cả bài. Đặt vật thể hoặc tình huống chính ngay trong khung đầu. Trong visualConcept, nhắc lại đúng tên, hình dáng, màu quy ước và trạng thái của vật khi nối cảnh. Nếu minh họa một thiết kế hãy dùng cùng nội dung mẫu qua các lần chỉnh. Chỉ thay yếu tố cần khảo sát.',
+    'Giữ nền và hiệu ứng Studio. Không yêu cầu icon động hoặc hạt trang trí. Chỉ mô tả thao tác để hiểu bài, đúng đơn vị, cùng ký hiệu trong hình và lời. Mỗi cảnh chọn một cách biểu diễn khác theo mục đích, tránh lặp cột, lưới, thẻ hoặc sơ đồ mở đầu. Không đưa tọa độ hay chi tiết mỹ thuật dài vào kịch bản.',
+    'Mọi nhãn và mô tả hình phải giữ mức độ chắc chắn như lời giảng. Tách sự kiện được ghi nhận khỏi suy diễn của nguồn dẫn lại. Không gắn năm, ngày hay quan hệ nhân quả cho sự kiện chưa được xác minh. Với mạch điện mô tả từng đường qua tải giữa các nút, tránh vẽ dây nối tắt nguồn. Khi gộp nhiều phần bằng nhau ghi đủ số phần, kích thước và đơn vị.',
+    'Với bài tính, nêu rõ từng đại lượng, điều kiện và đối tượng trong cùng câu với giá trị. Gắn mỗi bước quan sát với một cụm trong lời giảng. Với bài so sánh nguồn, ghi rõ tài liệu nào, mốc sự kiện nào, thông tin nào chưa thể kết luận. Mỗi bước chứng minh một ý, không mô tả tọa độ, vị trí, hiệu ứng hay góc máy.',
     'Mỗi animationAction ghi thao tác cụ thể gắn với một cụm lời đọc, từ trạng thái ban đầu đến kết quả kiểm tra được. Đan xen toàn cảnh, cận cảnh, theo dấu và dựng từng bước theo mục đích. Kết thúc bằng cách áp dụng lại trên vật mở bài. Tránh chuyển động trang trí, số liệu ngoài đề và thay đổi góc nhìn làm sai hình đo.',
     ...(isAutoDomain ? [] : [`Lĩnh vực: ${input.domain}`]),
     ...(input.seriesContextBlock
@@ -838,7 +843,7 @@ export async function generateStoryboardWithSettings(
     input,
     allowInternetPhotos,
     settings.providerId === 'ollama-local',
-  );
+  ) + '\nKịch bản chỉ mô tả đối tượng, quan hệ và thứ tự giảng. Để bộ dựng hình tự tính tọa độ, kích thước, hướng mũi tên và chuyển động. Không đưa mã vẽ hoặc vị trí pixel vào visualConcept hay animationAction. Trong mỗi cảnh dùng 3 diagramLabels ngắn theo thứ tự lời, mỗi nhãn tối đa 42 ký tự. Không hé kết quả của bước sau. Mỗi cảnh cần nêu rõ mục tiêu và thao tác cuối. Khi kiểm chứng, chỉ rõ phép ngược và hai đại lượng cần đối chiếu. Không ghi câu gốc hoặc trích nguyên văn trừ khi trích đúng từng chữ từ nguồn.' + (effectiveGroundingMode==='open-knowledge' ? factInstructions(lessonFacts(input.prompt)) : '');
 
   // Layer 4: Automatically lower temperature in strict-source mode (<= 0.22) so the LLM
   // stays 100% faithful to textbook terminology, steps & numbers without inventing extras.
@@ -868,18 +873,18 @@ export async function generateStoryboardWithSettings(
         result.thinkingTokens = (result.thinkingTokens ?? 0) + (call.thinkingTokens ?? 0);
       };
       const audit = async () => {
-        const lines=rawBeats.map(b=>String(b.narration??''));
-        const issues = open ? [
-          ...narrationIssues(input.prompt, lines),
-          ...openingIssue(input.prompt, lines[0]??''),
-        ] : scopeErrors(lines);
-        if(lines.some(l=>!l.trim()))issues.push('Kịch bản có cảnh thiếu lời giảng.');
-        if (!rawBeats.length) return ['Kịch bản thiếu danh sách cảnh.'];
-        if (issues.length) return issues;
+        if(!rawBeats.length)return ['Kịch bản thiếu danh sách cảnh.'];
+        const documents=textAssets.filter(isGroundingDocument);
+        const stage=prepareTeachingStage(input.prompt,rawBeats,open,beat=>scopedTeachingFacts(documents,beat));
+        if(process.env.LECTURE_MODEL_TRACE==='1')console.info('[story-facts]',JSON.stringify({
+          scenes:stage.scenes.length,bound:stage.bindings.map(x=>x.length),issues:stage.errors.length
+        }));
+        rawBeats=stage.scenes;
+        if(stage.errors.length)return stage.errors;
         // Fresh context: ask for counterexamples, not self-scoring or rewriting.
         const question = JSON.stringify({domain:input.domain, exercise:input.prompt,
           source:open?undefined:userPrompt,
-          scenes:rawBeats.map(({title,narration,visualConcept,animationAction},i)=>({scene:i+1,title,narration,visualConcept,animationAction}))});
+          scenes:rawBeats.map(({title,narration,visualConcept,animationAction,diagramLabels},i)=>({scene:i+1,title,narration,visualConcept,animationAction,diagramLabels}))});
         const instructions=STORY_REVIEW+(open?'':' Đối chiếu từng phát biểu với học liệu trong source. Không bổ sung dữ kiện ngoài nguồn. Nếu nguồn mâu thuẫn, báo rõ điểm mâu thuẫn.');
         const review = effectiveSettings.providerId==='antigravity-cli'
           ? await callAgyCliProvider(effectiveSettings,instructions,question,visionImageAssets,'storyboard')
@@ -913,11 +918,8 @@ export async function generateStoryboardWithSettings(
             rawBeats = patched as Array<Partial<VideoBeat>>;
             continue;
           }
-          if (Array.isArray(retryParsed?.beats) && retryParsed.beats.length > 0) {
-            parsed = retryParsed;
-            rawBeats = retryParsed.beats as Array<Partial<VideoBeat>>;
-            continue;
-          }
+          // Do not let a malformed repair replace approved neighbours.
+          throw new Error('Không nhận được bản sửa từng cảnh hợp lệ. '+issues.join(' '));
         }
         const draftSummary = rawBeats.length > 0
           ? ['\nKịch bản hiện tại (giữ nguyên các cảnh đã đạt, chỉ sửa các điểm bị nêu lỗi):',

@@ -1,3 +1,4 @@
+import {staleLesson} from './lesson-lineage';
 import { lessonIssues, narrationIssues } from '@/core/lesson-contract';
 import {RELATION_CALL,RELATION_TOPIC,citedRelations} from '@/core/relation-flow-source';
 import {CASHFLOW_TOPIC,CASHFLOW_CALL,citedCashflow} from '@/core/cashflow-source';
@@ -42,10 +43,11 @@ import { representationIssues } from '@/core/visual-semantics';
 import { computeSimulationPhaseStarts, isSceneVisualPending, isSingleStageSimulation, type LectureVideoProject } from '@/core/video-dsl';
 import { lectureReviewContent } from '@/core/lecture-review';
 import { sourceCoverageIssues } from '@/core/source-coverage';
-import { auditH5Grounding, verifyStoryboardGrounding, isGroundingDocument, resolveEffectiveGroundingMode } from '@/core/source-grounding';
+import { auditH5Grounding, resolveBeatSource, verifyStoryboardGrounding, isGroundingDocument, resolveEffectiveGroundingMode } from '@/core/source-grounding';
 import { scopeSourceAssets } from '@/core/source-validation';
 import { resolveChannelDna } from '@/core/channel-dna';
 import {subjectModels} from '@/core/subject-models';
+import { lessonProgram } from '@/core/lesson-program';
 import { observeTeachingOutput, sortModelExpectation, hasExplicitSurfaceEquation, interactionRequirement, isPrecisionSubjectEngine, requiredTeachingEngine, teachingSceneContent } from '@/core/teaching-design';
 import { readAudioBufferStorage } from '@/server/cloud-storage';
 import { probeAudioDurationMs, TTS_CACHE_DIR } from '@/server/tts-ffmpeg';
@@ -104,6 +106,8 @@ export function inspectLectureContent(project: LectureVideoProject, requireRevie
     if (!isSingleStageSimulation(project) && isSceneVisualPending(beat)) issues.push({code:'VISUAL_MISSING',beatId:beat.id,message:`${beat.title}: hình ảnh chưa hoàn tất.`});
     if (!isSingleStageSimulation(project) && beat.visualMode === 'h5-scene' && beat.h5Html) {
       const brief = mode === 'open-knowledge' ? project.prompt : beat.sourceExcerpt ?? project.prompt;
+      if(staleLesson(beat.h5Html,beat,mode==='open-knowledge'?project.prompt:resolveBeatSource(project.assets??[],beat).fullSourceText))
+        issues.push({code:'VISUAL_SEMANTICS',beatId:beat.id,message:beat.title+' — Lời, tiêu đề, nhãn hoặc nguồn đã thay đổi sau khi dựng hình. Hãy dựng lại cảnh này.'});
       for (const detail of [...representationIssues(beat, beat.h5Html),
         ...lessonIssues(brief ?? '', project.title+' '+project.domain+' '+beat.title, beat.h5Html)]) {
         issues.push({code:'VISUAL_SEMANTICS',beatId:beat.id,message:beat.title+' — '+detail});
@@ -173,6 +177,11 @@ async function inspectLectureVisuals(project: LectureVideoProject): Promise<Read
     narration: project.beats.map(b => b.narration).join(' '),
     durationMs: project.beats.reduce((sum, b) => sum + Math.max(800, b.durationMs), 0),
   }] : project.beats;
+  // A compiler projection has a concrete renderer. Reuse it only if its
+  // lesson plan, saved scene and observed method agree. A generic Studio
+  // hint (for example live-code-sim) can otherwise select another plugin.
+  const shots = !singleStageSim && project.beats.some(b=>b.h5Html?.includes('data-lesson-compiler="1"'))
+    ? lessonProgram(project.prompt || '',project.beats).shots : [];
   const plans = !singleStageSim && project.beats.some(beat=>beat.visualConcept || beat.animationAction)
     ? planEpisodeVisualVariety(project.beats, [], {domain:project.domain, projectTitle:project.title, lessonPrompt: project.prompt}) : [];
   const channelDnaId = resolveChannelDna(project.domain, project.title, project.beats.map(beat => beat.title).join(' ')).id;
@@ -252,9 +261,13 @@ async function inspectLectureVisuals(project: LectureVideoProject): Promise<Read
     // A newer planner can suggest a different library. Honour a saved
     // specialist choice only when called by the scene and relevant to it.
     // The verifier still requires a visible result and source-specific checks.
-    const saved = beat.engineHint;
-    const matched = saved && isPrecisionSubjectEngine(saved,topic) &&
-      observeTeachingOutput(html).engines.includes(saved);
+    const observed = observeTeachingOutput(html).engines;
+    const shot = shots[index];
+    const compiled = shot?.engine && observed.includes(shot.engine) &&
+      html.includes('data-lesson-compiler="1"') && html.includes('data-projection="'+shot.view+'"')
+      ? shot.engine : undefined;
+    const saved = compiled ?? beat.engineHint;
+    const matched = saved && (compiled || isPrecisionSubjectEngine(saved,topic)) && observed.includes(saved);
     // Studio requests a free-form opening, without the body scene's planned
     // widget. Do not invent an absent required plugin on the export path.
     // Explicit expectations for source data and actual plugin calls still run.
@@ -264,7 +277,7 @@ async function inspectLectureVisuals(project: LectureVideoProject): Promise<Read
     const selected = matched ? saved : freeOpening ? undefined : requiredTeachingEngine(plans[index]?.teachingDesign);
     // Re-evaluating a legacy lesson must not invent a new API requirement.
     // New models are enforced on generation and checked again when present.
-    const applies = !selected || !(selected in subjectModels) || observeTeachingOutput(html).engines.includes(selected);
+    const applies = !selected || !(selected in subjectModels) || observed.includes(selected);
     const directedEngine = applies && selected && (matched || selected.startsWith('WhiteboardViz.') || ((beat.visualConcept || beat.animationAction) && isPrecisionSubjectEngine(selected,teachingSceneContent(beat)))) ? selected : undefined;
     const audit = await verifyH5InBrowser({
       hanziSource,

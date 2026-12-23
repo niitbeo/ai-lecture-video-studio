@@ -1,4 +1,5 @@
 import {readBoxDimensions} from './box-diagonal';
+import {decimalPointNotation,numericLiteral,readLessonNumber} from './lesson-number';
 // Model-proposed operations are data. Only these operations run in Studio.
 // Intermediate values stay numeric. Formatting happens only on output.
 export type Quantities = Record<string,number>;
@@ -6,10 +7,45 @@ function finite(n:number) {
   if(!Number.isFinite(n) || Math.abs(n)>Number.MAX_SAFE_INTEGER)throw Error('Giá trị ngoài miền tính toán.');
   return n;
 }
-export function calculateSteps(initial:Quantities, steps:unknown, evidence:string){
+type UnitLedger=Readonly<Record<string,{unit:string}>>;
+// Only the caller's ledger can type an operand. A literal or a presentation
+// index is untyped: its value alone cannot identify the quantity it denotes.
+function resultUnit(op:string,a?:string,b?:string){
+  if(op==='parallel'&&[a,b].some(unit=>unit&&unit!=='Ω'))
+    throw Error('Phép ghép điện trở song song cần hai điện trở tính bằng Ω.');
+  if(!a||!b)return;
+  if(['+','-','%','hypot','parallel'].includes(op)){
+    if(a!==b)throw Error('Khác đơn vị '+a+' và '+b+'. Cần quy đổi trước khi tính.');
+    return op==='%'?'%':a;
+  }
+  if(op==='/'){
+    if(a===b)return '1';
+    if(b==='1')return a;
+    if(a==='V'&&b==='Ω')return 'A';
+    if(a==='V'&&b==='A')return 'Ω';
+    if(a==='kN·m'&&b==='m')return 'kN';
+    if(a==='km'&&b==='km/h')return 'giờ';
+    if(a==='đồng'&&b==='đồng/sp')return 'sp';
+    if(a==='đồng'&&b==='sp')return 'đồng/sp';
+    if(a===b+'²')return b;
+  }
+  if(op==='*'){
+    if(a===b&&['cm','m','km'].includes(a))return a+'²';
+    if(a==='1')return b;
+    if(b==='1')return a;
+    if((a==='km/h'&&b==='giờ')||(b==='km/h'&&a==='giờ'))return 'km';
+    if((a==='kN'&&b==='m')||(b==='kN'&&a==='m'))return 'kN·m';
+    if((a==='đồng/sp'&&b==='sp')||(b==='đồng/sp'&&a==='sp'))return 'đồng';
+  }
+}
+export function calculateSteps(initial:Quantities, steps:unknown, evidence:string,ledger:UnitLedger={}){
   const values=new Map(Object.entries(initial));
   if(!Array.isArray(steps)||steps.length>32)throw Error('Cần mảng phép tính, tối đa 32 bước.');
-  const numbers=new Set(Array.from(evidence.matchAll(/(?<![\d.])[-−]?\d+(?:[.,]\d+)?/gu),m=>Number(m[0].replace('−','-').replace(',','.'))));
+  const units=new Map(Object.entries(ledger).filter(([key])=>values.has(key)).map(([key,f])=>[key,f.unit]));
+  // Never authorize fragments of a grouped amount, a hex colour or an
+  // identifier as operands. Equality checks use the same number reader.
+  const tokens=evidence.match(new RegExp('(?<![\\p{L}\\d.#,−-])[-−]?'+numericLiteral+'(?!\\d|[.,]\\d)','gu'))??[];
+  const numbers=new Set(tokens.map(s=>readLessonNumber(s,decimalPointNotation(evidence,[s]))));
   for(const value of values.values())numbers.add(value);
   const operand=(key:unknown)=>{
     if(typeof key==='string' && values.has(key))return finite(values.get(key)!);
@@ -21,6 +57,7 @@ export function calculateSteps(initial:Quantities, steps:unknown, evidence:strin
     const [id,op,left,right]=row;
     if(typeof id!=='string'|| !/^[a-zA-Z][a-zA-Z0-9_]{0,35}$/.test(id)||values.has(id))throw Error('Tên biến không hợp lệ hoặc trùng.');
     const a=operand(left),b=operand(right);
+    const unit=resultUnit(op,units.get(left),units.get(right));
     let v:number;
     switch(op){
       case '+':v=a+b;break;
@@ -33,6 +70,7 @@ export function calculateSteps(initial:Quantities, steps:unknown, evidence:strin
       default:throw Error('Phép tính không hỗ trợ.');
     }
     values.set(id,finite(v));
+    if(unit)units.set(id,unit);
   }
   return Object.fromEntries(values) as Quantities;
 }
@@ -48,13 +86,27 @@ export function lessonCalculations(raw:string){
     const hits=Array.from(source.matchAll(re));
     return hits.length===1?Number(hits[0][1].replace(',','.')):NaN;
   };
+  // A single explicit quantity per role. Never splice the end of a
+  // decimal into a count and never select one of two conflicting examples.
+  const count=(prefix:string,suffix:string)=>{
+    const re=new RegExp('(?<![\\p{L}\\d.,−-])(?:'+prefix+')(\\d{1,3}(?:[. \\u00a0\\u202f]\\d{3})+|\\d+)\\s*(?:'+suffix+')(?!\\p{L})','giu');
+    const hits=[...source.matchAll(re)];
+    if(hits.length!==1)return NaN;
+    const n=Number(hits[0][1].replace(/[.\s]/gu,''));
+    return Number.isSafeInteger(n)?n:NaN;
+  };
+  const amount=(role:string,tail='')=>count('(?:'+role+')\\s*(?:(?:là|bằng|:|=)\\s*)?', '(?:đồng|VND)'+tail);
   const positive=(...a:number[])=>a.every(v=>v>0 && Number.isFinite(v) && v<1e12);
   const add=(q:Quantities)=>{
     if(Object.values(q).every(v=>Number.isFinite(v)&&Math.abs(v)<=Number.MAX_SAFE_INTEGER))Object.assign(values,q);
   };
-  const ohms=Array.from(source.matchAll(/(?<![\d.,-])(\d+(?:[.,]\d+)?)\s*(?:Ω|ôm)/giu),m=>Number(m[1].replace(',','.')));
+  const resistors=[...source.matchAll(/(?<![\d.,-])(\d+(?:[.,]\d+)?)\s*(?:Ω|ôm)(?![\p{L}·])/giu)];
+  const ohms=resistors.map(m=>Number(m[1].replace(',','.')));
+  const roles=resistors.map(m=>source.slice(0,m.index).match(/\bR[_ ]?([12₁₂])\s*(?:=|:|là|bằng)?\s*$/iu)?.[1]?.replace('₁','1').replace('₂','2'));
+  if(roles[0]==='2'&&roles[1]==='1')ohms.reverse();
   const volts=number(/(?<![\d.,-])(\d+(?:[.,]\d+)?)\s*(?:V\b|vôn)/giu);
-  if(/song song|parallel/iu.test(source)&&!/nối tiếp|hỗn hợp|xoay chiều|điện trở trong/iu.test(source)&&ohms.length===2&&positive(...ohms,volts)){
+  const consistentRoles=roles.every(r=>!r)||new Set(roles.filter(Boolean)).size===2;
+  if(consistentRoles&&/song song|parallel/iu.test(source)&&!/nối tiếp|hỗn hợp|xoay chiều|điện trở trong/iu.test(source)&&ohms.length===2&&positive(...ohms,volts)){
     const [r1,r2]=ohms, i1=volts/r1,i2=volts/r2;
     add({volts,r1,r2,i1,i2,current:i1+i2,resistance:1/(1/r1+1/r2)});
     models['PhysicsViz.parallelCircuit']={volts,r1,r2};
@@ -68,10 +120,10 @@ export function lessonCalculations(raw:string){
     add({span,load,at,By,Ay:load-By,momentA:load*at,momentB:load*(span-at)});
     models['CivilViz.pointLoadBeam']={length:span,load,at};
   }
-  const price=number(/giá bán\s*(\d+)\s*đồng/giu);
-  const variable=number(/(?:biến phí|chi phí biến đổi)\s*(\d+)\s*đồng/giu);
-  const fixed=number(/(?:định phí|chi phí cố định)\s*(\d+)\s*đồng/giu);
-  const quantity=number(/bán\s+(\d+)\s*sản phẩm/giu);
+  const price=amount('giá bán');
+  const variable=amount('biến phí|chi phí biến đổi');
+  const fixed=amount('định phí|chi phí cố định');
+  const quantity=count('bán\\s+','sản phẩm');
   if(positive(price,variable,fixed)&&price>variable&&!/đa sản phẩm|nhiều loại|phi tuyến/iu.test(source)){
     const margin=price-variable;
     add({price,variable,fixed,margin,breakEven:fixed/margin});
@@ -80,8 +132,8 @@ export function lessonCalculations(raw:string){
       models['FinanceViz.breakEven']={price,variable,fixed,quantity,unit:'đồng'};
     }
   }
-  const totalRooms=number(/(?<![\d.,-])(\d+)\s*phòng khả dụng/giu),soldRooms=number(/bán\s*(\d+)\s*phòng/giu);
-  const roomRevenue=number(/thu\s*(\d+)\s*đồng tiền phòng/giu);
+  const totalRooms=count('','phòng khả dụng'),soldRooms=count('bán (?:được )?','phòng');
+  const roomRevenue=amount('thu',' tiền phòng');
   if(/một đêm|1 đêm/iu.test(source)&&positive(totalRooms,soldRooms,roomRevenue)&&soldRooms<=totalRooms){
     add({totalRooms,soldRooms,roomRevenue,occPct:100*soldRooms/totalRooms,adr:roomRevenue/soldRooms,revpar:roomRevenue/totalRooms});
     models['HospitalityViz.revparKpi']={totalRooms,soldRooms,roomRevenue,unit:'đồng'};
@@ -123,9 +175,11 @@ export function lessonCalculations(raw:string){
       }
     }
   }
-  const respondents=number(/(?<![\d.,-])(\d+)\s*người tự nguyện trả lời/giu), population=number(/có\s*(\d+)\s*sinh viên/giu),votes=number(/(?<![\d.,-])(\d+)\s*người thích/giu);
+  const respondents=count('','(?:người|sinh viên) (?:tự nguyện |đã )?trả lời');
+  const population=count('có (?:tất cả |tổng cộng )?','sinh viên(?! (?:tự nguyện |đã )?trả lời)');
+  const votes=count('','(?:người|sinh viên) (?:cho biết )?thích');
   if(positive(population,respondents,votes)&&votes<=respondents&&respondents<=population)
-    add({respondents,population,votes,samplePct:100*votes/respondents,responsePct:100*respondents/population});
+    add({respondents,population,votes,samplePct:100*votes/respondents,respondentSharePct:100*respondents/population});
   const parents=source.match(/\b([A-Za-z]{2})\s*[×x]\s*([A-Za-z]{2})\b/u);
   if(parents&&/giao tử/iu.test(source)&&/xác suất bằng nhau/iu.test(source)&&/độc lập/iu.test(source)&&
     !/không độc lập|liên kết giới tính/iu.test(source)&&new Set((parents[1]+parents[2]).toLowerCase()).size===1){

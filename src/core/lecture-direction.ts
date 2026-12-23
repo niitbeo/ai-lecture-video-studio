@@ -72,25 +72,6 @@ function shotFor(b: Shot, i: number, n: number, last?: Angle): Angle {
   return last==='isolate' ? 'build' : 'isolate';
 }
 
-// Props illustrate the setting only. Never use them to encode the answer,
-// countable objects, scientific measurements or the state of a simulation.
-function sceneryFor(input:Context,setting:keyof typeof settings,angle:Angle) {
-  if (angle!=='reveal' && angle!=='return' && angle!=='isolate') return '';
-  const t=[input.projectTitle,input.beat.title,input.beat.visualConcept].join(' ');
-  if (/xe tải|ô tô|hai xe|xe hơi/i.test(t)) return 'SceneAssets:sedan-side';
-  if (/khách sạn|phòng nghỉ/i.test(t)) return 'SceneAssets:hotel-resort';
-  if (/cầu đường|dầm cầu/i.test(t)) return 'DomainIcons:bridge';
-  if (/di truyền|alen|genotype/i.test(t)) return 'DomainIcons:dna';
-  if (/pháp luật|tòa án/i.test(t)) return 'DomainIcons:scales';
-  if (/dao động ký|máy hiện sóng/i.test(t)) return 'SceneAssets:oscilloscope-unit';
-  if (/máy chủ|server rack/i.test(t)) return 'SceneAssets:server-rack';
-  if (setting==='ledger') return 'DomainIcons:ledger';
-  if (setting==='gallery') return 'DomainIcons:palette';
-  if (setting==='archive') return 'DomainIcons:contract';
-  if (setting==='drafting' && /kiến trúc|công trình/i.test(t)) return 'DomainIcons:building';
-  return '';
-}
-
 const titleStyles = ['sweep','rise','mark','track'] as const;
 export function lectureDirection(input: Context) {
   const i=input.beatIndex ?? 0;
@@ -105,19 +86,18 @@ export function lectureDirection(input: Context) {
   let seed=0;
   for (const ch of input.projectTitle.normalize('NFC')) seed=(Math.imul(seed,31)+ch.charCodeAt(0))>>>0;
   const title=titleStyles[(seed+i)%titleStyles.length];
-  const scenery=sceneryFor(input,setting,angle);
   const anchor=input.sequence?.[0]?.visualConcept;
   const previous=input.sequence?.[i-1];
   const next=input.sequence?.[i+1];
   const direction=[
     'ĐẠO DIỄN CẢNH. '+settings[setting], angles[angle],
     'Chỉ dẫn hình ảnh từ kịch bản (giữ đúng nguồn và công cụ chuyên ngành): '+JSON.stringify([input.beat.visualConcept,input.beat.animationAction]),
-    'Vẽ bối cảnh bằng chi tiết đặc trưng sát rìa. Để vật chính thấy được ngay khung đầu, đổi trạng thái theo lời rồi giữ kết quả. Tránh đợi tiêu đề xong mới hiện hình.',
+    'Studio dựng nền. Không thêm biểu tượng trang trí hoặc hoạt ảnh phụ. Để vật chính thấy được ngay khung đầu, đổi trạng thái theo lời rồi giữ kết quả. Tránh đợi tiêu đề xong mới hiện hình.',
     'Gắn class h5-title cho tiêu đề HTML bên ngoài hình. Studio xử lý nhịp chữ và nền. Không tự ẩn, gạch ngang, gạch chân hoặc tween tiêu đề. Không gạch chân hàng loạt theo lời đọc. Ưu tiên bố cục toàn cảnh hoặc lệch trục theo nội dung.',
     'Khung ngang 16:9: cho hình chính dùng hết vùng minh họa khả dụng, chừa khoảng 5–8% cho nhãn. Dùng viewBox ôm sát toàn bộ quỹ đạo và chữ. Không đặt hình nhỏ trong hai lớp khung rỗng. Giữ tỷ lệ, không cắt nhãn, công thức, trục đo hay phụ đề.',
-    'DỰNG THEO LỚP. Trên thẻ body viết data-backdrop="..." là một đường nét SVG d do bạn thiết kế cho hậu cảnh riêng của bài (viewBox 0 0 960 540, chỉ lệnh M L H V Q C Z và tọa độ, tối đa 600 ký tự). Vẽ đường viền của bối cảnh hoặc dụng cụ đặc trưng gần rìa. Studio tự tô nét và di chuyển. Không đưa số liệu, chữ, trục đo vào nền.',
+    'Giữ nền và hiệu ứng có sẵn. Không tạo thêm data-backdrop.',
     'Tách VẬT THỂ CHÍNH thành <g data-layer="subject" data-shot="detail"> chỉ chứa hình của một vật thể có nghĩa, không chữ. Đặt nhãn, công thức và trục làm ANH EM bên ngoài g, không lồng vào g. Không gắn vào cả svg, #sim hay div bố cục. Để trống 10% quanh vật. Studio tự điều khiển camera. Nếu vật chuyển động, animate nhóm cha. Không tách hình cần giữ đúng tỷ lệ, các đầu dây, ô dữ liệu hoặc bộ phận của sơ đồ đo. Với đồ thị, mã và 3D giữ công cụ chuyên ngành nguyên vẹn, dùng data-cue trên phần tử cần quan sát.',
-    'Gắn data-cue="cụm từ nguyên văn trong lời đọc" vào từng chi tiết cần nhấn. Không viết hàm giả thay thế thư viện. Khi có vật thể phù hợp dùng SceneAssets.mount, DomainIcons.mountSvg hoặc TechIcons theo đúng danh mục.',
+    'Gắn data-cue="cụm từ nguyên văn trong lời đọc" vào từng chi tiết cần nhấn. Không viết hàm giả thay thế thư viện. Chỉ dùng biểu tượng khi chính nó là đối tượng cần giải thích.',
     'Giữ nguyên công cụ chuyên ngành đã chọn. Chuyển động phải mô tả cơ chế của bài. Giữ màu nhận diện, tên và hướng của cùng vật. Khi đổi đề hoặc ví dụ, dùng đúng đối tượng mới.',
     input.disableInteractiveControls ? 'Tự diễn tiến bằng __seek, không vẽ nút giả.' : 'Nếu có yêu cầu tương tác, cho phép đổi trạng thái thật, đặt lại và tự chạy khi không thao tác.',
     i && anchor ? 'Mẫu mở bài để giữ hình thức: '+JSON.stringify(anchor.slice(0,320)) : '',
@@ -125,12 +105,12 @@ export function lectureDirection(input: Context) {
     next ? 'Chuẩn bị cho: '+JSON.stringify(next.title) : '',
     'Ngữ cảnh nối cảnh chỉ để tham khảo hình thức. Không hiển thị dữ kiện ngoài nguồn của cảnh hay tiết lộ đáp án cảnh sau.',
   ].filter(Boolean).join('\n');
-  return {angle,title,setting,scenery,direction};
+  return {angle,title,setting,direction};
 }
 
 // Only new documents opt in. No lesson/user text goes into the runtime marker.
 export function markLectureShot(html: string, input: Context) {
-  const {setting,title,angle,scenery}=lectureDirection(input);
+  const {setting,title,angle}=lectureDirection(input);
   return html.replace(/<body\b[^>]*>/i, tag=>tag.replace(/\sdata-(?:lecture-shot|scenery|director-version)=(?:"[^"]*"|'[^']*')/gi,'')
-    .replace(/>$/, ' data-lecture-shot="'+setting+' '+title+' '+angle+'" data-director-version="2"'+(scenery?' data-scenery="'+scenery+'"':'')+'>'));
+    .replace(/>$/, ' data-lecture-shot="'+setting+' '+title+' '+angle+'" data-director-version="2">'));
 }

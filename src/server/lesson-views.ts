@@ -1,9 +1,67 @@
+import {pivotOf} from '@/core/lesson-program';
 // Additional projections of the same calculated data. Keep term order and
 // units stable across views. No title, project id or exercise-specific answer.
 export function verificationView(engine:string,v:Record<string,number>,task:string,replay:boolean){
+  const relation=(...values:number[])=>values.every(n=>Number(n.toPrecision(5))===n)?'=':'≈';
   const fmt=(x:number)=>x.toLocaleString('vi-VN',{maximumSignificantDigits:5});
+  if((engine==='CivilViz.pointLoadBeam'||engine==='PhysicsViz.vectorDiagram') && v.span>v.at && v.at>0 && v.load>0){
+    if(engine==='CivilViz.pointLoadBeam' && /Ax.*(?:bằng|=)\s*0/iu.test(task) && /ngang/iu.test(task) && !/mô.?men/iu.test(task))
+    {
+      const x=83+434*v.at/v.span;
+      const dx=x<300?1:-1;
+      return `<svg viewBox="0 0 600 398" fill="currentColor" text-anchor="middle" font-size="23">
+        <path stroke="currentColor" stroke-width="9" d="M83 160H517"/>
+        <text style="fill:var(--st-ink,currentColor)!important" x="48" y="194">A</text><text style="fill:var(--st-ink,currentColor)!important" x="551" y="166">B</text>
+        <g fill="#c2410c">
+          <path d="M${x} 59V142" stroke="#c2410c" stroke-width="5"/>
+          <path d="M${x} 156l-9-19h18Z"/>
+          <text style="fill:var(--st-ink,currentColor)!important" x="${x}" y="33">P = ${fmt(v.load)} kN</text>
+        </g>
+        <text style="fill:var(--st-ink,currentColor)!important" x="${x+dx*116}" y="98">Cách A ${fmt(v.at)} m</text>
+        <g fill="#0284c7">
+          <path fill="none" d="M83 288V181M517 288V181" stroke="#0284c7" stroke-width="5"/>
+          <path d="M83 165l-9 19h18Z M517 165l-9 19h18Z"/>
+          <path d="M78 160H21" stroke="#0284c7" stroke-width="4" stroke-dasharray="6 3"/>
+          <path d="M8 160l16-8v16Z"/>
+        </g>
+        <text style="fill:var(--st-ink,currentColor)!important" x="43" y="127">Ax</text><text style="fill:var(--st-ink,currentColor)!important" x="128" y="250">Ay</text><text style="fill:var(--st-ink,currentColor)!important" x="470" y="250">By</text>
+        <text style="fill:var(--st-ink,currentColor)!important" x="300" y="228">AB = ${fmt(v.span)} m</text>
+        <text style="fill:var(--st-ink,currentColor)!important" x="300" y="296">ΣFx = 0</text><text style="fill:var(--st-ink,currentColor)!important" x="300" y="361">Ax = 0 kN</text></svg>`;
+    }
+    // Mentioning a reaction at A and a moment in a later sentence
+    // does not make this a torque calculation about A.
+    const bothSupports=/tại (?:gối )?A\b[^.!?]{0,80}tại (?:gối )?B\b|hai gối|các gối/iu.test(task);
+    const summary=bothSupports && /tổng phản lực|cân bằng tĩnh|phân bố lực|kết quả/iu.test(task) &&
+      !/mô.?men (?:quanh|tại|đối với)/iu.test(task);
+    if((summary||/truyền lực|phân tải/iu.test(task)) && v.Ay>0 && v.By>0&&Math.abs(v.Ay+v.By-v.load)<1e-7*v.load){
+      const left=200*v.Ay/v.load,split=150+left;
+      return `<svg viewBox="0 0 500 345" fill="currentColor" text-anchor="middle" font-size="23" aria-label="Phân tải về hai gối">
+        <text x="250" y="34">P = ${fmt(v.load)} kN</text>
+        <path d="M150 58H${split} C${split} 165 ${31+left} 144 ${31+left} 243 H31 C31 144 150 165 150 58" fill="#0284c7"/>
+        <path d="M${split} 58H350 C350 165 469 144 469 243 H${269+left} C${269+left} 144 ${split} 165 ${split} 58" fill="#0d9488"/>
+        <text x="123" y="285">A · ${fmt(v.Ay)} kN</text><text x="377" y="285">B · ${fmt(v.By)} kN</text>
+        <text x="250" y="329">Ay + By = P</text></svg>`;
+    }
+  }
+  // Looking from the other support reverses both torque signs and uses
+  // the complementary arm. Do not re-use the drawing about A.
+  if(engine==='CivilViz.pointLoadBeam' && v.span>v.at && v.at>0 && v.load>0 &&
+    (pivotOf(task)==='B' || !pivotOf(task)&&/(?:mô.?men|moment)[^.!?;\n]{0,28}(?:quanh|tại|đối với|lấy mốc|tâm)\s+(?:gối |điểm )?B\b|[Σ∑]M[_ (]*B\b/iu.test(task))){
+    const arm=v.span-v.at,force=v.Ay*v.span,load=v.load*arm;
+    if(Math.abs(force-load)<1e-7*load)return `<svg viewBox="0 0 540 330" text-anchor="middle" fill="currentColor" font-size="22" aria-label="Cánh tay đòn quanh B">
+      <text x="270" y="32">ΣM(B) = 0</text>
+      <path d="M480 54V260" stroke="currentColor" stroke-dasharray="6 5" stroke-width="3"/>
+      <text x="506" y="70">B</text>
+      <text x="254" y="82">Ay × ${fmt(v.span)} m</text>
+      <rect x="60" y="98" width="420" height="23" rx="5" fill="#0284c7"/>
+      <text x="254" y="158">−${fmt(force)} kN·m</text>
+      <text x="254" y="202">P × ${fmt(arm)} m</text>
+      <rect x="${480-420*arm/v.span}" y="218" width="${420*arm/v.span}" height="23" rx="5" fill="#ea580c"/>
+      <text x="254" y="277">+${fmt(load)} kN·m</text>
+      <text x="270" y="318" data-layer="1">Ay ${relation(load,v.span)} ${fmt(load)} / ${fmt(v.span)} ${relation(load,v.span,v.Ay)} ${fmt(v.Ay)} kN</text></svg>`;
+  }
   if(engine==='CivilViz.pointLoadBeam' && v.span>0 && v.load>0 && v.at>0 && v.at<v.span &&
-    /mô.?men|moment/iu.test(task) && /quanh (?:gối |điểm )?A\b|tìm B[_ ]?y/iu.test(task)){
+    (pivotOf(task)==='A' || !pivotOf(task)&&/(?:mô.?men|moment)[^.!?;\n]{0,28}(?:quanh|tại|đối với|tâm) (?:gối |điểm )?A\b|[Σ∑]M[_ (]*A\b|tìm B[_ ]?y/iu.test(task))){
     const left=v.load*v.at, right=v.By*v.span;
     if(Math.abs(left-right)<1e-7*left)return `<svg viewBox="0 0 520 330" text-anchor="middle" fill="currentColor" font-size="22" aria-label="Mô-men quanh A">
       <text x="260" y="35">ΣM(A) = 0</text>
@@ -12,7 +70,7 @@ export function verificationView(engine:string,v:Record<string,number>,task:stri
       <text x="159" y="147">By × L</text><text x="360" y="147">P × d</text>
       <text x="159" y="177">+${fmt(right)}</text><text x="360" y="177">−${fmt(left)}</text>
       <text x="260" y="270">Mô-men (kN·m)</text>
-      <text x="260" y="309">By ≈ ${fmt(left)} / ${fmt(v.span)} ≈ ${fmt(v.By)} kN</text></svg>`;
+      <text x="260" y="309">By ${relation(left,v.span)} ${fmt(left)} / ${fmt(v.span)} ${relation(left,v.span,v.By)} ${fmt(v.By)} kN</text></svg>`;
   }
   if(engine==='CivilViz.pointLoadBeam' && v.span>0 && v.load>0 && v.Ay>=0 && v.By>=0 &&
     Math.abs(v.Ay+v.By-v.load)<1e-8*v.load && /lực đứng|phương đứng|tổng lực|cân bằng lực|ΣF[yᵧ]/iu.test(task)){
@@ -31,6 +89,20 @@ export function verificationView(engine:string,v:Record<string,number>,task:stri
       <text x="250" y="292" font-weight="750">Ay + By = ${fmt(v.load)} kN</text>
     </svg>`;
   }
+  if(engine==='PhysicsViz.parallelCircuit' && v.current>0 &&
+    /dòng (?:điện )?(?:qua |từng |trên |mỗi |hai )?(?:nhánh|điện trở)|I[₁₂12]/iu.test(task) &&
+    !/tương đương|quy tắc nút|tại nút/iu.test(task.split('\n')[0])){
+    const lane=(i:string,r:number,current:number,y:number,color:string)=>{
+      const end=56+410*current/Math.max(v.i1,v.i2),tip=Math.min(24,(end-56)*.35);
+      return `<g><text x="264" y="${y-42}">I${i} = ${fmt(v.volts)} V / ${fmt(r)} Ω ${relation(v.volts,r,current)} ${fmt(current)} A</text>
+        <path d="M56 ${y}H${end-tip}" stroke="${color}" stroke-width="10"/>
+        <path d="M${end} ${y}l-${tip} -18v36Z" fill="${color}"/></g>`;
+    };
+    return `<svg viewBox="0 0 528 320" aria-label="Dòng nhánh trên cùng thang đo" text-anchor="middle" fill="currentColor" font-size="23">
+      <path d="M56 76V292" stroke="currentColor" stroke-width="2"/>
+      ${lane('₁',v.r1,v.i1,94,'#0284c7')}<g data-layer="1">${lane('₂',v.r2,v.i2,240,'#0d9488')}</g>
+      <text x="264" y="300">U₁ = U₂ = ${fmt(v.volts)} V</text></svg>`;
+  }
   if(engine==='PhysicsViz.parallelCircuit' && v.resistance && /tương đương|r[ₜt]đ/iu.test(task)){
     return `<svg viewBox="0 0 440 302" role="img" aria-label="Thay hai nhánh bằng điện trở tương đương" font-size="21" text-anchor="middle" fill="currentColor">
       <text x="220" y="29">R₁ = ${fmt(v.r1)} Ω ∥ R₂ = ${fmt(v.r2)} Ω</text>
@@ -38,8 +110,8 @@ export function verificationView(engine:string,v:Record<string,number>,task:stri
       <text x="127" y="130">+</text><text x="132" y="183">−</text>
       <text x="42" y="111">${fmt(v.volts)} V</text>
       <rect x="321" y="110" width="42" height="80" fill="#fef3c7" stroke="currentColor" stroke-width="3"/>
-      <text x="228" y="157" font-weight="750">Rₜđ ≈ ${fmt(v.resistance)} Ω</text>
-      <text data-layer="1" x="220" y="282">I ≈ ${fmt(v.current)} A</text></svg>`;
+      <text x="228" y="157" font-weight="750">Rₜđ ${relation(v.resistance)} ${fmt(v.resistance)} Ω</text>
+      <text data-layer="1" x="220" y="282">I ${relation(v.current)} ${fmt(v.current)} A</text></svg>`;
   }
   if(engine==='PhysicsViz.parallelCircuit' && v.current>0 && /quy tắc nút|tách ra hai nhánh|tại nút/iu.test(task)){
     const branch=(y:number,i:number,name:string,color:string)=>`
@@ -53,7 +125,7 @@ export function verificationView(engine:string,v:Record<string,number>,task:stri
       <circle cx="94" cy="158" r="12"/><circle cx="426" cy="158" r="12"/>
       <text x="128" y="165">A</text><text x="395" y="165">B</text>
       <text x="260" y="165">I = I₁ + I₂</text>
-      <text data-layer="1" x="260" y="312">${fmt(v.i1)} A + ${fmt(v.i2)} A ≈ ${fmt(v.current)} A</text></svg>`;
+      <text data-layer="1" x="260" y="312">${fmt(v.i1)} A + ${fmt(v.i2)} A ${relation(v.i1,v.i2,v.current)} ${fmt(v.current)} A</text></svg>`;
   }
   if(engine==='HospitalityViz.revparKpi' && v.totalRooms && replay){
     return `<div class="proof-equation"><div data-layer="0">ADR × ${fmt(v.soldRooms)} phòng bán<br><b>${fmt(v.adr)} × ${v.soldRooms}</b></div>
@@ -105,5 +177,22 @@ export function rightSection(base:number,height:number,labels:string[],unit:stri
     <text x="${x/2}" y="${y+39}">${len(base)}</text>
     <text x="${x+16}" y="${y/2}" text-anchor="start">${len(height)}</text>
     ${wide?'':'<circle cx="'+x+'" cy="'+y+'" r="5" fill="#0d9488"/>'}
+  </svg>`;
+}
+
+// Compare the two diagonal lengths on one scale after identifying them on
+// the solid. Never label a rounded irrational length as an exact equality.
+export function compareDiagonals(base:number,height:number,unit:string){
+  const diagonal=Math.hypot(base,height);
+  const segment=(y:number,value:number,name:string,color:string)=>{
+    const end=50+400*value/diagonal;
+    const n=Number(value.toPrecision(5));
+    return `<text x="250" y="${y-42}">${name} ${n===value?'=':'≈'} ${n.toLocaleString('vi-VN',{maximumSignificantDigits:5})} ${unit}</text>
+      <path d="M50 ${y}H${end}" stroke="${color}" stroke-width="9"/>
+      <path d="M50 ${y-13}v26M${end} ${y-13}v26" stroke="currentColor" stroke-width="3"/>`;
+  };
+  return `<svg class="section-view" viewBox="0 0 500 320" role="img" aria-label="So sánh độ dài đường chéo" fill="currentColor" text-anchor="middle" font-size="24">
+    ${segment(93,base,'Đáy · AC','#0284c7')}${segment(235,diagonal,'Không gian · AC′','#d97706')}
+    <text x="250" y="305">AC′² = AC² + CC′²</text>
   </svg>`;
 }

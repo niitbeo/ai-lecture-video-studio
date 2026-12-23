@@ -74,3 +74,16 @@ it('counts the units in the supplied groups, without counting a magnified exampl
   expect(stickGroups(source,'Phóng to một bó que tính')).toEqual([]);
   expect(stickGroups('12 bó và 1 que rời','12 bó và 1 que rời')).toEqual([]);
 });
+
+it('isolates one group on a close-up and preserves both in a comparison',()=>{
+  const source='Mai có 3 bó và 7 que rời. Nam có 4 bó và 2 que rời.';
+  expect(stickGroups(source,'Đếm que tính của Nam. 4 bó và 2 que rời.')).toEqual([42]);
+  expect(stickGroups(source,'Đếm que tính. 4 bó và 3 que rời.')).toEqual([]);
+  expect(stickGroups(source,source)).toEqual([37,42]);
+});
+
+it('binds the stated ones column to just one source group',()=>{
+  const source='Hà có 3 bó và 6 que rời. Tú có 2 bó và 8 que rời.';
+  expect(stickGroups(source,'Đếm cho Tú 2 bó ở hàng chục, 8 que ở hàng đơn vị.')).toEqual([28]);
+  expect(stickGroups(source,'Đếm cho Tú 2 bó ở hàng chục, 6 que ở hàng đơn vị.')).toEqual([]);
+});

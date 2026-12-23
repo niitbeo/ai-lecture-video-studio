@@ -1,3 +1,4 @@
+import {SceneBudget,SceneService,transientSceneError} from '@/server/scene-budget';
 import {alternateExplanation} from '@/server/lesson-composition';
 import {diversifyHtmlLayout} from '@/server/layout-alternative';
 import { sceneDurationMs } from '@/core/lesson-timing';
@@ -37,6 +38,7 @@ export async function POST(req: NextRequest) {
     projectId?: string;
     beatId?: string;
     beatIds?: string[];
+    expectedRevision?: number;
     mode?: 'single' | 'opening-intro' | 'batch-diagrams' | 'batch-all' | 'suggest-prompts';
     renderMode?: H5RenderMode;
     customInstruction?: string;
@@ -222,6 +224,9 @@ export async function POST(req: NextRequest) {
   };
 
   if (body.mode === 'batch-diagrams' || body.mode === 'batch-all') {
+    if(body.expectedRevision!==undefined && body.expectedRevision!==(project.revision??0)){
+      return NextResponse.json({error:'Bài giảng đã thay đổi. Dừng dựng để giữ bản mới.'},{status:409});
+    }
     const allowedIds = Array.isArray(body.beatIds) && body.beatIds.length > 0 ? new Set(body.beatIds) : null;
     const targets = project.beats.filter((b) => {
       if (allowedIds && !allowedIds.has(b.id)) return false;
@@ -270,6 +275,8 @@ export async function POST(req: NextRequest) {
     const isFatalAuthError = (msg: string) =>
       /\b401\b|\b403\b|api key|invalid.*key|unauthorized|chưa kết nối api/i.test(msg);
 
+    const service=new SceneService();
+    const budgets=new Map(targets.map(beat=>[beat.id,new SceneBudget(project.id,service)]));
     const runBeatWithRetry = async (
       beat: VideoBeat,
       beatIndex: number,
@@ -304,6 +311,7 @@ export async function POST(req: NextRequest) {
               }
             : varietyPlan;
       const genInput = {
+        budget:budgets.get(beat.id),
         domain: project.domain,
         projectTitle: project.title,
         aspectRatio: project.aspectRatio,
@@ -333,11 +341,17 @@ export async function POST(req: NextRequest) {
       let lastErr: unknown;
       for (let attempt = 0; attempt < 2; attempt++) {
         try {
-          return await aiGenerationQueue.enqueue(() => generateH5SceneWithSettings(settings, genInput));
+          return await aiGenerationQueue.enqueue(() => {
+            service.check();
+            return generateH5SceneWithSettings(settings, genInput);
+          });
         } catch (err) {
           lastErr = err;
           const msg = err instanceof Error ? err.message : String(err);
-          if (isFatalAuthError(msg) || attempt === 1 || !/\b(?:429|500|502|503|504)\b|rate.?limit|overloaded|econnreset|etimedout|fetch failed|socket/i.test(msg)) break;
+          service.report(err);
+          service.check();
+          if (isFatalAuthError(msg) || attempt === 1 || !transientSceneError(msg) ||
+              genInput.budget!.counts.draw>=2 || genInput.budget!.counts.review>=2) break;
           await new Promise((r) => setTimeout(r, 1500));
         }
       }
@@ -357,6 +371,7 @@ export async function POST(req: NextRequest) {
         forbidTechBoxes: episodeDna.forbidTechBoxes,
         domain: project.domain,
         lessonPrompt: project.prompt, projectTitle: project.title,
+        disableInteractiveControls: !isSingleStageSimulation(project) && !body.customInstruction,
         ...seriesVisOpts,
         preserveAppearance: Boolean(project.brandPaletteId),
       });
@@ -377,6 +392,7 @@ export async function POST(req: NextRequest) {
           let { res } = outcome.value;
           const beatIndex = project.beats.findIndex(b=>b.id===beat.id);
           const candidatePlan=planEpisodeVisualVariety(liveBeatsForVariety,body.usedDslTemplates??[],{
+            disableInteractiveControls: !isSingleStageSimulation(project) && !body.customInstruction,
             ...seriesVisOpts,domain:project.domain,lessonPrompt:project.prompt,projectTitle:project.title,
             forbidTechBoxes:episodeDna.forbidTechBoxes,preserveAppearance:Boolean(project.brandPaletteId),regenerateBeatIndex:beatIndex,
           })[beatIndex];
@@ -463,12 +479,13 @@ export async function POST(req: NextRequest) {
       const freshFailProj = project;
       const markedBeats = freshFailProj.beats.map((b) => {
         const errText = failedMap.get(b.id);
-        return errText ? { ...b, h5TemplateId: `error:${errText.slice(0, 180)}` } : b;
+        return errText && !b.h5Html ? { ...b, h5TemplateId: `error:${errText.slice(0, 180)}` } : b;
       });
-      await updateProjectFromSnapshot(project, { beats: markedBeats }, aggUsage).catch(() => {});
+      const marked=await updateProjectFromSnapshot(project, { beats: markedBeats }, aggUsage).catch(() => undefined);
       return NextResponse.json(
         {
-          error: `Lỗi AI / mất kết nối — không vẽ được cảnh H5 nào (${failedBeats.map((f) => f.title).join(', ')}): ${failedBeats[0]?.error || 'Vui lòng thử lại.'}`,
+          project:marked,
+          error: `Chưa dựng được cảnh H5 nào (${failedBeats.map((f) => f.title).join(', ')}): ${failedBeats[0]?.error || 'Vui lòng thử lại.'}`,
           failedBeats,
         },
         { status: 502 },
@@ -477,7 +494,7 @@ export async function POST(req: NextRequest) {
 
     if (failedBeats.length > 0) {
       warnings.unshift(
-        `Đã vẽ ${generatedMap.size}/${targets.length} cảnh; còn ${failedBeats.length} cảnh lỗi AI (${failedBeats.map((f) => f.title).join(', ')}). Không tự điền mẫu 3 hộp — bấm "Thử vẽ lại cảnh lỗi" để làm lại!`,
+        `Đã vẽ ${generatedMap.size}/${targets.length} cảnh; còn ${failedBeats.length} cảnh chưa hoàn tất (${failedBeats.map((f) => f.title).join(', ')}). Không tự điền mẫu 3 hộp — bấm "Thử vẽ lại cảnh lỗi" để làm lại!`,
       );
     }
 
@@ -500,7 +517,7 @@ export async function POST(req: NextRequest) {
         };
       }
       const errText = failedMap.get(b.id);
-      if (errText) {
+      if (errText && !b.h5Html) {
         return {
           ...b,
           h5TemplateId: `error:${errText.slice(0, 180)}`,
@@ -546,7 +563,8 @@ export async function POST(req: NextRequest) {
     const singleSeriesVisOpts = await resolveCrossEpisodeVarietyOpts();
     const stateMap = new Map((body.renderedBeatStates ?? []).map((s) => [s.beatId, s]));
     const mergedBeatsForVariety = project.beats.map((b) => {
-      if (!stateMap.has(b.id)) return b;
+      // Never replace a saved drawing with an empty stand-in when comparing layouts.
+      if (!stateMap.has(b.id) || b.h5Html) return b;
       const st = stateMap.get(b.id)!;
       const shellAttr = st.stageShell ? ` data-shell="${st.stageShell}"` : '';
       const engCalls = (st.usedEngines ?? []).map((e) => `${e}("#sim",{});`).join(' ');
@@ -565,6 +583,7 @@ export async function POST(req: NextRequest) {
       domain: project.domain,
       lessonPrompt: project.prompt, projectTitle: project.title,
       regenerateBeatIndex: beatIdx,
+      disableInteractiveControls: !isSingleStageSimulation(project) && !body.customInstruction,
       ...singleSeriesVisOpts,
       preserveAppearance: Boolean(project.brandPaletteId),
       renderedCompositions: Object.fromEntries((body.renderedBeatStates ?? []).flatMap(st => {
@@ -604,6 +623,7 @@ export async function POST(req: NextRequest) {
           }
         : rawSingleVarietyPlan;
     const singleInput = {
+      budget:new SceneBudget(project.id),
       domain: project.domain,
       projectTitle: project.title,
       aspectRatio: project.aspectRatio,
@@ -637,11 +657,8 @@ export async function POST(req: NextRequest) {
       const firstMsg = firstErr instanceof Error ? firstErr.message : String(firstErr);
       // Only retry at the HTTP route layer for genuine transient transport/rate-limit/5xx errors;
       // h5-generator.ts already handles internal self-heal + Scene DSL rescue!
-      const isTransientTransportErr =
-        /\b(?:429|500|502|503|504)\b|rate.?limit|overloaded|resource.?exhausted|econnreset|etimedout|fetch failed|socket/i.test(
-          firstMsg,
-        );
-      if (!isTransientTransportErr) {
+      const isTransientTransportErr = transientSceneError(firstMsg);
+      if (!isTransientTransportErr || singleInput.budget.counts.draw>=2 || singleInput.budget.counts.review>=2) {
         throw firstErr;
       }
       await new Promise((r) => setTimeout(r, 1500));

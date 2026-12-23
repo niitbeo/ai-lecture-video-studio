@@ -1,3 +1,4 @@
+import {waitForLectureFrame} from './lecture-frame-ready.mts';
 import {visibleHtmlLabels,visibleSvgLabels} from '../../src/server/lesson-labels';
 import {diagramPatterns} from './lecture-patterns.mts';
 import {mountedGridCounts,scenesForRecheck} from './lecture-recheck.mts';
@@ -32,12 +33,20 @@ async function replay(browser:Browser,file:string,portrait:boolean, narration:st
       const layer=layers.nth(count-1-i);
       const frame=await (await layer.elementHandle())?.contentFrame();
       if(!frame || !await layer.evaluate(el=>el.style.zIndex==='3'))throw Error('Inactive layer '+i);
+      await waitForLectureFrame(frame,portrait);
       const samples=await frame.evaluate(sampleMotionEvidence);
       const panels=await frame.evaluate<PanelLayout|undefined>(measurePanels);
       const observations=[];
       for(const phase of [.42,.86]){
         await frame.evaluate(async t=>{
           (window as unknown as {__seek:(p:number)=>void}).__seek(t);
+          // CSS transitions on active words can outlive two animation frames.
+          // Wait for the paused frame, without changing the animation or layout.
+          await document.fonts.ready;
+          const pending=document.getAnimations().filter(a=>a instanceof CSSTransition&&a.playState==='running');
+          if(pending.length)await Promise.race([
+            Promise.allSettled(pending.map(a=>a.finished)),new Promise(r=>setTimeout(r,500))
+          ]);
           await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
         },phase);
         const art=await frame.evaluate<ArtworkSize|undefined>(measureArtwork);

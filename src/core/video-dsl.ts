@@ -2190,6 +2190,142 @@ export function resolveSimulationGlobalFrac(
   return Math.max(0, Math.min(1, curMs / total));
 }
 
+// Draw the reading frame before the worked step. Only the compiler's own
+// coordinate space is safe here. Never preview plugin answers, numerical
+// bar lengths, arrow directions, or the last conclusion of a proof.
+const readingFrameScript=String.raw`<style>
+#lesson-board #drawing > [data-reading-frame] :is(line,rect,circle){
+  stroke-dasharray:6 6!important; stroke-dashoffset:0!important; opacity:.75!important;
+}
+#lesson-board #drawing > [data-layer="0"] > [data-sketch-len]{
+  stroke-dashoffset:0!important; opacity:1!important;
+}
+</style><script id="alv-reading-frame">
+(function(){
+ const board=document.getElementById('lesson-board'),seek=window.__seek;
+ if(!board||typeof seek!=='function')return;
+ const svg=board.querySelector('.board-art > svg#drawing');
+ const first=svg?.querySelector(':scope > g[data-layer="0"]');
+ const next=svg?.querySelector(':scope > g[data-layer="1"]');
+ const samples=board.querySelector('.proof-samples');
+ const pair=samples&&Array.from(samples.children).filter(el=>el.hasAttribute('data-layer')&&el.querySelector('[data-wcag-specimen]'));
+ const sentence=board.querySelector('#model .lv-lego-track');
+ if(!next&&!sentence&&pair?.length!==2)return;
+ let frame,key;
+ function build(){
+   if(!first||!next||!svg.clientWidth||!svg.clientHeight)return;
+   // Uppercase data items in a trace are future state, not vertex labels.
+   if(/^(?:queue-|fifo-|deque-)/.test(document.body.dataset.projection||''))return;
+   const size=svg.clientWidth+'-'+svg.clientHeight;
+   if(size===key)return;
+   key=size;
+   frame?.remove();
+   frame=null;
+   const base=first.getBoundingClientRect(),art=svg.getBoundingClientRect();
+   // Keep a complete starting illustration intact. Supply context only
+   // when a single datum or strip sits alone in an otherwise empty pane.
+   if(first.childElementCount>=3&&base.width>art.width*.58&&
+       base.height>art.height*(innerHeight>innerWidth ? .47 : .34))return;
+   const fragment=document.createElementNS(svg.namespaceURI,'g');
+   fragment.setAttribute('data-reading-frame','');
+   fragment.setAttribute('fill','var(--st-ink,#112944)');
+   const texts=Array.from(next.querySelectorAll(':scope > text'));
+   const lines=Array.from(next.querySelectorAll(':scope > line:not([marker-end])'));
+   // A point, its leader and caption belong to one cue. Previewing just
+   // the line can invent a dangling branch in a diagram or circuit.
+   if(next.querySelector(':scope > circle')&&lines.length&&texts.length&&
+      !first.querySelector('circle'))return;
+   // A single capital can also mean a pronoun, a variable or a queue
+   // item. Only preview vertex names when the geometry is present.
+   const pointNames=texts.map(el=>el.textContent.trim()).filter(t=>/^[A-Z][′']?$/.test(t));
+   const vertices=lines.length>0&&pointNames.length>=2;
+   // Comparing a second representation of the same points must not
+   // detach its vertex labels or extension lines from their segments.
+   if(vertices&&Array.from(first.querySelectorAll('text')).some(t=>pointNames.includes(t.textContent.trim())))return;
+   const axisOrigin=first.querySelector('rect')&&Array.from(first.querySelectorAll('text')).some(el=>el.textContent==='0');
+   const arithmetic=texts.some(el=>/[+×/−-].*=/.test(el.textContent));
+   const fraction=texts.length===2&&lines.length===1&&texts.some(el=>/^\d+$/.test(el.textContent));
+   const series=texts.filter(el=>/^\d+$/.test(el.textContent));
+   const indexed=series.length>=3&&series.every((el,i)=>Number(el.textContent)===i);
+   const bounded=texts.some(el=>/^\[\d+\]$/.test(el.textContent));
+   const sequence=first.querySelector('circle')&&next.querySelector('circle')&&
+     texts.some(el=>el.textContent==='2')&&Array.from(first.querySelectorAll('text')).some(el=>el.textContent==='1');
+   const dimension=first.querySelector('rect')&&lines.length===3&&texts.length===1;
+   const balance=first.querySelector('circle')&&lines.length===6&&texts.length===4;
+   const guides=lines.filter(el=>Number(el.getAttribute('stroke-width'))<=4||balance);
+   if(dimension)guides.push(...svg.querySelectorAll('g[data-layer="2"]>line:not([marker-end])'));
+   if(sequence)guides.push(next.querySelector('circle'));
+   if(bounded&&next.querySelector('rect'))guides.push(next.querySelector('rect'));
+   // Preview the next operation's construction lines (not a bar, arrow
+   // shaft or filled region). The foreground is drawn by the original cue.
+   for(const el of guides){
+     const line=el.cloneNode(false);
+     line.removeAttribute('style');
+     line.setAttribute('stroke','var(--st-ink,#112944)');
+     line.setAttribute('fill','none');
+     line.setAttribute('opacity','.60');
+     line.setAttribute('stroke-dasharray','6 6');
+     fragment.appendChild(line);
+   }
+   for(const el of texts){
+     const value=el.textContent.trim();
+     // The student may see the position of an operand without seeing
+     // the value. Never guess a quantity, unit, or arithmetic operator.
+     const unit=value.match(/\s+(cm|mm|m|V|kN|Ω|đ|%|A|km|km\/h)$/u)?.[1];
+     const split=value.split('=');
+     let label='';
+     if(indexed&&(/^\d+$/.test(value)||value==='Chỉ số')||bounded&&/^\[\d+\]$/.test(value)||
+        sequence&&value==='2'||balance&&/^[A-Za-z]$/.test(value)||
+        fraction&&/^[\p{L} ]+$/u.test(value)||arithmetic&&/^[A-Za-z₀-₉ ×+/]+$/.test(value)&&/[₀-₉]/.test(value))label=value;
+     else if(indexed||bounded||sequence||balance)continue;
+     else if(vertices&&/^[A-Z]$/.test(value))label=value;
+     else if(/^[^\d]+ → \d/.test(value))label=value.split(' → ')[0]+' → ?';
+     else if(/^[^\d]+ · [^\d]+$/.test(value)&&texts.length===1)label=value.split(' · ')[0]+' · ?';
+     else if(split.length===2&&/^[\d., +()×/−-]+$/.test(split[0]))label=split[0]+'= ?';
+     else if(/^[A-Z] · \d/.test(value))label=value.slice(0,4)+'? '+(unit||'');
+     else if(/^\d[\d.,]* [^\s]+$/.test(value)&&unit)label='? '+unit;
+     else if(/^[+−-]\s*\d+$/.test(value))label=value[0]+' ?';
+     else if(/^\d+$/.test(value))label=value==='0'&&axisOrigin?'0':'?';
+     else if(/^\?(?:\s*\/\s*[0-9.,]+)?$/.test(value))label=value;
+     else if(/^[^\d]+ · \d/.test(value))label=value.split(' · ')[0]+' · ?';
+     if(!label)continue;
+     const prompt=el.cloneNode(false);
+     prompt.setAttribute('fill','var(--st-ink,#112944)');
+     prompt.textContent=label;
+     fragment.appendChild(prompt);
+   }
+   if(!fragment.childElementCount)return;
+   frame=fragment;
+   svg.insertBefore(frame,first);
+ }
+ window.__seek=function(p){
+   // Present the whole source sentence as one phrase before revealing
+   // the transformed sentence. Preserve the plugin's second half exactly.
+   const phase=sentence&&p>=0&&p<.5 ? (p<.16 ? p*2.1 : .336+(p-.16)*(.164/.34)) : p;
+   seek.call(this,phase);
+   if(pair?.length===2){
+     // Both specimens must be visible together for visual comparison.
+     // Their computed contrast ratings keep their narration cues.
+     const target=pair[1],opacity=target.style.opacity;
+     target.style.opacity='1';
+     for(const rating of target.querySelectorAll('strong'))rating.style.opacity=opacity;
+   }
+   if(!next)return;
+   // Placeholder and answer occupy identical coordinates. Never crossfade
+   // the two, including on a seek into the first few percent of a reveal.
+   build();
+   if(frame){
+     // Keep a readable operation throughout the transition. The clock
+     // still animates strokes, while the notation swaps atomically.
+     const answered=Number(next.style.opacity)>0;
+     frame.style.display=answered?'none':'';
+     next.style.opacity=answered?'1':'0';
+   }
+ };
+ window.__seek(0);
+})();
+</script>`;
+
 export function applyThemeToH5Html(
   h5Html: string,
   themeId?: VideoThemeId,
@@ -2213,6 +2349,75 @@ export function applyThemeToH5Html(
   },
 ): string {
   let safeHtml = sanitizeH5Html(h5Html);
+  if(safeHtml.includes('data-lesson-compiler="1"')&&!safeHtml.includes('id="alv-reading-frame"')){
+    safeHtml=safeHtml.replace(/<\/body>/i,()=>readingFrameScript+'</body>');
+  }
+  // LangViz chooses its column count and coordinate system at mount. The
+  // offline player reuses the iframe when rotating. Keep at most one real
+  // timeline per orientation and replay the current phase on the active one.
+  const timelineCall='LangViz.tenseTimeline("#model",';
+  // Single-point lessons, including saved ones, also append a leader and a
+  // highlighted word. Bind those to the newly mounted axis on every rotation.
+  let pointOverlay='';
+  if(safeHtml.includes('data-lesson-compiler="1"')&&safeHtml.includes('const clock='+timelineCall)){
+    safeHtml=safeHtml.replace(/const clock=LangViz\.tenseTimeline\("#model",(\{[^\n]*\})\);\s*const axis=document\.querySelector\('#model svg'\);([^<]*?axis\.append\(lead,word\);)\s*views\.push\(clock\);/u,
+      (_,options:string,overlay:string)=>{
+        pointOverlay="const axis=element.querySelector('svg');"+overlay;
+        return 'views.push('+timelineCall+options+'));';
+      });
+  }
+  if(safeHtml.includes('data-lesson-compiler="1"') && safeHtml.includes('views.push('+timelineCall)){
+    safeHtml=safeHtml.replace('views.push('+timelineCall,()=>`
+      function mountResponsiveTimeline(options){
+        const host=document.getElementById('model');
+        const modes=new Map();
+        let phase=0,active;
+        function update(){
+          const portrait=innerHeight>innerWidth;
+          if(!active||active.portrait!==portrait){
+            // LangViz counts all connected roots when sizing its examples,
+            // including display:none nodes. Park the other layout off DOM.
+            if(active)active.element.remove();
+            if(!modes.has(portrait)){
+              const element=document.createElement('div');
+              element.style.cssText='width:100%;min-width:0';
+              host.appendChild(element);
+              const view=LangViz.tenseTimeline(element,options);
+              ${pointOverlay}
+              modes.set(portrait,{element,view,portrait});
+            }
+            active=modes.get(portrait);
+            if(!active.element.isConnected)host.appendChild(active.element);
+          }
+          active.view.setProgress(phase);
+        }
+        update();
+        window.addEventListener('resize',update,true);
+        return {setProgress(t){phase=t;update()}};
+      }
+      views.push(mountResponsiveTimeline(`);
+  }
+  // Saved and freshly compiled colour exercises share the same renderer.
+  // Keep the foreground/background and relative type weights intact. The
+  // proof grid used to leave two empty tracks below its full-width heading.
+  if (safeHtml.includes('data-lesson-compiler="1"') && safeHtml.includes('class="proof-samples ') &&
+      !safeHtml.includes('id="alv-specimen-fit"')) {
+    safeHtml = safeHtml.replace(/<\/head>/i, `<style id="alv-specimen-fit">
+      #lesson-board .proof-samples.sample-5>div {align-items:stretch;gap:2vmin}
+      #lesson-board .proof-samples.sample-5 [data-wcag-specimen] {font-size:6vmin;padding-block:4vmin}
+      @media (orientation:portrait) {
+        #lesson-board .proof-samples.sample-5 {grid-template-columns:repeat(2,minmax(0,1fr));gap:4vmin}
+        #lesson-board .proof-samples.sample-5>div:first-child:nth-last-child(even) {grid-column:auto}
+        #lesson-board .proof-samples.sample-5>div {align-items:stretch;justify-content:space-evenly}
+        #lesson-board .proof-samples.sample-5 [data-wcag-specimen] {padding-block:5vmin}
+        #lesson-board .proof-samples.sample-4 {grid-template-columns:1fr;gap:4vmin}
+        #lesson-board .proof-samples.sample-4>div:nth-child(n) {transform:none;width:84%;justify-self:start}
+        #lesson-board .proof-samples.sample-4>div:nth-child(even) {justify-self:end}
+        #lesson-board .proof-samples.hierarchy {gap:10vmin;padding-block:8vmin}
+        #lesson-board .proof-samples.hierarchy>div {grid-template-columns:1fr;gap:2vmin}
+      }
+    </style></head>`);
+  }
   // A two-row illustration with its own question above it must not inherit
   // StageKit's default pair of columns. Keep the rule in its original media
   // scope and leave explicit column/grid declarations alone.
@@ -2693,6 +2898,25 @@ export function applyThemeToH5Html(
           }
         }
         var result = orig.apply(this, args);
+        // A narration track already maps speech to the simulation clock.
+        // The rail's default clock compresses all steps into 76% of a scene.
+        // Scope the override to a single synchronous seek, including nested rails.
+        if (engName === 'AlgoViz' && m === 'tactileRail' && window.LectureTiming &&
+            args[1] && Array.isArray(args[1].steps) && args[1].steps.length && result && typeof result.setProgress === 'function') {
+          var starts = args[1].steps.map(function(_, i, steps) { return i / steps.length; });
+          var seekRail = result.setProgress;
+          result.setProgress = function() {
+            var existing = window.__SIM_PHASE_STARTS__;
+            if (Array.isArray(existing) && existing.length === starts.length) return seekRail.apply(this, arguments);
+            var owned = Object.prototype.hasOwnProperty.call(window, '__SIM_PHASE_STARTS__');
+            window.__SIM_PHASE_STARTS__ = starts;
+            try { return seekRail.apply(this, arguments); }
+            finally {
+              if (owned) window.__SIM_PHASE_STARTS__ = existing;
+              else delete window.__SIM_PHASE_STARTS__;
+            }
+          };
+        }
         if (engName === 'PhysicsViz' && m === 'vectorDiagram' && h && h.querySelector) {
           var vectors = h.querySelector('svg');
           if (vectors) vectors.setAttribute('data-physics-vectors','true');
@@ -4265,6 +4489,18 @@ export function applyThemeToH5Html(
           var sh = shapes[k];
           if (sh.chainOp < 0.08 && !(sh.el.parentElement && sh.el.parentElement === tx.parentElement)) continue;
           if (cx >= sh.rect.left - 1 && cx <= sh.rect.right + 1 && cy >= sh.rect.top - 1 && cy <= sh.rect.bottom + 1) {
+            // Disjoint arrows and hollow paths often surround text in their
+            // bounding box without painting any background behind that text.
+            if (typeof sh.el.isPointInFill === 'function' && typeof DOMPoint === 'function') {
+              try {
+                var shapeTransform = sh.el.getScreenCTM();
+                if (shapeTransform) {
+                  var localCenter = new DOMPoint(cx, cy).matrixTransform(shapeTransform.inverse());
+                  if (Number.isFinite(localCenter.x) && Number.isFinite(localCenter.y) &&
+                      !sh.el.isPointInFill(localCenter)) continue;
+                }
+              } catch (_) { /* Older SVG implementations retain the box check. */ }
+            }
             if (tx.compareDocumentPosition(sh.el) & Node.DOCUMENT_POSITION_PRECEDING) {
               accBg = blendOver(sh.rgba, accBg);
               if (sh.el.tagName && sh.el.tagName.toLowerCase() === 'rect' && sh.rect.width <= 190 && sh.rect.height <= 46 && sh.rgba[3] >= 0.85) {
@@ -5146,7 +5382,11 @@ export function applyThemeToH5Html(
       // switch would shrink the entire stage to the old landscape chart.
       var chartViewport = el.hasAttribute('_echarts_instance_') &&
         /^(hidden|clip)$/.test(cs.overflowX) && el.clientWidth > 0;
-      if (scrolling || chartViewport) scrollPanels.add(el);
+      // KaTeX's clipped MathML copy is for screen readers. Its descendants
+      // retain large layout boxes, while the visible HTML stays in bounds.
+      var hiddenMath = el.classList && el.classList.contains('katex-mathml') &&
+        /^(hidden|clip)$/.test(cs.overflowX) && el.clientWidth <= 1;
+      if (scrolling || chartViewport || hiddenMath) scrollPanels.add(el);
       var hasDirectContent =
         scrolling || chartViewport ||
         tag === 'SVG' || tag === 'CANVAS' || tag === 'IMG' || tag === 'TABLE' ||
@@ -6614,6 +6854,11 @@ export function applyThemeToH5Html(
   // cannot accidentally break 16:9<->9:16 reflow, clip tall cards under .h5-hdr, or blow up card icons!
   const hybridLockCss = `
 <style id="studio-hybrid-lock">
+  /* Scale the complete model viewport so dimension lines and canvas text
+     use the same coordinate system. Keep KaTeX script proportions intact. */
+  .h5-body [data-three-model-status] { zoom: 1.3; }
+  .h5-body [data-three-model-status] > div[data-threeviz-el] > div { font-size: 15px !important; }
+  .h5-body .katex-display > .katex { font-size: max(1.21em, 24px) !important; }
   body:has(.h5-stage) {
     display: block !important;
   }

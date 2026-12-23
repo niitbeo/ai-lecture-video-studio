@@ -1757,7 +1757,7 @@ export function VideoStudioApp() {
         let totalTokens = 0;
         let totalVnd = 0;
         let totalGen = 0;
-        const POOL_SIZE = settings.providerId === 'antigravity-cli' ? 6 : 4;
+        const POOL_SIZE = h5RenderMode === 'auto' ? 1 : settings.providerId === 'antigravity-cli' ? 6 : 4;
         const buildWaveBeatStates = (excludeBeatId: string) =>
           updatedBeats
             .filter((x) => Boolean(x.h5Html && x.id !== excludeBeatId))
@@ -1826,9 +1826,6 @@ export function VideoStudioApp() {
         const allFailedBeats: Array<{ id: string; title: string; error: string }> = [];
         const isFatalAuthErr = (msg: string) =>
           /\b401\b|\b403\b|api key|invalid.*key|unauthorized|chưa kết nối api/i.test(msg);
-        const isTransientTransportErr = (msg: string) =>
-          /\b(?:429|502|503|504)\b|rate.?limit|overloaded|econnreset|etimedout|fetch failed|network|hết thời gian chờ/i.test(msg);
-
         // Sliding Worker Pool: as soon as ANY beat finishes, the worker immediately picks the next beat (zero idle waiting!)
         let cursor = 0;
         let completedCount = 0;
@@ -1880,23 +1877,12 @@ export function VideoStudioApp() {
             refreshBatchUi();
             let result: Awaited<ReturnType<typeof runSingleH5>> | null = null;
             let lastErr = '';
-            for (let tryNum = 0; tryNum < 2; tryNum += 1) {
-              try {
-                result = await runSingleH5(beatTarget);
-                lastErr = '';
-                break;
-              } catch (err) {
-                lastErr = err instanceof Error ? err.message : String(err);
-                if (isFatalAuthErr(lastErr)) {
-                  fatalAuthError = new Error(lastErr);
-                  break;
-                }
-                if (tryNum === 0 && isTransientTransportErr(lastErr)) {
-                  await new Promise((resWait) => setTimeout(resWait, 1800));
-                  continue;
-                }
-                break;
-              }
+            // Transport and layout retries share one budget on the server.
+            try {
+              result = await runSingleH5(beatTarget);
+            } catch (err) {
+              lastErr = err instanceof Error ? err.message : String(err);
+              if (isFatalAuthErr(lastErr)) fatalAuthError = new Error(lastErr);
             }
             activeTitles.delete(beatTarget.id);
             completedCount += 1;
@@ -1931,7 +1917,8 @@ export function VideoStudioApp() {
               }
             }
             refreshBatchUi();
-            if (completedCount % 2 === 0 || completedCount === targets.length) {
+            if (POOL_SIZE===1) await persistSnapshot();
+            else if (completedCount % 2 === 0 || completedCount === targets.length) {
               void persistSnapshot();
             }
           }
@@ -1948,7 +1935,7 @@ export function VideoStudioApp() {
           kind: allFailedBeats.length > 0 || totalGen === 0 ? 'warn' : 'success',
           text:
             allFailedBeats.length > 0
-              ? `Đã vẽ ${totalGen}/${targets.length} cảnh; còn ${allFailedBeats.length} cảnh lỗi AI (${allFailedBeats.map((f) => f.title).join(', ')}): ${allFailedBeats[0].error}. Bấm "Vẽ lại cảnh lỗi" để làm lại!`
+              ? `Đã vẽ ${totalGen}/${targets.length} cảnh; còn ${allFailedBeats.length} cảnh chưa hoàn tất (${allFailedBeats.map((f) => f.title).join(', ')}): ${allFailedBeats[0].error}. Bấm "Vẽ lại cảnh lỗi" để làm lại!`
               : totalGen > 0
                 ? `AI đã vẽ xong hoạt hình H5 cho ${totalGen}/${targets.length} cảnh (${totalTokens.toLocaleString('vi-VN')} tokens ≈ ${totalVnd.toLocaleString('vi-VN')} VNĐ)!`
                 : 'Lỗi AI — chưa vẽ được cảnh H5 nào. Vui lòng thử bấm Vẽ lại.',
@@ -2766,7 +2753,6 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;backgrou
       ): LivePipelineScene[] =>
         beatsList.map((b, idx) => {
           const isAlreadyVisualReady =
-            b.visualMode === 'title-card' ||
             b.visualMode === 'image-focus' ||
             (b.visualMode === 'h5-scene' && Boolean(b.h5Html));
           return {
@@ -2811,11 +2797,10 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;backgrou
         }
       }
 
-      // Fast sliding worker-pool H5 generation + parallel background Edge-TTS synthesis (cuts total build time ~2-3x!)
+      // Build in waves. The server compares siblings before committing the wave.
       let h5FirstError = '';
       const failedH5BeatsCreate: Array<{ title: string; error: string }> = [];
       const updatedBeats = [...finalProj.beats];
-      const nextHistory = [...(finalProj.tokenHistory ?? [])];
 
       // Launch Edge-TTS in parallel immediately (depends ONLY on narration text, zero conflict with H5!)
       const ttsResultsByIdx = new Map<number, { audioId: string; audioUrl: string; durationMs: number }>();
@@ -2865,200 +2850,57 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;backgrou
             b.visualMode === 'title-card' ||
             (b.visualMode === 'h5-scene' && !b.h5Html),
         );
-        const poolSize = settings.providerId === 'antigravity-cli' ? 6 : 4;
-        const isFatalAuthErr = (msg: string) =>
-          /\b401\b|\b403\b|api key|invalid.*key|unauthorized|chưa kết nối api/i.test(msg);
-        const isTransientTransportErr = (msg: string) =>
-          /\b(?:429|502|503|504)\b|rate.?limit|overloaded|econnreset|etimedout|fetch failed|network|hết thời gian chờ/i.test(msg);
-        const buildCreateWaveBeatStates = (excludeBeatId: string) =>
-          updatedBeats
-            .filter((x) => Boolean(x.h5Html && x.id !== excludeBeatId))
-            .map((x) => ({
-              beatId: x.id,
-              composition: fingerprintH5Composition(x.h5Html),
-              h5TemplateId: x.h5TemplateId,
-              simulationFamily: x.simulationFamily,
-              stageShell: x.stageShell,
-              usedEngines: observeTeachingOutput(x.h5Html ?? '').engines,
-              hasGiantCircle: Boolean(
-                x.h5Html && /sp-hub-svg|sp-conn-svg|<circle[^>]*\br=["'](?:[7-9]\d|[1-9]\d{2})/i.test(x.h5Html),
-              ),
-            }));
-        const runSingleH5 = async (b: VideoBeat) => {
-          const ctrl = new AbortController();
-          const timer = window.setTimeout(() => ctrl.abort(), 420_000);
-          const isOpeningTarget =
-            finalProj.beats[0]?.id === b.id &&
-            finalProj.beats.length >= 2 &&
-            !isSingleStageSimulation(finalProj);
-          try {
-            const h5Res = await fetch('/api/generate-h5', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              signal: ctrl.signal,
-              body: JSON.stringify({
-                projectId: finalProj.id,
-                beatId: b.id,
-                mode: isOpeningTarget ? 'opening-intro' : 'single',
-                persist: false,
-                usedDslTemplates: updatedBeats
-                  .map((x) => x.h5TemplateId)
-                  .filter((t): t is string => Boolean(t && t.startsWith('dsl:'))),
-                renderedBeatStates: buildCreateWaveBeatStates(b.id),
-              }),
-            });
-            const bodyJson = (await h5Res.json().catch(() => ({}))) as {
-              beatId?: string;
-              h5Html?: string;
-              sourceExcerpt?: string;
-              h5TemplateId?: string;
-              simulationFamily?: VideoBeat['simulationFamily'];
-              stageShell?: VideoBeat['stageShell'];
-              usage?: LectureVideoProject['lastTokenUsage'];
-              error?: string;
-            };
-            if (!h5Res.ok || !bodyJson.h5Html) {
-              throw new Error(bodyJson.error || `HTTP ${h5Res.status} khi vẽ H5`);
-            }
-            return bodyJson;
-          } catch (err) {
-            if (err instanceof DOMException && err.name === 'AbortError') {
-              throw new Error(`Hết thời gian chờ (420s) khi vẽ H5 cảnh "${b.title}"`);
-            }
-            throw err;
-          } finally {
-            window.clearTimeout(timer);
-          }
-        };
-
-        let cursor = 0;
-        let completedCreateCount = 0;
-        let fatalAuthStop = false;
-        const activeSet = new Set<string>();
-        let createSaveChain = Promise.resolve();
-
-        const mergeAvailableTtsIntoBeats = () => {
-          for (const [bIdx, audio] of ttsResultsByIdx.entries()) {
-            if (updatedBeats[bIdx] && !updatedBeats[bIdx].audioId) {
-              updatedBeats[bIdx] = {
-                ...updatedBeats[bIdx],
-                audioId: audio.audioId,
-                audioUrl: audio.audioUrl,
-                durationMs: sceneDurationMs(audio.durationMs,updatedBeats[bIdx].h5Html),
-              };
-            }
-          }
-        };
-
-        const persistCreateProgress = () => {
-          createSaveChain = createSaveChain.then(async () => {
-            mergeAvailableTtsIntoBeats();
-            const saveH5 = await fetch('/api/projects', {
-              method: 'PATCH',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                id: finalProj.id,
-                patch: {
-                  beats: [...updatedBeats],
-                  tokenHistory: [...nextHistory],
-                  revision: finalProj.revision ?? 0,
-                },
-              }),
-            });
-            if (saveH5.ok) {
-              const savedJson = (await saveH5.json()) as { project?: LectureVideoProject };
-              if (savedJson.project) finalProj = savedJson.project;
-            }
-          });
-          return createSaveChain;
-        };
-
-        const updateCreateProgressUi = () => {
-          const totalTrackedTokens = nextHistory.reduce((s, u) => s + (u?.totalTokens ?? 0), 0);
+        const waveSize = ['ollama-local','lmstudio-local','vllm-local'].includes(settings.providerId) ? 1 : 4;
+        for(let offset=0;offset<h5Targets.length;offset+=waveSize){
+          const wave=h5Targets.slice(offset,offset+waveSize);
+          const ids=wave.map(b=>b.id);
           setLiveProgress({
-            pct: 26 + Math.round((completedCreateCount / Math.max(1, h5Targets.length)) * 62),
-            stepIdx: 1,
-            statusLine: `Đang vẽ H5 song song ${activeSet.size} luồng + lồng tiếng (${completedCreateCount}/${h5Targets.length} cảnh)...`,
-            subDetail: `${finalProj.title} · ${totalTrackedTokens.toLocaleString('vi-VN')} tokens`,
-            scenes: buildSceneStates(updatedBeats, activeSet),
+            pct:26+Math.round(offset/h5Targets.length*62),
+            stepIdx:1,
+            statusLine:`Đang dựng hình và kiểm tra bố cục (${offset}/${h5Targets.length} cảnh)`,
+            subDetail:finalProj.title,
+            scenes:buildSceneStates(finalProj.beats,new Set(ids)),
           });
-        };
-
-        const runCreateWorker = async () => {
-          while (!fatalAuthStop) {
-            const myIdx = cursor;
-            if (myIdx >= h5Targets.length) break;
-            cursor += 1;
-            const targetBeat = h5Targets[myIdx];
-            activeSet.add(targetBeat.id);
-            updateCreateProgressUi();
-
-            let h5Result: Awaited<ReturnType<typeof runSingleH5>> | null = null;
-            let lastErr = '';
-            for (let tryNum = 0; tryNum < 2; tryNum += 1) {
-              try {
-                h5Result = await runSingleH5(targetBeat);
-                lastErr = '';
-                break;
-              } catch (err) {
-                lastErr = err instanceof Error ? err.message : String(err);
-                if (!h5FirstError) h5FirstError = lastErr;
-                if (isFatalAuthErr(lastErr)) {
-                  fatalAuthStop = true;
-                  break;
-                }
-                if (tryNum === 0 && isTransientTransportErr(lastErr)) {
-                  await new Promise((resWait) => setTimeout(resWait, 1800));
-                  continue;
-                }
-                break;
-              }
-            }
-
-            activeSet.delete(targetBeat.id);
-            completedCreateCount += 1;
-            if (h5Result && h5Result.beatId && h5Result.h5Html) {
-              const idx = updatedBeats.findIndex((x) => x.id === h5Result!.beatId);
-              if (idx !== -1) {
-                updatedBeats[idx] = {
-                  ...updatedBeats[idx],
-                  visualMode: 'h5-scene',
-                  sourceExcerpt: h5Result.sourceExcerpt ?? updatedBeats[idx].sourceExcerpt,
-                  h5Html: h5Result.h5Html,
-                  durationMs: sceneDurationMs(updatedBeats[idx].durationMs,h5Result.h5Html),
-                  h5TemplateId: h5Result.h5TemplateId || 'ai-generated',
-                  simulationFamily: updatedBeats[idx].simulationFamily ?? h5Result.simulationFamily,
-                  stageShell: updatedBeats[idx].stageShell ?? h5Result.stageShell,
-                };
-                generatedH5Count += 1;
-              }
-              if (h5Result.usage) nextHistory.push(h5Result.usage);
-            } else {
-              failedH5BeatsCreate.push({ title: targetBeat.title, error: lastErr });
-              const idx = updatedBeats.findIndex((x) => x.id === targetBeat.id);
-              if (idx !== -1 && !updatedBeats[idx].h5Html) {
-                updatedBeats[idx] = { ...updatedBeats[idx], h5TemplateId: `error:${lastErr.slice(0, 180)}` };
-              }
-            }
-            updateCreateProgressUi();
-            if (completedCreateCount % 2 === 0 || completedCreateCount === h5Targets.length) {
-              void persistCreateProgress();
-            }
-          }
-        };
-
-        await Promise.all([
-          ...Array.from({ length: Math.min(poolSize, h5Targets.length) }, () => runCreateWorker()),
-          parallelTtsPromise,
-        ]);
-        await persistCreateProgress();
+          const res=await fetch('/api/generate-h5',{
+            method:'POST',headers:{'Content-Type':'application/json'},
+            body:JSON.stringify({projectId:finalProj.id,mode:'batch-all',beatIds:ids,renderMode:'auto',expectedRevision:finalProj.revision}),
+          });
+          const waveResult=await res.json() as {
+            project?:LectureVideoProject; error?:string; generatedCount?:number;
+            failedBeats?:Array<{title:string;error:string}>;
+          };
+          if(waveResult.failedBeats)failedH5BeatsCreate.push(...waveResult.failedBeats);
+          if(!waveResult.project)throw Error(waveResult.error||`HTTP ${res.status} khi dựng hình`);
+          finalProj=waveResult.project;
+          generatedH5Count+=waveResult.generatedCount??0;
+          if(!res.ok && /unauthorized|api key|chưa kết nối api|invalid.*key/i.test(waveResult.error??''))break;
+        }
+        // Map by stable beat id and narration. Never attach old speech to a
+        // concurrently rewritten beat, even when the array lengths match.
+        await parallelTtsPromise;
+        const audioById=new Map(updatedBeats.map((b,i)=>[b.id,{text:b.narration,audio:ttsResultsByIdx.get(i)}]));
+        const beats=finalProj.beats.map(b=>{
+          const match=audioById.get(b.id);
+          if(!match?.audio || match.text!==b.narration || b.audioId)return b;
+          const {audio}=match;
+          return {...b,audioId:audio.audioId,audioUrl:audio.audioUrl,durationMs:sceneDurationMs(audio.durationMs,b.h5Html)};
+        });
+        if(beats.some((b,i)=>b!==finalProj.beats[i])){
+          const response=await fetch('/api/projects',{
+            method:'PATCH',headers:{'Content-Type':'application/json'},
+            body:JSON.stringify({id:finalProj.id,patch:{beats,revision:finalProj.revision??0}}),
+          });
+          const saved=await response.json() as {project?:LectureVideoProject;error?:string};
+          if(!response.ok||!saved.project)throw Error(saved.error||'Chưa lưu được giọng đọc.');
+          finalProj=saved.project;
+        }
       } catch (err) {
         if (!h5FirstError) h5FirstError = err instanceof Error ? err.message : String(err);
       }
       if (failedH5BeatsCreate.length > 0) {
         const distinctErrors = Array.from(new Set(failedH5BeatsCreate.map((f) => f.error))).slice(0, 3);
-        genData.warningVi = `Lỗi AI / mất kết nối ở ${failedH5BeatsCreate.length} cảnh (${failedH5BeatsCreate.map((f) => f.title).join(', ')}): ${distinctErrors.join(' | ')}. Không tự điền mẫu 3 hộp — bấm nút "Vẽ lại cảnh lỗi" để làm lại!`;
-      } else if (h5FirstError && generatedH5Count === 0) {
+        genData.warningVi = `Chưa hoàn tất ${failedH5BeatsCreate.length} cảnh (${failedH5BeatsCreate.map((f) => f.title).join(', ')}): ${distinctErrors.join(' | ')}. Không tự điền mẫu 3 hộp — bấm nút "Vẽ lại cảnh lỗi" để làm lại!`;
+      } else if (h5FirstError) {
         genData.warningVi = `Lỗi API khi vẽ H5: ${h5FirstError}`;
       }
 
@@ -3120,7 +2962,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;backgrou
     setLiveProgress({
       pct: 100,
       stepIdx: 3,
-      statusLine: 'Hoàn tất 100% — Video bài giảng đã sẵn sàng!',
+      statusLine: genData.warningVi ? 'Đã lưu dự án, còn cảnh cần kiểm tra' : 'Đã lưu bài giảng',
       subDetail: finalProj.title,
     });
     hydratedProjectIdsRef.current.add(finalProj.id);
@@ -4079,7 +3921,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;backgrou
               <AlertTriangle className="w-4 h-4 shrink-0" style={{ color: hasErr ? '#DC2626' : '#D97706' }} />
               <span>
                 {hasErr
-                  ? `Có ${incompleteBeats.length} cảnh bị lỗi AI / mất kết nối (${incompleteBeats.map(({ idx }) => `Cảnh ${idx + 1}`).join(', ')}) — hệ thống không tự chèn mẫu 3 hộp.`
+                  ? `Có ${incompleteBeats.length} cảnh chưa dựng xong (${incompleteBeats.map(({ idx }) => `Cảnh ${idx + 1}`).join(', ')}) — hệ thống không tự chèn mẫu 3 hộp.`
                   : `Có ${incompleteBeats.length} cảnh chưa có hoạt hình H5 (${incompleteBeats.map(({ idx }) => `Cảnh ${idx + 1}`).join(', ')}).`}
               </span>
             </span>

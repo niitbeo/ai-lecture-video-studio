@@ -64,13 +64,16 @@ it('preserves measurements, graph coordinates and the experiment when choosing a
   expect(planTeachingDesign(beat,5,6,[],2).representation).toBe('state-replay');
 });
 
-it('selects actual scenery dependencies from the lesson and keeps old presentations opt-in',()=>{
+it('keeps background and subject dependencies but never adds decorative sprites',()=>{
   const art='<body data-backdrop="M0 5L12 22"></body>';
   const car=markLectureShot(art,{...input,domain:'Vật lý',projectTitle:'Hai xe đi cùng chiều'});
-  expect(car).toContain('data-scenery="SceneAssets:sedan-side"');
-  expect(resolveRequiredVendorSpecs(car).map(s=>s.globalName)).toEqual(['SceneAssets']);
-  const next=markLectureShot(car,{...input,domain:'Sinh học',projectTitle:'Phép lai hai alen'});
-  expect(next).toContain('data-scenery="DomainIcons:dna"');
+  expect(car).not.toContain('data-scenery');
+  expect(resolveRequiredVendorSpecs(car)).toEqual([]);
+  const legacy=car.replace('<body','<body data-scenery="SceneAssets:sedan-side"');
+  expect(resolveRequiredVendorSpecs(legacy).map(s=>s.globalName)).toContain('SceneAssets');
+  const next=markLectureShot(legacy,{...input,domain:'Sinh học',projectTitle:'Phép lai hai alen'});
+  expect(next).not.toContain('data-scenery');
+  expect(resolveRequiredVendorSpecs(next+'<script>DomainIcons.mountSvg(svg,"dna")</script>').map(s=>s.globalName)).toContain('DomainIcons');
   expect(next).not.toContain('SceneAssets');
   expect(next).toContain('data-backdrop="M0 5L12 22"');
   expect(markLectureShot(next,{...input,domain:'Sinh học',projectTitle:'Phép lai hai alen'})).toEqual(next);

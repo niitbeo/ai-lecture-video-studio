@@ -22,7 +22,9 @@ async function diversifyPanels(
     const other=await inspect(html);
     if(other)previous.push(other);
   }
-  if(!previous.some(other=>samePanelLayout(layout,other)))return first;
+  if(!previous.some(other=>samePanelLayout(layout,other))){
+    return previous.length===references.length && layout.wide.readable && layout.portrait.readable ? first : undefined;
+  }
   for(const html of panelAlternatives(first.h5Html,layout)){
     const next=await inspect(html);
     if(!next?.wide.readable || !next.portrait.readable ||
@@ -86,6 +88,11 @@ export async function diversifyHtmlLayout(
     if(refs.length && !repeatedGrid && !reused){
       const result=await diversifyPanels(first,refs,verification,renderedRepeat).catch(()=>undefined);
       if(result && (result.h5Html!==first.h5Html || !initial?.local))return result;
+      // Compiled lessons share the same scaffolding. Only skip a paid
+      // alternative after measuring every reference and both viewports.
+      if(result===first && initial?.kind==='html-structure' && first.browserAudit?.ok &&
+         !first.browserAudit.skipped && first.h5Html.includes('data-lesson-compiler="1"') &&
+         !await renderedRepeat(first.h5Html))return first;
     }
     // An empty mount, different visual forms, or unavailable measurement
     // does not justify paying for a redraw based on HTML tags alone.

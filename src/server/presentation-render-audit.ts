@@ -1,3 +1,4 @@
+import {diagramPatterns} from './diagram-patterns';
 import {teachingComposition} from './lesson-composition';
 import {measurePanels,type PanelLayout,type ScreenLayouts} from './presentation-layout';
 import {measureArtwork,type ArtworkSize} from './artwork-size';
@@ -8,7 +9,7 @@ import path from 'node:path';
 import {chromium,type Browser} from 'playwright-core';
 import {applyThemeToH5Html,type VideoThemeId,type VisualArtStyleId,type BrandPaletteId} from '@/core/video-dsl';
 
-export interface RenderedPresentation { samples:string[][]; measurable:boolean; modelSet?:string; composition?:string; portraitComposition?:string; layout?:ScreenLayouts; artwork?:ArtworkSize }
+export interface RenderedPresentation { patterns?:string[]; portraitPatterns?:string[]; samples:string[][]; measurable:boolean; modelSet?:string; composition?:string; portraitComposition?:string; layout?:ScreenLayouts; artwork?:ArtworkSize }
 type Appearance={themeId?:VideoThemeId;artStyleId?:VisualArtStyleId;brandPaletteId?:BrandPaletteId};
 let browser:Browser|undefined;let tail:Promise<unknown>=Promise.resolve();
 const cache=new Map<string,Promise<RenderedPresentation>>();
@@ -19,7 +20,19 @@ const measure=`() => {
  const rr=root.getBoundingClientRect(),items=[];
  for(const el of root.querySelectorAll('svg rect,svg circle,svg ellipse,svg path,svg line,svg polygon,div,section,article,td,th')){
   if(el.closest('defs,marker,clipPath,[data-learning-controls]'))continue;
-  const r=el.getBoundingClientRect(),c=getComputedStyle(el),tag=el.tagName.toLowerCase();
+  const box=el.getBoundingClientRect(),c=getComputedStyle(el),tag=el.tagName.toLowerCase();
+  let r=box;
+  // SVG line bounds exclude the painted stroke. Measure the transverse
+  // extent of horizontal and vertical shafts in screen pixels.
+  if(tag==='line'){
+   const matrix=el.getScreenCTM();
+   if(!matrix||c.stroke==='none'||Number(c.strokeOpacity)<.35||Math.max(box.width,box.height)<6)continue;
+   const k=c.vectorEffect==='non-scaling-stroke'?1:Math.hypot(matrix.a,matrix.b);
+   const thickness=parseFloat(c.strokeWidth)*k;
+   if(!(thickness>0))continue;
+   const dx=box.width===0?thickness:0,dy=box.height===0?thickness:0;
+   r={x:box.x-dx/2,y:box.y-dy/2,width:box.width+dx,height:box.height+dy};
+  }
   if(r.width<6||r.height<3||r.width*r.height>rr.width*rr.height*.8||c.display==='none'||c.visibility==='hidden')continue;
   let visible=true;for(let p=el;p&&p!==root;p=p.parentElement){if(Number(getComputedStyle(p).opacity)<.35){visible=false;break}}if(!visible)continue;
   const svg=el instanceof SVGElement;
@@ -113,6 +126,8 @@ export function inspectRenderedPresentation(html:string,appearance:Appearance={}
     let layout:ScreenLayouts|undefined;
     const artwork=await page.evaluate<ArtworkSize|undefined>(measureArtwork);
     const composition=await page.evaluate(teachingComposition);
+    const patterns=await page.evaluate(diagramPatterns);
+    let portraitPatterns:string[]=[];
     const modelSet=await page.evaluate(()=>{
       const body=document.querySelector('.h5-body');
       if(!body)return;
@@ -122,7 +137,12 @@ export function inspectRenderedPresentation(html:string,appearance:Appearance={}
         if(r.width>25 && r.height>25 && !el.closest('[data-learning-controls]') && Number(getComputedStyle(el).opacity)>.3)
           totals.push(el.getAttribute('data-stick-total')!);
       }
-      if(totals.length>=2)return 'sticks:'+totals.sort().join(',');
+      if(totals.length>=2){
+        const unpacked=body.querySelectorAll('[data-stick-total].unpack .removed').length;
+        const extra=body.querySelectorAll('[data-stick-total].unpack span.extra').length;
+        const state=unpacked&&extra?'unpack:'+unpacked+':'+extra+':':'';
+        return 'sticks:'+state+totals.sort().join(',');
+      }
       // Only count large, text-bearing sibling cards with actual painted
       // backgrounds or borders. Ignore tables, answer controls and tiny tiles.
       for(const group of body.querySelectorAll('div,section,article')){
@@ -150,10 +170,11 @@ export function inspectRenderedPresentation(html:string,appearance:Appearance={}
       await page.waitForTimeout(320);
       const portrait=await page.evaluate<PanelLayout|undefined>(measurePanels);
       portraitComposition=await page.evaluate(teachingComposition);
+      portraitPatterns=await page.evaluate(diagramPatterns);
       if(wide && portrait)layout={wide:{...wide,artwork},portrait:{...portrait,artwork:await page.evaluate<ArtworkSize|undefined>(measureArtwork)}};
      }catch{ /* A missing measurement cannot support a layout rewrite. */ }
     }
-    return {samples,modelSet,composition,portraitComposition,measurable:samples[2].length>=4,layout,artwork};
+    return {samples,patterns,portraitPatterns,modelSet,composition,portraitComposition,measurable:samples[2].length>=4,layout,artwork};
    }catch(err){
     lastErr=err;
     const msg=err instanceof Error?err.message:String(err);
@@ -174,6 +195,12 @@ export function inspectRenderedPresentation(html:string,appearance:Appearance={}
 // Same countable lattice or the same two-part composition, even after
 // recoloring, switching renderer or wrapping its elements in a new panel.
 function sharedDiagram(a:RenderedPresentation,b:RenderedPresentation) {
+  // Reserve common bar/stack layouts once within the lesson. A code
+  // stepper or a purposeful continuation can legitimately share a frame.
+  for(const key of ['patterns','portraitPatterns'] as const){
+    const duplicate=a[key]?.find(p=>['vertical-stack','vertical-bars'].includes(p)&&b[key]?.includes(p));
+    if(duplicate)return duplicate;
+  }
   if(a.composition && a.composition===b.composition)return a.composition;
   if(a.portraitComposition && a.portraitComposition===b.portraitComposition)return a.portraitComposition;
 }
@@ -196,7 +223,7 @@ export async function findRenderedPresentationRepeat(html:string,prior:readonly 
   for(const p of prior.slice(-16)){
    const previous=await inspectRenderedPresentation(p.html,appearance),similarity=renderedPresentationSimilarity(current,previous);
    const shared=sharedDiagram(current,previous);
-   if(p.continuation && !shared)continue;
+   if(p.continuation && (!shared || shared.startsWith('vertical-')))continue;
    if(similarity>=.94 || (!p.beatId.includes(':') && sameTeachingLayout(current,previous)))
      return {beatId:p.beatId,similarity,pattern:shared || current.composition || current.modelSet || current.artwork?.grid || current.artwork?.pairedBars};
   }

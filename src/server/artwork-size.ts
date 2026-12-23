@@ -80,7 +80,7 @@ export const measureArtwork = `(() => {
     // Free-form CSS drawings and HTML plugin boards have no SVG viewBox.
     // Measure painted primitives and text ranges inside the visual pane.
     // An empty shell or a column of notes is not evidence of an illustration.
-    for(const host of root.querySelectorAll('.board-art,#sim,.h5-sim-pane,.st-hero-proof,.st-canvas,.st-arena,[role="img"],table')){
+    for(const host of root.querySelectorAll('.board-art,.sl-wrap:has(.sl-steps-row .sl-chip + .sl-arrow + .sl-chip),#sim,.h5-sim-pane,.st-hero-proof,.st-canvas,.st-arena,[role="img"],table')){
       if(!visible(host)||host.closest('svg,.st-caption,.st-note,.board-notes'))continue;
       const rects=[],labels=[];
       let painted=0;

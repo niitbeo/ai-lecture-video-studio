@@ -1,4 +1,7 @@
 import { sceneDurationMs } from '@/core/lesson-timing';
+import { interactionRequirement, isPrecisionSubjectEngine, requiredTeachingEngine, teachingSceneContent } from '@/core/teaching-design';
+import { SceneBudget, SceneService, transientSceneError } from './scene-budget';
+import { staleLesson } from './lesson-lineage';
 import { findRenderedPresentationRepeat } from './presentation-render-audit';
 import { resolveBeatSource, isGroundingDocument, resolveEffectiveGroundingMode } from '@/core/source-grounding';
 import { findCandidateSvgRepeat } from '@/core/visual-composition';
@@ -10,6 +13,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import {
   narrationForVoice,
+  isSingleStageSimulation,
   resolveLectureDepthPlan,
   resolveSmartDefaultBackground,
   type AspectRatio,
@@ -23,6 +27,7 @@ import {
 import {
   extractUsedSimEngines,
   planEpisodeVisualVariety,
+  redirectRepeatedLayout,
   renderedTeachingMetadata,
   type BeatVarietyPlan,
 } from '@/core/episode-visual-variety';
@@ -275,6 +280,19 @@ export async function enqueueExportMp4Job(params: {
   return initial;
 }
 
+// JSONB may reorder object properties. Array order, including script order,
+// is significant. Credentials, callback URLs and progress are not inputs.
+function inputFingerprint(value:unknown) {
+  return crypto.createHash('sha256').update(JSON.stringify(value,(_,v)=>
+    v && typeof v==='object' && !Array.isArray(v)
+      ? Object.fromEntries(Object.keys(v).sort().map(k=>[k,v[k]])) : v
+  )).digest('hex');
+}
+function beatContent(b:VideoBeat){
+  return [b.id,b.title,b.narration,b.diagramLabels,b.sourceRef,b.sourceAnchor,b.visualConcept,b.animationAction,b.visualPlan];
+}
+type SavedH5=GenerateH5Result & {inputKey?:string};
+
 async function runGenerateLecture(input: GenerateLectureJobInput, initial: PublicApiJobRecord, ctx: TaskContext): Promise<void> {
     const job = await getPublicApiJob(initial.id) ?? { ...initial };
     if (job.status === 'completed' || job.status === 'failed') return;
@@ -328,8 +346,7 @@ async function runGenerateLecture(input: GenerateLectureJobInput, initial: Publi
       job.projectId = created.id;
       await saveJob(job);
 
-      const storyboard = (ctx.checkpoint.storyboard as Awaited<ReturnType<typeof generateStoryboardWithSettings>> | undefined) ?? await aiGenerationQueue.enqueue(() =>
-        generateStoryboardWithSettings(settings, {
+      const storyInput = {
           prompt: input.prompt,
           domain,
           targetDurationSec: depthPlan.effectiveDurationSec,
@@ -339,14 +356,25 @@ async function runGenerateLecture(input: GenerateLectureJobInput, initial: Publi
           stylePreset,
           speechRate,
           assets,
-        }),
+      };
+      const storyKey=inputFingerprint([created.id,storyInput]);
+      if(ctx.checkpoint.storyKey && ctx.checkpoint.storyKey!==storyKey)
+        throw new Error('Đề hoặc học liệu đã thay đổi. Không dùng lại kịch bản trong điểm tiếp tục.');
+      const storyboard = (ctx.checkpoint.storyboard as Awaited<ReturnType<typeof generateStoryboardWithSettings>> | undefined) ?? await aiGenerationQueue.enqueue(() =>
+        generateStoryboardWithSettings(settings,storyInput),
       );
 
-      if (!ctx.checkpoint.storyboard) await ctx.saveCheckpoint({...ctx.checkpoint,storyboard});
+      if(ctx.checkpoint.storyboardApplied && (created.prompt!==input.prompt ||
+        inputFingerprint(created.assets.filter(isGroundingDocument))!==inputFingerprint(assets.filter(isGroundingDocument)) ||
+        inputFingerprint(created.beats.map(beatContent))!==inputFingerprint(storyboard.beats.map(beatContent))))
+        throw new Error('Kịch bản đã thay đổi trong Studio. Dừng tiếp tục để giữ bản đã sửa.');
+      if (!ctx.checkpoint.storyKey) await ctx.saveCheckpoint({...ctx.checkpoint,storyboard,storyKey});
       let workingBeats: VideoBeat[] = [...(ctx.checkpoint.storyboardApplied ? created.beats : storyboard.beats)];
       const workingAssets: IngestedAsset[] = [...(ctx.checkpoint.storyboardApplied ? created.assets : assets)];
 
       const groundingMode = resolveEffectiveGroundingMode({requestedMode:storyboard.groundingMode, hasTextDocs:workingAssets.some(isGroundingDocument)});
+      if(workingBeats.some(b=>b.h5Html && staleLesson(b.h5Html,b,groundingMode==='open-knowledge'?input.prompt:resolveBeatSource(workingAssets,b).fullSourceText)))
+        throw new Error('Hình H5 lưu trước đó không còn khớp lời giảng hoặc đề bài.');
       let saveBase = structuredClone(created);
       const persistProject = async (_id: string, patch: Partial<LectureVideoProject>, usage?: TokenUsageRecord) => {
         const saved = await updateProjectFromSnapshot(saveBase, patch, usage);
@@ -395,7 +423,7 @@ async function runGenerateLecture(input: GenerateLectureJobInput, initial: Publi
         }
       }
 
-      // Step 3: Auto-generate H5 scenes if enabled (default true) — with 2x retry & explicit failure reporting (NEVER silently leave 3-box diagram-2d!)
+      // Keep the same bounded transport and visual repair budget as Studio.
       const failedH5Beats: Array<{ title: string; error: string }> = [];
       let h5TargetTotal = 0;
       if (input.autoH5 !== false) {
@@ -403,7 +431,11 @@ async function runGenerateLecture(input: GenerateLectureJobInput, initial: Publi
           .map((b, idx) => ({ b, idx }))
           .filter(({ b }) => b.visualMode !== 'image-focus' && !b.h5Html);
         h5TargetTotal = h5Targets.length;
-        const batchSize = settings.providerId === 'ollama-local' ? 1 : 4;
+        const batchSize = ['ollama-local','lmstudio-local','vllm-local'].includes(settings.providerId) ? 1 : 4;
+        const service=new SceneService();
+        const budgets=new Map(h5Targets.map(({b})=>[b.id,new SceneBudget(created.id,service)]));
+        const inputKeys=new Map<string,string>();
+        const singleStage=isSingleStageSimulation(created);
         const jobDna = resolveChannelDna(
           domain,
           storyboard.title,
@@ -437,18 +469,45 @@ async function runGenerateLecture(input: GenerateLectureJobInput, initial: Publi
           b: typeof workingBeats[number],
           idx: number,
           varietyPlan?: BeatVarietyPlan,
+          repair=false,
         ) => {
           const source = groundingMode === 'open-knowledge'
             ? {sourceExcerpt:b.sourceExcerpt, fullSourceText:undefined, issues:[]}
             : resolveBeatSource(workingAssets, b);
           if (source.issues.length) throw new Error(source.issues.join(' '));
-          const cached = (ctx.checkpoint.h5 as Record<string, GenerateH5Result> | undefined)?.[b.id];
-          if (cached) return cached;
+          const budget=budgets.get(b.id)!;
+          const disableInteractiveControls=!singleStage && interactionRequirement(b,input.prompt)==='none';
+          const opening=disableInteractiveControls && idx===0 && workingBeats.length>=2;
+          const engine=requiredTeachingEngine(varietyPlan?.teachingDesign);
+          const openingEngine=opening && engine &&
+            !(b.visualPlan?.visualPrimitive==='custom-svg-metaphor' && !b.sourceExcerpt) &&
+            (engine.startsWith('WhiteboardViz.') || ((b.visualConcept || b.animationAction) &&
+             isPrecisionSubjectEngine(engine,teachingSceneContent(b)))) ? engine : undefined;
+          const design=varietyPlan?.teachingDesign;
+          const plan=opening?undefined:varietyPlan && design && disableInteractiveControls && design.interaction!=='none'
+            ? {...varietyPlan,teachingDesign:{...design,interaction:'none' as const,
+              directiveVi:design.directiveVi.replace(/TƯƠNG TÁC THẬT \([^)]*\):[^\n]*/g,
+                'Đây là hoạt hình giải thích trong video bài giảng, không cần điều khiển tương tác.')}}
+            : varietyPlan;
+          const inputKey=inputFingerprint(['h5-v1',storyKey,workingBeats.map(beatContent),idx,groundingMode,
+            source.sourceExcerpt,source.fullSourceText,disableInteractiveControls,openingEngine,
+            created.themeId,created.artStyleId,created.brandPaletteId]);
+          inputKeys.set(b.id,inputKey);
+          const cached = (ctx.checkpoint.h5 as Record<string, SavedH5> | undefined)?.[b.id];
+          // A legacy checkpoint is only eligible for the exact saved storyboard.
+          const compatible=cached?.inputKey ? cached.inputKey===inputFingerprint([inputKey,cached.h5Html]) :
+            storyboard.beats[idx] && inputFingerprint(beatContent(storyboard.beats[idx]))===inputFingerprint(beatContent(b));
+          if(!repair && compatible && cached?.h5Html && !staleLesson(cached.h5Html,b,groundingMode==='open-knowledge'?input.prompt:source.fullSourceText))
+            return cached;
           let lastErr: unknown;
-          for (let attempt = 0; attempt < 3; attempt++) {
+          for (let attempt = 0; attempt < 2; attempt++) {
             try {
-              return await aiGenerationQueue.enqueue(() =>
-                generateH5SceneWithSettings(settings, {
+              return await aiGenerationQueue.enqueue(() => {
+                service.check();
+                return generateH5SceneWithSettings(settings, {
+                  budget,disableInteractiveControls,openingEngine,
+                  h5Mode:opening?'opening-intro':'standard',
+                  brandPaletteId:created.brandPaletteId,
                   domain,
                   projectTitle: storyboard.title,
                   aspectRatio,
@@ -463,16 +522,19 @@ async function runGenerateLecture(input: GenerateLectureJobInput, initial: Publi
                   sequence: workingBeats,
                   beatIndex: idx,
                   totalBeats: workingBeats.length,
-                  varietyPlan,
+                  varietyPlan:plan,
                   episodeOrdinal,
                   nextSeriesEpisode: null,
-                }),
-              );
+                });
+              });
             } catch (err) {
               lastErr = err;
               const msg = err instanceof Error ? err.message : String(err);
-              if (/\b401\b|\b403\b|api key|unauthorized/i.test(msg) || attempt === 2 || !/\b(?:429|500|502|503|504)\b|rate.?limit|overloaded|econnreset|etimedout|fetch failed|socket/i.test(msg)) break;
-              await new Promise((r) => setTimeout(r, attempt === 0 ? 1200 : 2500));
+              service.report(err);
+              service.check();
+              if (/\b401\b|\b403\b|api key|unauthorized/i.test(msg) || attempt===1 || !transientSceneError(msg)
+                || budget.counts.draw>=2 || budget.counts.review>=2) break;
+              await new Promise((r) => setTimeout(r, 1500));
             }
           }
           throw lastErr instanceof Error ? lastErr : new Error(String(lastErr || 'Lỗi AI vẽ H5'));
@@ -491,7 +553,7 @@ async function runGenerateLecture(input: GenerateLectureJobInput, initial: Publi
           const settled = await Promise.allSettled(
             slice.map(({ b, idx }) => runOneWithRetry(b, idx, wavePlans[idx])),
           );
-          const completedH5 = {...(ctx.checkpoint.h5 as Record<string, GenerateH5Result> || {})};
+          const completedH5 = {...(ctx.checkpoint.h5 as Record<string, SavedH5> || {})};
           for (const [offset, outcome] of settled.entries()) {
             const targetIdx = slice[offset].idx;
             if (outcome.status === 'fulfilled') {
@@ -503,7 +565,7 @@ async function runGenerateLecture(input: GenerateLectureJobInput, initial: Publi
               if (await repeated(res.h5Html)) {
                 await persistProject(created.id,{}, {...res.usage,eventId:`${job.id}:h5:${targetBeat.id}:repeat`});
                 try {
-                  res = await runOneWithRetry(targetBeat,targetIdx,freshPlan);
+                  res = await runOneWithRetry(targetBeat,targetIdx,redirectRepeatedLayout(freshPlan,res.h5Html),true);
                   if (await repeated(res.h5Html)) {
                     await persistProject(created.id,{}, {...res.usage,eventId:`${job.id}:h5:${targetBeat.id}:repeat-rejected`});
                     throw new Error('Bố cục vẫn lặp sau một lượt sửa. Hãy dựng lại cảnh.');
@@ -514,7 +576,7 @@ async function runGenerateLecture(input: GenerateLectureJobInput, initial: Publi
                   delete completedH5[targetBeat.id];continue;
                 }
               }
-              completedH5[targetBeat.id] = res;
+              completedH5[targetBeat.id] = {...res,inputKey:inputFingerprint([inputKeys.get(targetBeat.id),res.h5Html])};
               workingBeats[targetIdx] = {
                 ...workingBeats[targetIdx],
                 sourceExcerpt: groundingMode === 'open-knowledge' ? targetBeat.sourceExcerpt : resolveBeatSource(workingAssets,targetBeat).sourceExcerpt,
@@ -526,6 +588,7 @@ async function runGenerateLecture(input: GenerateLectureJobInput, initial: Publi
               };
               await persistProject(created.id, {beats:workingBeats,assets:workingAssets}, {...res.usage,eventId:`${job.id}:h5:${slice[offset].b.id}`});
             } else {
+              delete completedH5[slice[offset].b.id];
               const errMsg = outcome.reason instanceof Error ? outcome.reason.message : String(outcome.reason);
               failedH5Beats.push({ title: workingBeats[targetIdx].title, error: errMsg });
               workingBeats[targetIdx] = {

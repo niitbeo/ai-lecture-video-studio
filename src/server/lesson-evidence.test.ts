@@ -60,7 +60,9 @@ it('checks the moment about the stated support',()=>{
 it('separates a current junction from its circuit with the same component values',()=>{
   const v={i1:3,i2:6,current:9,resistance:2,r1:6,r2:3,volts:18};
   const diagram=verificationView('PhysicsViz.parallelCircuit',v,'Quy tắc nút',false);
-  expect(diagram).toContain('3 A + 6 A ≈ 9 A');
+  expect(diagram).toContain('3 A + 6 A = 9 A');
+  const rounded=verificationView('PhysicsViz.parallelCircuit',{...v,volts:1,i1:1/6,i2:1/3,current:.5},'Quy tắc nút',false);
+  expect(rounded).toContain('0,16667 A + 0,33333 A ≈ 0,5 A');
   expect(diagram).toContain('stroke-width="6"');
   expect(diagram).toContain('stroke-width="12"');
   expect(verificationView('PhysicsViz.parallelCircuit',v,'Định luật Ôm',false)).toBeUndefined();
@@ -132,4 +134,13 @@ it('shows the opposite moments using the actual lever arms',()=>{
   expect(view).toContain('−54');
   expect(view).toContain('6 kN');
   expect(verificationView('CivilViz.pointLoadBeam',{...v,By:8},'Mô-men quanh gối A',false)).toBeUndefined();
+});
+
+it('keeps numeric notation consistent across the whole equation and the spoken version',()=>{
+  const prompt='Đường chéo của hình hộp chữ nhật';
+  for(const equality of ['= 169 + 7.056 = 7.225','169 cộng 7.056 bằng 7.225','1.200.000 − 200.000 = 1.000.000','0.125 + 1.125 = 1.25','0,125 + 1,125 = 1,25','1.200,5 + 0,5 = 1.201'])
+    expect(factConflicts(prompt,[equality]),equality).toEqual([]);
+  for(const equality of ['169 + 7.056 = 7.226','169 cộng 7.056 bằng 7.226','1.200.000 − 200.000 = 1.100.000','0.125 + 1.125 = 1.35','1.000 + 2.000 = 3'])
+    expect(factConflicts(prompt,[equality]).length,equality).toBeGreaterThan(0);
+  expect(factConflicts('Dùng dấu chấm thập phân',['1.125 + 1 = 2.125'])).toEqual([]);
 });

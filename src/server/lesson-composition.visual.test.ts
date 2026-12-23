@@ -219,11 +219,47 @@ test.skipIf(process.env.H5_VISUAL_REGRESSION!=='1')('compares the main drawing a
     const beam='<rect x="25" y="130" width="415" height="16"/><text x="50" y="42">Dầm AB</text>';
     for(const [width,height] of [[960,540],[540,960]]){
       await page.setViewportSize({width,height});
+      const points=Array.from({length:6},(_,i)=>{
+        const x=40+70*i,y=205-27*i;
+        return '<line x1="'+x+'" y1="240" x2="'+x+'" y2="'+y+'" stroke="black"/>'+
+          '<circle cx="'+x+'" cy="'+y+'" r="6"/><text x="'+x+'" y="275">'+i+'</text><text x="'+x+'" y="'+(y-20)+'">'+(2*i+5)+'</text>';
+      }).join('');
+      expect(await read('<text y="303">Chỉ số</text>'+points)).toBe('indexed:stem-plot');
       for(const n of [1,2])expect(await read(circuit(n))).toBe('circuit:loop:'+n);
+      expect(await read(circuit(2).replaceAll('width="24" height="70"','width="70" height="24"'))).toBe('circuit:loop:2:horizontal:2');
       expect(await read('<text x="12" y="60">9 V, 5 Ω</text>')).toBeUndefined();
       for(const label of ['Hoa tím (Aa)','P: A | a'])expect(await read(flowers(label))).toBe('branch:parent-pair');
+      const balance='<rect x="35" y="100" width="250" height="35"/><rect x="285" y="100" width="160" height="35"/><rect x="35" y="154" width="410" height="35"/>';
+      for(const name of ['Ay + By = 18 kN','Phản lực 8 kN'])
+        expect(await read(balance+'<text x="88" y="67">'+name+'</text>')).toBe('beam:proportional-balance');
       for(const label of ['Gối A, tải 6 kN','Ay + By = 6 kN'])expect(await read(beam+'<text y="90">'+label+'</text>')).toBe('beam:loads');
       expect(await read(beam+'<text y="90">12 kN·m</text>')).toBe('beam:moment');
     }
   }finally{await browser.close()}
 },30000);
+
+test.skipIf(process.env.H5_VISUAL_REGRESSION!=='1')('separates a projected triangle from a full comparison of the same path only at the correct scale',async()=>{
+  const browser=await chromium.launch({channel:'chrome'});
+  try{
+    const page=await browser.newPage({offline:true});
+    for(const [width,height] of [[960,540],[540,960]]){
+      await page.setViewportSize({width,height});
+      const view=async (length:number)=>{
+        await page.setContent(`<div class="h5-body"><svg width="500" height="360">
+          <text x="8" y="200">A</text><text x="126" y="42">C</text><text x="330" y="200">C′</text>
+          <text x="10" y="110">15 cm</text><text x="288" y="110">20 cm</text>
+          <g stroke="black"><line x1="20" y1="200" x2="128" y2="56"/>
+          <line x1="128" y1="56" x2="320" y2="200"/><line x1="20" y1="200" x2="320" y2="200"/>
+          ${length?'<line x1="20" y1="300" x2="200" y2="300"/><line x1="200" y1="300" x2="'+(200+length)+'" y2="300"/>':''}
+          </g></svg></div>`);
+        return page.evaluate(teachingComposition);
+      };
+      const triangle=await view(0);
+      expect(triangle).toBe('plane:A/C/C′:15cm/20cm');
+      expect(await view(225)).toBe(triangle);
+      const unrolled=await view(240);
+      expect(unrolled).toBe(triangle+':path-comparison');
+      expect(await view(240)).toBe(unrolled);
+    }
+  }finally{await browser.close()}
+},60000);

@@ -19,6 +19,19 @@ import { inspectLectureContent } from '@/server/lecture-preflight';
 import { createStarterReelProject } from '@/core/video-dsl';
 
 describe('Truth-First Teaching Engine (Layers 1, 2 & 3)', () => {
+  it('checks complete counted areas without confusing a nearby step number with a multiplier', () => {
+    for (const [input,expected] of [
+      ['2 đoạn 6 m × 1,5 m = 18 m²',18],
+      ['3 đoạn ngắn 5 cm &times; 2 cm = 30 cm²',30],
+      ['Bước 2 · 6 m × 1,5 m = 9 m²',9],
+    ] as const) {
+      const result=auditSlideArithmetic(input);
+      expect(result.issues).toEqual([]);
+      expect(result.checks.map(c=>c.computed)).toEqual([expected]);
+    }
+    expect(auditSlideArithmetic('2 đoạn 6 m × 1,5 m = 9 m²').issues[0]?.code).toBe('MATH_MISMATCH');
+  });
+
   it('Layer 1A: ingests Vietnamese semicolon CSV and binary XLSX spreadsheets with 100% exact numeric summaries', async () => {
     const csvBuf = Buffer.from(
       '\uFEFFTháng;Giá phòng ADR (triệu);Công suất (%);RevPAR (triệu)\nTháng 1;1,5;80;1,2\nTháng 2;2,0;75;1,5\nTháng 3;1,8;50;0,9\n',
@@ -212,4 +225,18 @@ it('checks a complete scalar balance including the two minus spellings on diagra
   expect(auditSlideArithmetic('8 + 4 - 12 = 0 kN').checks).toMatchObject([{computed:0,ok:true}]);
   expect(auditSlideArithmetic('20 - 3 × 8 = -4').checks).toMatchObject([{computed:-4,ok:true}]);
   expect(auditSlideArithmetic('8 × 6 = 0').issues).toHaveLength(1);
+});
+
+it('compares complete expressions with a single numeric convention',()=>{
+  for(const expr of ['169 + 7.056 = 7.225','0.125 + 1.125 = 1.25','0,125 + 1,125 = 1,25',
+    '60 + 40 × 2 = 140 km','0.125 + 1.125 × 2 = 2.375','1,200.5 + 0.5 = 1,201'])
+    expect(auditSlideArithmetic(expr).checks,expr).toMatchObject([{ok:true}]);
+  for(const expr of ['169 + 7.056 = 7.226','169 + 7.056 = 7.500','0.125 + 1.125 = 1.5','40 × 2 = 140 km','60 + 40 × 2 = 80 km'])
+    expect(auditSlideArithmetic(expr).issues,expr).toMatchObject([{code:'MATH_MISMATCH'}]);
+});
+
+it('preserves the initial offset before an annotated product in slide labels',()=>{
+  expect(auditSlideArithmetic('Xe B: mốc 60 + đi 40×2 = 140 km').checks).toMatchObject([{computed:140,ok:true}]);
+  expect(auditSlideArithmetic('Mốc 30 + đi thêm 15 × 3 = 45 km').checks).toMatchObject([{computed:75,ok:false}]);
+  expect(auditSlideArithmetic('Mốc 60. Đi 40×2 = 140 km').issues).toHaveLength(1);
 });

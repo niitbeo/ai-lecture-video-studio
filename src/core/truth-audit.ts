@@ -1,3 +1,4 @@
+import {decimalPointNotation,readLessonNumber} from './lesson-number';
 import {isGroundingDocument, excerptOccursInSource} from './source-grounding';
 import {scopeSourceAssets, sourceClaimIssues} from './source-validation';
 import {isSingleStageSimulation} from './video-dsl';
@@ -112,9 +113,17 @@ export function auditSlideArithmetic(visibleText: string): {
   const issues: TruthAuditIssue[] = [];
   if (!visibleText || visibleText.trim().length < 5) return { checks, issues };
 
+  // A short verb may annotate a whole term in a diagram label. Keep
+  // its sign and starting value so the binary check cannot take only
+  // the trailing product. Leave free prose and standalone claims intact.
+  // Preserve the multiplicity of identical rectangular parts. Require an
+  // explicit area unit and a complete product, not a nearby page/step number.
   const normalized = visibleText
-    .replace(/\u00a0/g, ' ')
     .replace(/&times;/gi, '×')
+    .replace(/(\d+)\s+(?:dải|đoạn|tấm|ô|mảnh|hình chữ nhật|lô|miếng|thửa|tầng)(?:\s+(?:dài|ngắn|rộng|rút|còn lại|kích thước|giống nhau|mỗi tấm)){0,2}\s+(\d+(?:[.,]\d+)?)\s*(cm|mm|m)?\s*[×*]\s*(\d+(?:[.,]\d+)?)\s*(cm|mm|m)\s*(?:=|:)\s*(\d+(?:[.,]\d+)?)\s*(cm|mm|m)²/giu,
+      (raw,count,a,u,b,v,total,w)=>v===w&&(!u||u===v)?count+' × '+a+' × '+b+' = '+total+' '+w+'²':raw)
+    .replace(/(\d[\d.,]*\s*\+)\s*(?:đi(?: thêm| được)?|thêm|tăng thêm)\s+(?=\d[\d.,]*\s*[×*]\s*\d[\d.,]*\s*=)/giu, '$1 ')
+    .replace(/\u00a0/g, ' ')
     .replace(/&divide;/gi, '÷')
     .replace(/&minus;/gi, '−');
 
@@ -126,23 +135,33 @@ export function auditSlideArithmetic(visibleText: string): {
     'g',
   );
 
+  // Keep arithmetic in sync with spoken and diagram checks. A standalone
+  // number elsewhere (for example, a ledger entry) has its own context.
+  function reader(values:string[]) {
+    const decimal=decimalPointNotation(normalized,values);
+    return (token:string)=>{
+      const n=readLessonNumber(token.trim(),decimal);
+      return Number.isFinite(n) ? n : null;
+    };
+  }
   const seenExprs = new Set<string>();
   // A binary matcher must not validate just the tail of a moment balance
   // or an invoice. Evaluate scalar sums/differences of products first.
   const product = numPat + '(?:\\s*[×*]\\s*' + numPat + ')*';
   const chain = new RegExp(
-    '(^|[\\s(\\[,:;])(' + product + '(?:\\s*[+−-]\\s*' + product + ')+)\\s*=\\s*([−-]?' + numPat + ')(?![\\d.,]\\d|\\d|\\s*[+−×*÷/^=-])', 'g');
+    '(^|[\\s(\\[,:;])(' + product + '(?:\\s*[+−-]\\s*' + product + ')*)\\s*=\\s*([−-]?' + numPat + ')(?![\\d.,]\\d|\\d|\\s*[+−×*÷/^=-])', 'g');
   for (const match of normalized.matchAll(chain)) {
     const lhs = match[2];
-    if (!/[×*]/.test(lhs) && lhs.split(/[+−-]/).length < 3) continue;
+    if (lhs.split(/[×*+−-]/).length < 3) continue;
     if (/[+−×*÷/^=-]\s*$/.test(normalized.slice(0,match.index))) continue;
+    const read = reader([...(lhs.match(/[\d.,]+/g) ?? []), match[3]]);
     const terms = lhs.split(/([+−-])/);
     let value = 0;
     for (let i=0;i<terms.length;i+=2) {
-      const factors = terms[i].split(/[×*]/).map(t=>parseNumberToken(t) ?? NaN);
+      const factors = terms[i].split(/[×*]/).map(t=>read(t) ?? NaN);
       value += (i === 0 || terms[i-1] === '+' ? 1 : -1) * factors.reduce((a,b)=>a*b,1);
     }
-    const stated = parseNumberToken(match[3]);
+    const stated = read(match[3]);
     const expr = match[0].trim();
     if (!Number.isFinite(value) || stated === null || seenExprs.has(expr)) continue;
     seenExprs.add(expr);
@@ -178,9 +197,10 @@ export function auditSlideArithmetic(visibleText: string): {
     if (op === '-' && !/\s-\s/.test(m[0])) continue;
     // Skip `/` fractions like `1/2 = 0.5` only? Actually `1/2 = 0.5` IS valid arithmetic! Only skip dates `12/05` (which lack `=`)
 
-    const aVal = parseNumberToken(aRaw);
-    const bVal = parseNumberToken(bRaw);
-    const rhsVal = parseNumberToken(rhsRaw);
+    const read = reader([aRaw,bRaw,rhsRaw]);
+    const aVal = read(aRaw);
+    const bVal = read(bRaw);
+    const rhsVal = read(rhsRaw);
     if (aVal === null || bVal === null || rhsVal === null) continue;
     if ((op === '/' || op === '÷') && bVal === 0) continue;
 
@@ -251,7 +271,16 @@ export function auditSlideArithmetic(visibleText: string): {
     const converted = lengthResult ? candidates[1]/sR : lengthRatio ? candidates[1]*(rIsPct?100:1) : undefined;
     const targets = converted===undefined ? [rhsVal,rhsScaled] : [rhsVal];
     const ok = (converted===undefined ? candidates : [converted]).some((c) =>
-      targets.some((t) => c === t || (c !== 0 && t !== 0 && Math.abs(c - t) <= Math.abs(c) * 0.025)),
+      targets.some((t) => {
+        if(c===t)return true;
+        // Exact integer arithmetic never needs a percentage allowance.
+        if(Number.isInteger(c) && Number.isInteger(t))return false;
+        if(c===0||t===0)return false;
+        const places=rhsRaw.split(/[.,]/).at(-1)?.length ?? 0;
+        const digits=Number.isInteger(rhsVal)?0:places;
+        const halfStep=0.5*10**(-digits)*(t===rhsVal?1:Math.abs(t/rhsVal));
+        return Math.abs(c-t)<=Math.min(Math.abs(c)*0.025,halfStep)+Number.EPSILON*Math.abs(c)*4;
+      }),
     );
     const primaryExpected = converted ?? (
       sR !== 1 && sA !== 1 && (op === '×' || op === '*' || op === '+' || op === '-' || op === '−')

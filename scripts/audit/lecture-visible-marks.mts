@@ -1,3 +1,4 @@
+import {waitForLectureFrame} from './lecture-frame-ready.mts';
 /**
  * Run against offline Studio exports, e.g.
  * node --import tsx scripts/audit/lecture-visible-marks.mts exports/demo/01.html
@@ -31,11 +32,17 @@ async function inspect(browser: Browser, file: string, portrait: boolean) {
       const frame = await (await active.elementHandle())?.contentFrame();
       if (!frame || !await active.evaluate(node => node.style.zIndex === '3'))
         throw Error('Inactive layer ' + i);
+      await waitForLectureFrame(frame,portrait);
       const marks = await frame.evaluate(async () => {
         const api = window as unknown as { __seek: (t: number) => void };
         const samples = [];
         for (const phase of [.42, .86, .98]) {
           api.__seek(phase);
+          await document.fonts.ready;
+          const pending=document.getAnimations().filter(a=>a instanceof CSSTransition&&a.playState==='running');
+          if(pending.length)await Promise.race([
+            Promise.allSettled(pending.map(a=>a.finished)),new Promise(r=>setTimeout(r,500))
+          ]);
           await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
           let outside = 0, partial = 0, total = 0;
           const caseChanges = new Set<string>();

@@ -16,7 +16,7 @@ function hasValidMargin(text:string) {
 }
 
 export function asksForFreeBody(topic:string) {
-  return /giải phóng liên kết|thay (?:các )?(?:gối|liên kết) bằng|sơ đồ lực tự do|free.body diagram/iu.test(topic)
+  return /giải phóng liên kết|thay (?:các )?(?:gối|liên kết) bằng|sơ đồ (?:lực|vật(?: thể)?) tự do|free.body diagram/iu.test(topic)
     && !/tính (?:giá trị |độ lớn )?(?:các )?phản lực|giải hệ phương trình/iu.test(topic);
 }
 
@@ -93,13 +93,36 @@ export function selectSubjectModels(scene:string, brief:string){
 /** The opening may be a custom illustration, but a countable collection is
  * evidence. A magnified duplicate beside it would change the answer. */
 export function stickGroups(source:string, scene:string):number[] {
-  if (!/que tính|que rời|bó que/iu.test(scene)) return [];
+  if (!/que tính|que rời|bó que|que (?:ở )?hàng đơn vị/iu.test(scene)) return [];
   const groups=(s:string)=>Array.from(s.matchAll(/(?<![\d.,-])(\d)\s*bó(?![\p{L}])(?:(?!\d+\s*bó)[^.!?;\n]){0,180}?(?<![\d.,-])(\d)\s*que rời/giu),
     m=>Number(m[1])*10+Number(m[2]));
   const totals=groups(source);
   if (!totals.length || totals.length>3) return [];
-  const visible=groups(scene);
-  if (visible.length===totals.length && visible.every(v=>totals.includes(v))) return totals;
+  const visible=groups(scene.replace(/(\d)\s+que\s+(?:ở\s+)?hàng đơn vị/giu,'$1 que rời'));
+  if (visible.length===totals.length &&
+      [...visible].sort().join(',')===[...totals].sort().join(',')) return totals;
+  // A close-up has exactly one group, even if the opening showed several.
+  const unique=[...new Set(visible)];
+  if(unique.length===1&&totals.filter(v=>v===unique[0]).length===1&&
+     !/so sánh|đối chiếu|cả hai|nhiều hơn|ít hơn/iu.test(scene)&&
+     !totals.some(v=>v!==unique[0]&&new RegExp('\\b'+v+'\\b').test(scene)))return unique;
   const names=scene.match(/\b\d{2}\b/gu)?.map(Number) ?? [];
   return totals.every(v=>names.includes(v)) && /so sánh|đối chiếu/iu.test(scene) ? totals : [];
+}
+
+// A borrowing demonstration needs both source collections. The narration
+// can name only the remainder, which is not the initial state of either set.
+export function stickRegrouping(source:string,speech:string){
+  if(!/mỗi bó (?:có |gồm )?10 que/iu.test(source)||
+    !/(?:bỏ|bớt|cất|loại) (?:đi |chung |bớt )?\d+ bó/iu.test(speech)||
+    !/(?:tách|tháo|mở|đổi) (?:một |1 )?bó/iu.test(speech))return;
+  const totals=stickGroups(source,source);
+  if(totals.length!==2)return;
+  const [lo,hi]=[...totals].sort((a,b)=>a-b);
+  const common=Math.floor(lo/10);
+  if(!common||!(lo%10)||Math.floor(hi/10)!==common+1)return;
+  const removed=speech.match(/(?:bỏ|bớt|cất|loại) (?:đi |chung |bớt )?(\d+) bó/iu);
+  const difference=speech.match(/(?:dư|hơn) (\d+) que/iu);
+  if(Number(removed?.[1])!==common||difference&&Number(difference[1])!==hi-lo)return;
+  return {totals,common,paired:lo%10,difference:hi-lo};
 }

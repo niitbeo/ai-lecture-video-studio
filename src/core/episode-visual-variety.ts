@@ -6,6 +6,7 @@ import {supportsBodeModel} from './bode-source';
 import {DIGITAL_TIMING_TOPIC} from './wave-timing-source';
 import {classifyPhysicalVsConceptualTopic} from './physical-topic-router';
 import {visualRequirement} from './visual-semantics';
+import {lessonProgram} from './lesson-program';
 import { teachingSceneContent, hasCadFileModel, namedSortAlgorithm, hasExplicitSurfaceEquation, planTeachingDesign, subjectEngineAllowed, isPrecisionSubjectEngine, observeTeachingOutput, type TeachingDesign } from './teaching-design';
 import { fingerprintH5Composition, compositionSimilarity, continuitySource, continuityGroup, teachingPurpose, type CompositionFingerprint } from './visual-composition';
 import type { SceneDslTemplateId } from '@/core/scene-dsl-compiler';
@@ -1549,6 +1550,8 @@ function pickPreferredRescueTemplate(
 
 export interface EpisodeVarietyOptions {
   priorTeachingOperations?: string[];
+  /** Match the playback contract before assigning engines and reservations. */
+  disableInteractiveControls?: boolean;
   priorCompositions?: Array<{beatId:string;fingerprint:CompositionFingerprint}>;
   priorScenes?: Array<{beatId:string;html:string;continuation?:boolean}>;
   /** Persisted palette wins over ordinal-dependent prompt mood. */
@@ -1665,6 +1668,7 @@ export function planEpisodeVisualVariety(
   extraUsedDslTemplates: string[] = [],
   opts?: EpisodeVarietyOptions,
 ): BeatVarietyPlan[] {
+  const program=opts?.lessonPrompt ? lessonProgram(opts.lessonPrompt,beats) : undefined;
   const forbidTechBoxes = Boolean(opts?.forbidTechBoxes);
   const explicitBeatPackId = beats.find((b) => b.visualPlan?.domainPackId)?.visualPlan?.domainPackId;
   const hasExplicitSkillPackScope = Boolean(
@@ -2956,6 +2960,28 @@ export function planEpisodeVisualVariety(
       candidates=freshCandidates;
     }
     const design = planTeachingDesign(beats[i], i, beats.length, candidates, episodeOrdinal, opts?.priorTeachingOperations);
+    if(opts?.disableInteractiveControls && design.interaction!=='none'){
+      design.interaction='none';
+      design.directiveVi=design.directiveVi.replace(/TƯƠNG TÁC THẬT \([^)]*\):[^\n]*/g,'Trình diễn theo lời giảng, không yêu cầu thao tác.');
+    }
+    const shot=program?.shots[i];
+    if(program&&!shot)design.directiveVi+=' '+program.directions[i].actions.map(a=>a.instruction).join(' ');
+    if(shot && !source && !beats[i].sourceExcerpt && design.interaction==='none' &&
+       beats[i].visualMode!=='image-focus' && beats[i].visualMode!=='title-card' &&
+       (shot.engine==='custom-svg-metaphor'||allowed(shot.engine))){
+      design.engine=shot.engine;
+      if(shot.sequence && shot.engine==='custom-svg-metaphor'){
+        // A solved sequence supersedes keyword guesses, e.g. “đơn luồng”
+        // in a FIFO safety check does not describe a network transfer.
+        design.model={
+          operation:'execute-sequence',representation:shot.view,motion:'reveal-in-order',
+          roles:shot.sequence.actions.map((_,i)=>'action-'+(i+1)),
+          instruction:'Hiện đúng thứ tự thao tác, giữ nhãn và kết quả trong cùng một lớp.',
+        };
+      }
+      design.preserveModel=true;
+      design.directiveVi='Dựng đúng quan hệ từ dữ kiện đã xác minh. Dạng hình '+shot.view+'. Không đổi mô hình để chạy theo số lượng thư viện.';
+    }
     if(!source && episodeIsForeignLang && !design.engine && rawCandidates.some(c=>c.startsWith('LangViz.')) && !candidates.some(c=>c.startsWith('LangViz.'))){
       design.engine='custom-svg-metaphor';
       design.preserveModel=true;

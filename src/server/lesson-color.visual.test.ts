@@ -51,3 +51,70 @@ test.skipIf(process.env.H5_VISUAL_REGRESSION !== '1')('WCAG shows the same capti
     }
   } finally { await browser.close(); }
 }, 20000);
+
+test.skipIf(process.env.H5_VISUAL_REGRESSION!=='1')('pairs actual rendered colors with named labels and keeps measurement separate from hierarchy',async()=>{
+  const {compileLessonScene}=await import('./lesson-scene');
+  const {teachingComposition}=await import('./lesson-composition');
+  const {readFileSync}=await import('node:fs');
+  const plugin=readFileSync('public/vendor/design-viz.js','utf8').replaceAll('</script','<\\/script');
+  const browser=await chromium.launch({channel:'chrome'});
+  const render=(title:string,narration:string,openingEngine?:string)=>compileLessonScene(JSON.stringify({
+    steps:['Chọn chữ','Đối chiếu','Kết quả'],
+  }),{lessonPrompt:'So sánh tương phản chữ trên nền trắng, tiêu đề đen và chú thích xám #777777.',
+    beat:{title,narration},openingEngine,disableInteractiveControls:true} as import('./h5-generator').GenerateH5Input);
+  try{
+    const page=await browser.newPage({offline:true});
+    const errors:string[]=[];
+    page.on('pageerror',e=>errors.push(e.message));
+    for(const [width,height] of [[960,540],[540,960]]){
+      await page.setViewportSize({width,height});
+      const paired=render('Cùng cỡ chữ','Hai dòng mẫu cùng ghi Ngày hội, chỉ thay màu chữ #000000 và #777777.','DesignViz.wcagContrast');
+      await page.setContent(paired.replace('<head>',()=>'<head><script>'+plugin+'</script>'));
+      await page.evaluate('window.__seek(.95)');
+      const cards=await page.locator('[data-wcag-specimen]').evaluateAll(nodes=>nodes.map(n=>({
+        text:n.textContent,fg:getComputedStyle(n).color,label:n.nextElementSibling?.textContent
+      })));
+      expect(cards.map(s=>s.text)).toEqual(['Ngày hội','Ngày hội']);
+      expect(cards[1].fg).toEqual('rgb(119, 119, 119)');
+      expect(cards[1].label).toContain('Chữ #777777Nền #FFFFFF');
+      const modes=new Set<string|undefined>();
+      for(const html of [
+        render('Phân cấp chữ','Tiêu đề đen lớn hơn, chú thích #666666 nhỏ hơn.'),
+        render('Làm đậm chú thích','Thay #777777 bằng #666666.'),
+      ]){
+        await page.setContent(html);
+        await page.evaluate('window.__seek(.95)');
+        modes.add(await page.evaluate(teachingComposition));
+      }
+      expect(modes).toEqual(new Set(['type:hierarchy-rulers','type:contrast-scale']));
+    }
+    expect(errors).toEqual([]);
+  }finally{await browser.close()}
+},30000);
+
+test.skipIf(process.env.H5_VISUAL_REGRESSION!=='1')('fits a saved three-colour proof on a phone without empty columns or a new draw',async()=>{
+  const {compileLessonScene}=await import('./lesson-scene');
+  const html=compileLessonScene(JSON.stringify({steps:['Mẫu gốc','Đổi màu','Giữ tiêu đề']}),
+    {lessonPrompt:'Tương phản chữ trên nền trắng.',beatIndex:5,
+     beat:{title:'Kiểm chứng ba màu',narration:'So sánh ba mẫu màu #000000, #DDDDDD và #666666.'},
+     disableInteractiveControls:true} as import('./h5-generator').GenerateH5Input);
+  expect(html).toContain('class="proof-samples sample-5"');
+  const browser=await chromium.launch({channel:'chrome'});
+  try{
+    const page=await browser.newPage({offline:true,viewport:{width:540,height:960}});
+    await page.setContent(applyThemeToH5Html(html,undefined,{aspectRatio:'9:16'}));
+    await page.evaluate('window.__seek(.95)');
+    const rects=await page.locator('[data-wcag-specimen]').evaluateAll(els=>els.map(el=>{
+      const r=el.getBoundingClientRect();
+      return {left:r.left,right:r.right,y:r.y,bottom:r.bottom};
+    }));
+    expect(rects).toHaveLength(3);
+    const [top,a,b]=rects;
+    expect(a.y).toBeGreaterThan(top.bottom);
+    expect(b.y).toBeCloseTo(a.y,0);
+    expect(a.right).toBeLessThan(b.left);
+    expect(b.right-a.left).toBeGreaterThan(540*.75);
+    expect(b.bottom-top.y).toBeGreaterThan(960*.18);
+    expect(b.bottom).toBeLessThan(960);
+  }finally{await browser.close()}
+},30000);

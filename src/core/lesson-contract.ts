@@ -1,6 +1,6 @@
 import {scopeErrors,incompleteTen} from './lesson-checks';
 import {factConflicts} from './lesson-evidence';
-import {calculationBrief,lessonCalculations} from './lesson-calculations';
+import {calculationBrief} from './lesson-calculations';
 import {observationLabelIssue} from './observation-labels';
 import { needsTypeSpecimens, specimenDirection, typeSpecimenIssue } from './contrast-presentation';
 import { isPrimaryMath } from './primary-math';
@@ -41,7 +41,7 @@ export function lessonConstraints(subject: string, brief: string): string {
   if (/hòa vốn|hoà vốn|định phí|biến phí/i.test(text)) rules.push('Kinh tế: xác định số dư đảm phí, đơn vị và kỳ tính. Đồ thị phải có trục và giao điểm thật. Hòa vốn kế toán không phải điều kiện đóng/mở xưởng. Không kết luận sản xuất khi thiếu chi phí tránh được và phương án khác.');
   if (/revpar|doanh thu phòng/i.test(text)) rules.push('Khách sạn: nêu rõ mẫu số khi giải thích từng chỉ tiêu. ADR theo phòng bán, RevPAR theo toàn bộ phòng khả dụng, gồm cả phòng trống.');
   if (/giao tử|phép lai|alen\b|kiểu gen/i.test(text)) rules.push('Di truyền: thống nhất thế hệ từ đầu bài, gắn alen cho giao tử và kiểu hình cho cơ thể. Dùng bảng lai hoặc đường phân ly. Xác suất lý thuyết không đảm bảo kết quả từng mẫu.');
-  if (/khảo sát|chọn mẫu|tự nguyện/i.test(text)) rules.push('Khảo sát: mẫu số đúng từng nhóm. Tự nguyện tham gia chỉ nói về quyền trả lời. Không suy ra không kiểm soát được người được mời. Nguy cơ thiên lệch không chứng minh mức hay chiều thiên lệch. Phân biệt tỷ lệ tham gia trên tổng thể và tỷ lệ phản hồi trên số được mời. Nếu chưa rõ ai được mời, gọi phần còn lại là chưa có dữ liệu. Không gắn nhãn chắc chắn đại diện hay không đại diện chỉ từ phương pháp lấy mẫu. Phân biệt giả thuyết với kết quả quan sát. Nếu chưa có dữ liệu nhóm không trả lời, chỉ nêu nguy cơ và không mặc định nhóm nào phản hồi nhiều hơn.');
+  if (/khảo sát|chọn mẫu|tự nguyện/i.test(text)) rules.push('Khảo sát: mẫu số đúng từng nhóm. Tự nguyện tham gia chỉ nói về quyền trả lời. Nếu chưa biết cách mời, gọi họ là nhóm người trả lời tự nguyện. Chỉ nêu nguy cơ tự chọn, không kết luận quy trình lấy mẫu là tự chọn. Không suy ra không kiểm soát được người được mời. Nguy cơ thiên lệch không chứng minh mức hay chiều thiên lệch. Phân biệt tỷ lệ tham gia trên tổng thể và tỷ lệ phản hồi trên số được mời. Nếu chưa rõ ai được mời, gọi phần còn lại là chưa có dữ liệu. Không gắn nhãn chắc chắn đại diện hay không đại diện chỉ từ phương pháp lấy mẫu. Phân biệt giả thuyết với kết quả quan sát. Nếu chưa có dữ liệu nhóm không trả lời, chỉ nêu nguy cơ và không mặc định nhóm nào phản hồi nhiều hơn.');
   if (/hồi ký|nhật ký|sử liệu|tư liệu lịch sử/i.test(text)) rules.push('Sử liệu: khi dựng trục năm dùng EditorialViz.timeline với year dạng số và proportional:true. Các nhãn +N năm giữa hai mốc kề phải đúng hiệu hai năm đó. Nếu dùng gốc khác thì ghi rõ năm gốc và nối đúng hai đầu. Tách ngày ghi và ngày sự kiện. Không mặc định nguồn gần sự kiện đáng tin hơn, nhiều chi tiết hơn hoặc hai nguồn độc lập. Nêu nguy cơ và khả năng với từ có thể khi dữ kiện chưa xác nhận. Phân biệt thứ tự với nhân quả, hồ sơ giả định với dữ kiện có thật.');
   if (/vận tốc|chuyển động thẳng/i.test(text)) rules.push('Động học: chọn gốc tọa độ và thời gian thống nhất, thể hiện vị trí đồng thời, kiểm tra giao điểm từ phương trình. Giới hạn kết luận trong mô hình đề bài.');
   if (/tam giác|đường chéo|vuông góc/i.test(text)) rules.push('Hình học: dựng đúng cạnh, ký hiệu và góc. Khi đề không đặt tên cạnh đáy hình hộp chữ nhật, mọi cảnh dùng đáy ABCD với AB là kích thước thứ nhất trong đề, BC là kích thước thứ hai, chiều cao CC′. Ghi trực tiếp tên cạnh cùng số đo. Không đổi tên hay tráo số đo khi chuyển từ hình khối sang hình phẳng. Nêu giả thiết cần để áp dụng định lý. Phân biệt không đủ giả thiết và định lý sai.');
@@ -103,7 +103,10 @@ function codeIssues(html:string, context:string): string[] {
   return issues;
 }
 
-export function lessonIssues(source:string, title:string, html:string):string[] {
+import {unsupportedComplement,traceIssues} from './lesson/obligations';
+import {quotationIssues} from './lesson/evidence';
+
+export function lessonIssues(source:string, title:string, html:string,narration=""):string[] {
   if (!html) return [];
   const context=(title+' '+source).normalize('NFC');
   const issues=codeIssues(html,context);
@@ -112,7 +115,11 @@ export function lessonIssues(source:string, title:string, html:string):string[] 
       if(incompleteTen(svg))issues.push('Hình bó chục không có đủ đúng 10 que riêng biệt. Đếm lại từng vị trí, để phần dư ngoài bó.');
   }
   const visible=html.replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1>/gi,' ').replace(/<[^>]+>/g,' ').replace(/\s+/g,' ');
-  if(/khảo sát|chọn mẫu|điều tra/iu.test(source))issues.push(...factConflicts(source,[visible]));
+  issues.push(...quotationIssues(source,visible),...unsupportedComplement(source,[visible]),...traceIssues(source,narration,html));
+  // Check each label independently. Concatenating adjacent nodes can
+  // turn two unrelated amounts into an apparent equation.
+  const textNodes=html.replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1>/gi,'').split(/<[^>]+>/).map(t=>t.trim()).filter(Boolean);
+  issues.push(...factConflicts(source,/khảo sát|chọn mẫu|điều tra/iu.test(source)?[visible,...textNodes]:textNodes));
   if (/trục (?:năm|thời gian)|khoảng cách (?:tỷ lệ|theo năm)/iu.test(title) &&
       /WhiteboardViz\.conceptPin\s*\(/u.test(html) && !/EditorialViz\.timeline\s*\(/u.test(html))
     issues.push('Sơ đồ phân nhánh không thể hiện trục thời gian. Dùng EditorialViz.timeline với năm dạng số và khoảng cách tỷ lệ.');
@@ -187,16 +194,7 @@ export function lessonIssues(source:string, title:string, html:string):string[] 
 
 /** Only flag contradictions for which there is an identifiable source or a missing qualification. */
 export function narrationIssues(brief:string, lines:string[]) {
-  const errors = new Set<string>([...scopeErrors(lines),...factConflicts(brief,lines)]);
-  const {values}=lessonCalculations(brief);
-  if(values.adr!=null)for (const line of lines){
-    if(/(?:không phải|ví dụ sai|giả sử|nếu|nhầm|sai|thay đổi)/iu.test(line))continue;
-    for(const match of line.matchAll(/\b(ADR|RevPAR)\s*(?:là|bằng|=|:|đạt)\s*(\d{1,3}(?:[. ]\d{3})+|\d+)\s*(nghìn |ngàn |triệu )?đồng/giu)){
-      const expected=values[match[1].toLowerCase()];
-      const stated=Number(match[2].replace(/[. ]/g,''))*(match[3]?/triệu/i.test(match[3])?1e6:1000:1);
-      if(Math.round(expected)!==stated)errors.add(match[1]+' không khớp mẫu số của đề. Kết quả tính theo đồng là '+expected+'.');
-    }
-  }
+  const errors = new Set<string>([...scopeErrors(lines),...unsupportedComplement(brief,lines),...factConflicts(brief,lines)]);
   // Only infer a unit threshold when the exercise gives a single set
   // of costs and a selling price in the same currency.
   const money = (key:string) => {

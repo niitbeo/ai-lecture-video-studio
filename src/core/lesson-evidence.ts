@@ -1,4 +1,8 @@
+import {relationConflicts} from './lesson-relations';
+import {claimConflicts} from './lesson-claims';
+import {numericLiteral,readLessonNumber,decimalPointNotation} from './lesson-number';
 import {lessonCalculations} from './lesson-calculations';
+import {physicalUnit} from './lesson-facts';
 import {readBoxDimensions} from './box-diagonal';
 
 
@@ -22,27 +26,111 @@ export function stickIdentity(total:number,source:string,spoken:readonly string[
 const number=(s:string)=>Number(s.replace('−','-').replace(',','.'));
 const example=/giả sử|nếu |ví dụ sai|hiểu nhầm|không phải|chưa đúng|sai[: ]|tránh|không nên|giả định|incorrect|wrong|(?:^|\s)not\s/i;
 
+// Parse only an entire numeric assertion. Never treat the tail of a sum,
+// a fragment of prose or a symbolic expression as a standalone calculation.
+function invalidEquation(source:string,clause:string){
+  if(!clause.includes('=')||clause.length>256)return false;
+  const equation=clause.trim().replace(/^[\p{L}\s]{1,30}[:=]\s*/u,'').split('=');
+  if(equation.length!==2||!/[+×*÷/−-]/.test(equation[0]))return false;
+  const answer=new RegExp('^\\s*([−-]?'+numericLiteral+')\\s*(%|[\\p{L}²³]+)?\\s*$','u').exec(equation[1]);
+  if(!answer)return false;
+  const expr=equation[0].replaceAll('−','-');
+  const tokens=expr.match(new RegExp(numericLiteral+'|[()+×*÷/-]','gu'));
+  if(!tokens||tokens.length>80||tokens.join('')!==expr.replace(/\s/gu,''))return false;
+  const decimal=decimalPointNotation(source,[...tokens.filter(t=>/^\d/.test(t)),answer[1]]);
+  let i=0;
+  function factor():number {
+    const token=tokens![i++];
+    if(token==='('){
+      const n=sum();
+      if(tokens![i++]!==')')throw Error();
+      return n;
+    }
+    if(token==='-')return -factor();
+    if(!/^\d/.test(token))throw Error();
+    return readLessonNumber(token,decimal);
+  }
+  function product(){
+    let n=factor();
+    while(['*','×','/','÷'].includes(tokens![i])){
+      const op=tokens![i++],b=factor();
+      n=op==='*'||op==='×'?n*b:n/b;
+      if(!Number.isFinite(n))return NaN;
+    }
+    return n;
+  }
+  function sum(){
+    let n=product();
+    while(['+','-'].includes(tokens![i])){
+      const op=tokens![i++];
+      n+=op==='+'?product():-product();
+    }
+    return n;
+  }
+  let result:number;
+  try{result=sum()}catch{return false}
+  if(i!==tokens.length)return false;
+  if(answer[2]==='%'){
+    // 3/4 = 75%, but 3/4 × 100 = 75% is the conventional
+    // classroom presentation. Other percent conventions are ambiguous.
+    if(!/[÷/]/.test(expr))return false;
+    if(!/[×*]\s*100\b|\b100\s*[×*]/u.test(expr))result*=100;
+    if(/^\s*\d+\s*\/\s*\d+\s*$/u.test(expr)&&!/^[-−]/.test(answer[1]))return false; // checked below
+  }
+  const actual=readLessonNumber(answer[1],decimal);
+  const fractionalDigits=answer[1].split(decimal?'.':',')[1]?.length??0;
+  const tolerance=answer[2]==='%'&&!Number.isInteger(result) ? .5*10**-fractionalDigits : 0;
+  return !Number.isFinite(result)||!Number.isFinite(actual)||Math.abs(result-actual)>tolerance+1e-9;
+}
+
 // Only compare explicit assertions with independently identified quantities.
 export function factConflicts(source:string,lines:readonly string[]){
-  const {values:v}=lessonCalculations(source);
-  const unit=readBoxDimensions(source)?.unit;
-  const errors=new Set<string>();
+  // A named diagonal can be requested in the narration, even when
+  // the source supplies only the dimensions of the rectangular box.
+  const context=lines.some(l=>/đường chéo|\bAC[′']/iu.test(l))?source+' Đường chéo.':source;
+  const {values:v}=lessonCalculations(context);
+  const unit=readBoxDimensions(context)?.unit;
+  const errors=new Set<string>([...claimConflicts(source,lines,v),...relationConflicts(source,lines)]);
   const checks:[string,string,string][]=[
-    ['tỷ lệ (?:tham gia|phản hồi|trả lời)(?: trong toàn khoa)?','responsePct','%|phần trăm'],
+    ['tỷ lệ (?:tham gia|trả lời) trong toàn khoa','respondentSharePct','%|phần trăm'],
     ['I[₁1]','i1','A'],['I[₂2]','i2','A'],['(?:I|dòng điện) (?:tổng|toàn mạch)','current','A'],
     ['R(?:ₜđ|tđ)|điện trở tương đương','resistance','Ω|ôm'],
     ['A[_ ]?y|V[_ ]?A','Ay','kN'],['B[_ ]?y|V[_ ]?B','By','kN'],
+    ['I|I_?tổng|dòng tổng','current','A'],
+    ['U[₁1₂2]|điện áp|hiệu điện thế','volts','V'],
+    ['R[₁1]','r1','Ω'],['R[₂2]','r2','Ω'],
     ['tốc độ thu hẹp','closingSpeed','km/h'],
     ['diện tích (?:thực tế|thật)','areaM2','m²|m2'],['công suất phòng','occPct','%'],
     ['điểm h[oò][aà] vốn','breakEven','sản phẩm'],
   ];
   if(unit)checks.push(['đường chéo đáy|AC','baseDiagonal',unit],['đường chéo không gian|AC[′\']','spaceDiagonal',unit]);
-  for(const line of lines)for(const clause of line.normalize('NFC').split(/(?:[!;\n]|\.(?!\d))/)){
+  for(const line of lines)for(const part of line.normalize('NFC').split(/(?:[!;\n]|\.(?!\d))/)){
+    // In "U₁ trên R₁ = …", R₁ is the object of the measurement, not
+    // the quantity asserted. Validate the named voltage/current instead.
+    const clause=part.replace(/(U[₁1₂2]|I[₁1₂2]|điện áp|hiệu điện thế)\s+(?:trên|qua|hai đầu|ở hai đầu)\s+R([₁1₂2])(?=\s*(?:[=:]|là|bằng|đạt))/giu,
+      (_,term:string,index:string)=>{
+        if(/^I/iu.test(term)&&/[1₁]/u.test(term)!==/[1₁]/u.test(index))
+          errors.add('Ký hiệu dòng điện không cùng nhánh với điện trở.');
+        return term;
+      });
     if(example.test(clause)||clause.includes('?')||clause.trim().endsWith('sai'))continue;
     if(/tương phản|sRGB|#[a-f0-9]{6}|WCAG/iu.test(source) &&
       /phản xạ\s+(?:khoảng |tới |đến |gần |được )*\d+(?:[,.]\d+)?\s*(?:%|phần trăm)\s*(?:lượng )?ánh sáng/iu.test(clause) &&
       !/không (?:có nghĩa là |thể nói )?phản xạ|hệ số phản xạ|đo thực nghiệm/i.test(clause))
       errors.add('Độ chói tương đối sRGB không cho biết phần trăm ánh sáng phản xạ của vật liệu.');
+    if(v.respondents && /t[ỷỉ] lệ (?:phản hồi|trả lời)\s*(?:=|:|là|đạt|bằng)?\s*\d+(?:[.,]\d+)?\s*(?:%|phần trăm)/iu.test(clause) &&
+      !/(?:mời|gửi cho)\s+(?:(?:toàn bộ|cả)\s+)?\d+|\d+\s+(?:sinh viên|người) (?:được|nhận lời) mời/iu.test(source) &&
+      !/không (?:thể |được )?(?:gọi|nói|tính|kết luận)|chưa (?:thể|biết)/iu.test(clause))
+      errors.add('Thiếu số người được mời để tính tỷ lệ phản hồi. Chỉ biết phần người trả lời trong toàn bộ nhóm.');
+    if(v.respondents&&!/không (?:thể|được|có nghĩa|suy|kết luận)|chưa (?:thể|biết|đủ|có)|sai khi|thiếu (?:dữ liệu|căn cứ)|không suy rộng/iu.test(clause)){
+      for(const m of clause.matchAll(/(\d+(?:[.,]\d+)?)\s*(?:%|phần trăm)\s*(?:số |trong (?:số |nhóm )?)?(người (?:đã )?trả lời|(?:sinh viên )?(?:toàn khoa|cả khoa))\s+(?:cho biết )?thích/giu)){
+        const scope=m[2];
+        if(!/^người/iu.test(scope)&&v.respondents!==v.population)
+          errors.add('Không suy rộng sở thích của người trả lời ra toàn khoa khi chưa có dữ liệu cho cả khoa.');
+        else if(Math.abs(number(m[1])-v.samplePct)>.5*10**-(m[1].split(/[.,]/)[1]?.length??0)+1e-9)
+          errors.add('Tỷ lệ sở thích phải lấy số người thích chia cho số người trả lời.');
+      }
+    }
     // Keep the numerator and denominator together. Two percentages
     // can both occur in the source but refer to different populations.
     for(const m of clause.matchAll(/(?<![\d.,])(\d+)\s*(?:\/|trên|chia cho)\s*(\d+)(?:\s+(?:người|phiếu|sinh viên|phòng|mẫu))?\s*(?:[=:→]|(?:chỉ )?(?:đạt|bằng|là|chiếm|tương ứng|phản ánh|được|ra|cho kết quả))\s*(?:với\s*)?(\d+(?:[.,]\d+)?)\s*(?:%|phần trăm)/giu)){
@@ -70,22 +158,34 @@ export function factConflicts(source:string,lines:readonly string[]){
     }
     for(const [term,key,suffix] of checks){
       if(!Number.isFinite(v[key]))continue;
-      const matches=clause.matchAll(new RegExp('(?<![\\p{L}\\d])(?:'+term+')\\s*(?:=|là|bằng|đạt|:)\\s*([−-]?\\d+(?:[.,]\\d+)?)\\s*(?:'+suffix+')(?![\\p{L}\\d/])','giu'));
+      const expected=physicalUnit(suffix.split('|')[0]);
+      if(expected){
+        const named=new RegExp('(?<![\\p{L}\\d])(?:'+term+')\\s*(?:=|là|bằng|đạt|dài|:)\\s*([−-]?'+numericLiteral+')(?!\\d|[.,]\\d)','giu');
+        for(const m of clause.matchAll(named)){
+          const tail=clause.slice(m.index+m[0].length).trimStart();
+          const actual=physicalUnit(tail);
+          if(!actual||actual.symbol===expected.symbol||/[+\-−×*/÷]\s*$/u.test(clause.slice(0,m.index)))continue;
+          if(/^\s*(?:[+×/*÷−-]|cộng|trừ|nhân|chia)/iu.test(tail.slice(actual.symbol.length)))continue;
+          const converted=v[key]*expected.factor/actual.factor;
+          const decimal=decimalPointNotation(source,[m[1]]);
+          const digits=m[1].split(decimal?'.':',')[1]?.length??0;
+          const limit=Number.isInteger(converted)?1e-9:.5*10**-digits+1e-9;
+          if(actual.dimension!==expected.dimension||Math.abs(readLessonNumber(m[1],decimal)-converted)>limit)
+            errors.add(m[0].trim()+' '+actual.symbol+' không khớp đại lượng từ đề. Kiểm tra đơn vị và phép quy đổi từ '+v[key]+' '+expected.symbol+'.');
+        }
+      }
+      const matches=clause.matchAll(new RegExp('(?<![\\p{L}\\d])(?:'+term+')\\s*(?:=|là|bằng|đạt|dài|:)\\s*([−-]?\\d+(?:[.,]\\d+)?)\\s*(?:'+suffix+')(?![\\p{L}\\d/])','giu'));
       for(const m of matches){
         // The RHS belongs to the entire expression, not its last operand.
         if(/(?:[+\-−×*/]| cộng| trừ| nhân| chia)\s*$/iu.test(clause.slice(0,m.index)))continue;
+        if(/^\s*(?:[+×/*÷−-]|cộng|trừ|nhân|chia)/iu.test(clause.slice(m.index+m[0].length)))continue;
         const x=number(m[1]),precision=m[1].split(/[.,]/)[1]?.length??0;
         if(Math.abs(v[key]-x)>.5*10**-precision+1e-9)
           errors.add(m[0]+' khác kết quả tính từ đề ('+Number(v[key].toPrecision(7))+'). Kiểm tra đối tượng và đơn vị.');
       }
     }
-    const match=clause.match(/^\s*(?:[\p{L}\s]{0,30}[:=]\s*)?(-?\d+(?:[.,]\d+)?)\s*([+×*÷−-])\s*(-?\d+(?:[.,]\d+)?)\s*=\s*(-?\d+(?:[.,]\d+)?)\s*(?:[%\p{L}²³]+)?\s*$/u);
-    if(match){
-      const a=number(match[1]),b=number(match[3]),c=number(match[4]);
-      const result=match[2]==='+'?a+b:/[×*]/.test(match[2])?a*b:match[2]==='÷'?a/b:a-b;
-      if(!Number.isFinite(result)||Math.abs(result-c)>1e-9*Math.max(1,Math.abs(result)))
-        errors.add('Đẳng thức không đúng: '+match[0].trim()+'. Tính lại trước khi hiển thị.');
-    }
+    if(invalidEquation(source,clause))
+      errors.add('Đẳng thức không đúng: '+clause.trim()+'. Tính lại trước khi hiển thị.');
   }
   return [...errors];
 }
@@ -122,4 +222,22 @@ export function checkPlaneAngles(description:string,rows:unknown[][]){
     const cosine=((a[0]-b[0])*(c[0]-b[0])+(a[1]-b[1])*(c[1]-b[1]))/(distance(a,b)*distance(b,c));
     if(Math.abs(cosine)>.035)throw Error('Góc tại '+center+' không vuông như lời giảng. Dựng hai cạnh vuông góc bằng cùng một đỉnh.');
   }
+}
+
+// An equation may be split into individual SVG captions. Join only adjacent
+// centred tokens on the same baseline, never unrelated columns or axes.
+export function visualEquations(rows:unknown[][]) {
+  const labels=rows.filter(r=>r[0]==='text'&&Number.isFinite(r[1])&&Number.isFinite(r[2]));
+  const equations:string[]=[];
+  for(const mark of labels.filter(t=>String(t[3]).trim()==='=')){
+    const line=labels.filter(t=>Math.abs(Number(t[2])-Number(mark[2]))<5)
+      .sort((a,b)=>Number(a[1])-Number(b[1]));
+    const j=line.indexOf(mark);
+    if(j!==3||line.length!==5)continue;
+    const words=line.map(t=>String(t[3]).trim());
+    if(!/^[+−×÷*-]$/u.test(words[1])||!/^\d+(?:[.,]\d+)?$/u.test(words[0])||
+       !/^\d+(?:[.,]\d+)?$/u.test(words[2])||!/^\d+(?:[.,]\d+)?(?:\s*\p{L}+)?$/u.test(words[4]))continue;
+    equations.push(words.join(' '));
+  }
+  return equations;
 }

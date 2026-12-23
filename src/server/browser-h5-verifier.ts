@@ -3,6 +3,7 @@ import {mountedGridCounts,gridMismatch,contradictsUncertainty} from '@/core/less
 import {visibleSvgLabels,visibleHtmlLabels} from './lesson-labels';
 import {sampleMotionEvidence,motionConflicts} from './motion-evidence';
 import { readingFloorMs } from '@/core/lesson-timing';
+import {visualClaimDrift} from '@/core/lesson-claims';
 import {inspectTeachingEvidence} from './teaching-evidence';
 import {measureArtwork,type ArtworkSize} from './artwork-size';
 import type {RelationSource} from '@/core/relation-flow-source';
@@ -135,6 +136,7 @@ export interface ReadingTimeCheckResult {
 }
 
 export interface BrowserH5VerifyResult {
+  countedSticks?:string[];
   ok: boolean;
   skipped?: boolean;
   durationMs: number;
@@ -143,6 +145,7 @@ export interface BrowserH5VerifyResult {
   screenshot169Base64?: string;
   /** Optional 2x2 multi-frame filmstrip JPEG (p=0.15, 0.40, 0.68, 0.92 + 6x6 Visual Anchor Grid on F4) */
   filmstrip169Base64?: string;
+  visibleFrameLabels?:string[][];
   /** Real pixel-change percentage (0-100) across the 4 timeline keyframes (detects frozen/dead animations) */
   motionDeltaPct?: number;
   /** Viewer reading-time hold check (ported from lemo-opuscar readcheck.mjs) */
@@ -3209,9 +3212,10 @@ async function inspectPageGeometryAtProgress(
 
 async function captureFilmstrip2x2AndMotion(
   page: Page,
-): Promise<{ screenshot169Base64?: string; filmstrip169Base64?: string; motionDeltaPct?: number }> {
+): Promise<{ screenshot169Base64?: string; filmstrip169Base64?: string; visibleFrameLabels?:string[][]; motionDeltaPct?: number }> {
   const checkpoints = [0.15, 0.4, 0.68, 0.92] as const;
   const fullBuffers: Buffer[] = [];
+  const visibleFrameLabels:string[][]=[];
   for (const p of checkpoints) {
     await page.evaluate((prog) => {
       try {
@@ -3222,6 +3226,32 @@ async function captureFilmstrip2x2AndMotion(
       }
     }, p);
     await page.waitForTimeout(35);
+    // Keep observations tied to this seek and to this exact screenshot.
+    // An opacity-zero parent hides even a fully opaque text child.
+    visibleFrameLabels.push(await page.evaluate(()=>{
+      const labels:string[]=[];
+      for(const label of document.querySelectorAll('#lesson-board #drawing text, #lesson-board [data-note]')){
+        if(label.closest('defs,mask,clipPath,marker'))continue;
+        const box=label.getBoundingClientRect();
+        if(box.width<1||box.height<1||box.right<=0||box.bottom<=0||box.top>=innerHeight||box.left>=innerWidth)continue;
+        let opacity=1;
+        for(let el:Element|null=label;el;el=el.parentElement){
+          const style=getComputedStyle(el);
+          if(style.display==='none'||style.visibility!=='visible'){opacity=0;break}
+          opacity*=Number(style.opacity);
+        }
+        if(opacity<.15)continue;
+        const text=label.textContent?.trim().slice(0,60);
+        if(text){
+          const x=Math.round((box.left+box.width/2)*100/innerWidth);
+          const y=Math.round((box.top+box.height/2)*100/innerHeight);
+          const group=label.closest('[data-layer]')?.getAttribute('data-layer');
+          labels.push((group==null?'note':'L'+group)+' '+x+','+y+' '+text);
+        }
+        if(labels.length===15)break;
+      }
+      return labels;
+    }));
     const shot = await page.screenshot({ type: 'jpeg', quality: 76 });
     fullBuffers.push(Buffer.from(shot));
   }
@@ -3304,6 +3334,7 @@ async function captureFilmstrip2x2AndMotion(
   return {
     screenshot169Base64: fullBuffers[3].toString('base64'),
     filmstrip169Base64: stitched.toString('base64'),
+    visibleFrameLabels:visibleFrameLabels.some(labels=>labels.length)?visibleFrameLabels:undefined,
     motionDeltaPct,
   };
 }
@@ -3503,8 +3534,10 @@ export async function verifyH5InBrowser(
 
     let screenshot169Base64: string | undefined;
     let filmstrip169Base64: string | undefined;
+    let visibleFrameLabels:string[][]|undefined;
     let motionDeltaPct: number | undefined;
     let readingTimeCheck: ReadingTimeCheckResult | undefined;
+    const countedSticks:string[]=[];
 
     for (const vp of viewports) {
       const pageErrors: string[] = [];
@@ -3739,6 +3772,7 @@ export async function verifyH5InBrowser(
             if (opts.captureScreenshot169) {
               screenshot169Base64 = cap.screenshot169Base64;
               filmstrip169Base64 = cap.filmstrip169Base64;
+              visibleFrameLabels=cap.visibleFrameLabels;
             }
             motionDeltaPct = cap.motionDeltaPct;
 
@@ -4105,7 +4139,7 @@ export async function verifyH5InBrowser(
           const canvas=progress===.86 ? await page.evaluate(visibleCanvasLabels) : [];
           const labels=[...svg,...html,...canvas.filter(l=>l.text.trim())];
           if(progress===.86){
-            const errors=[];
+            const errors=visualClaimDrift(opts.narration??'',labels.map(label=>label.text));
             if(gridMismatch(svg,await page.evaluate(mountedGridCounts)))
               errors.push('Số ô màu trong lưới khác tỷ lệ trên nhãn. Dựng các ô từ một số đếm duy nhất hoặc dùng thanh tỷ lệ.');
             if(opts.narration && contradictsUncertainty(opts.narration,labels))
@@ -4173,7 +4207,13 @@ export async function verifyH5InBrowser(
       if (!pageErrors.length && opts.expectedSticks?.length) {
         const actual = await page.evaluate(()=>Array.from(document.querySelectorAll('[data-stick-total]'))
           .filter(el=>el.getBoundingClientRect().width>0 && el.getBoundingClientRect().height>0)
-          .map(el=>el.querySelectorAll('span').length));
+          .map(el=>{
+            const bands=Array.from(el.querySelectorAll('b'));
+            const total=el.querySelectorAll('span').length;
+            if(bands.length!==Math.floor(total/10)||bands.some(b=>b.parentElement?.querySelectorAll('span').length!==10))return -1;
+            return total;
+          }));
+        countedSticks.push(vp.label+' '+actual.map(n=>Math.floor(n/10)+' bó × 10 + '+n%10+' que rời').join(' | '));
         if (actual.length!==opts.expectedSticks.length || actual.some((n,i)=>n!==opts.expectedSticks![i])) {
           issues.unshift({code:'VENDOR_CONTRACT_ERROR',viewport:vp.label,progress:1,
             messageVi:'['+vp.label+'] Cần đúng số que theo thứ tự các nhóm trong đề ('+opts.expectedSticks.join(', ')+
@@ -4224,7 +4264,9 @@ export async function verifyH5InBrowser(
       issues: deduped.slice(0, 6),
       screenshot169Base64,
       filmstrip169Base64,
+      visibleFrameLabels,
       motionDeltaPct,
+      countedSticks:countedSticks.length===viewports.length&&!deduped.length?countedSticks:undefined,
       readingTimeCheck,
     };
   } catch {

@@ -21,3 +21,23 @@ it('does not award a passing score to timeout, malformed JSON or a missing audit
  vi.mocked(callAgyCli).mockRejectedValue(new Error('timeout'));
  expect(await auditH5ScreenshotWithVlm(input)).toMatchObject({ok:false,skipped:true,score:0});
 });
+it('distinguishes unreadable verdicts from timeouts and accounts for spent tokens',async()=>{
+ vi.stubEnv('VITEST','');vi.stubEnv('H5_VLM_AUDIT','always');
+ const response={text:'{}',inputTokens:40,outputTokens:25,cachedInputTokens:10,thinkingTokens:4};
+ vi.mocked(callAgyCli).mockResolvedValue(response);
+ const bad=await auditH5ScreenshotWithVlm(input);
+ expect(bad).toMatchObject({ok:false,skipped:true,inputTokens:40,outputTokens:25});
+ expect(bad.defects.join()).toContain('cấu trúc');
+ vi.mocked(callAgyCli).mockResolvedValue({...response,text:'{"ok":true,"score":6.7,"defects":[]}'});
+ expect((await auditH5ScreenshotWithVlm(input)).ok).toBe(false);
+ vi.mocked(callAgyCli).mockRejectedValue(new Error('timeout provider-private-data'));
+ expect((await auditH5ScreenshotWithVlm(input)).defects).toEqual(['Chưa kiểm chứng hình ảnh do hết thời gian chờ.']);
+});
+it('keeps label positions bound to their actual screenshot and preserves rejection',async()=>{
+ vi.stubEnv('VITEST','');vi.stubEnv('H5_VLM_AUDIT','always');
+ vi.mocked(callAgyCli).mockResolvedValue({text:JSON.stringify({ok:false,score:4,defects:['Sai vị trí'],fixInstructionVi:'Đặt lại nhãn'}),inputTokens:2,outputTokens:1,cachedInputTokens:0,thinkingTokens:0});
+ const visibleFrameLabels=[[],['L1 15,50 A'],['L2 53,72 B'],['note 85,30 B']];
+ const result=await auditH5ScreenshotWithVlm({...input,visibleFrameLabels,filmstripBase64:'frames'});
+ expect(vi.mocked(callAgyCli).mock.calls[0][0].userPrompt).toContain(JSON.stringify(visibleFrameLabels));
+ expect(result.ok).toBe(false);
+});

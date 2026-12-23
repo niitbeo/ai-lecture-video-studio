@@ -141,11 +141,22 @@ export function inspectTeachingEvidence(narration: string): string[] {
       .map(e=>e.getBoundingClientRect()).filter(b=>b.width>7 && b.height>7);
     const hits=(x:number,y:number)=>wires.some(({e,r,inv})=>x>=r.left-1 && x<=r.right+1 && y>=r.top-1 && y<=r.bottom+1 &&
       e.isPointInStroke(new DOMPoint(x,y).matrixTransform(inv)));
+    // A lead terminating at the midpoint of one of two unequal,
+    // isolated parallel plates ends at a cell, not a second full rail.
+    const plates=wires.map(w=>w.r).filter(b=>b.height<1&&b.width>8);
+    const cellTerminal=(x:number,y:number)=>plates.some(a=>
+      Math.abs(a.top-y)<1 && Math.abs((a.left+a.right)/2-x)<1 &&
+      !hits(a.left-3,y)&&!hits(a.right+3,y)&&plates.some(b=>
+        Math.abs((b.left+b.right)/2-x)<1 && Math.abs(b.top-y)>4 &&
+        Math.abs(b.top-y)<Math.max(a.width,b.width) &&
+        Math.min(a.width,b.width)<.85*Math.max(a.width,b.width) &&
+        !hits(b.left-3,b.top)&&!hits(b.right+3,b.top)&&!hits(x,(b.top+y)/2)));
     for (const {r} of wires) {
       if (r.height<svg.getBoundingClientRect().height*.38) continue;
       for (const x of [r.left,r.right]) {
         if (parts.some(b=>b.left<=x && b.right>=x && b.top<r.bottom-6 && b.bottom>r.top+6)) continue;
         if (![1,-1].some(dir=>[r.top,r.bottom].every(y=>[4,12,24].every(d=>hits(x+d*dir,y))))) continue;
+        if (cellTerminal(x,r.top)||cellTerminal(x,r.bottom))continue;
         if (Array.from({length:41},(_,i)=>i).every(i=>hits(x,r.top+r.height*i/40)))
           issues.add('Dây dẫn trống nối tắt hai thanh cái bên ngoài các điện trở. Không khép khung dây quanh các nhánh. Dùng PhysicsViz.parallelCircuit hoặc ngắt dây tại từng linh kiện.');
       }
